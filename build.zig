@@ -8,18 +8,23 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
+    core_mod.addIncludePath(b.path("third_party"));
+    core_mod.addCSourceFile(.{ .file = b.path("third_party/stb_impl.c"), .flags = &.{"-O2"} });
+    core_mod.addAnonymousImport("noto_regular", .{ .root_source_file = b.path("assets/fonts/NotoSans-Regular.ttf") });
+    core_mod.addAnonymousImport("noto_bold", .{ .root_source_file = b.path("assets/fonts/NotoSans-Bold.ttf") });
     if (target.result.os.tag == .windows) {
         core_mod.linkSystemLibrary("user32", .{});
         core_mod.linkSystemLibrary("gdi32", .{});
         core_mod.linkSystemLibrary("kernel32", .{});
     }
 
-    // Shared library (kiranaui.dll / libkiranaui.so / libkiranaui.dylib) for KiranaLang, Python, etc.
     const shared_mod = b.createModule(.{
         .root_source_file = b.path("src/c_api.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
     shared_mod.addImport("kiranaui_core", core_mod);
     if (target.result.os.tag == .windows) {
@@ -34,7 +39,6 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(shared_lib);
 
-    // Static library for C/Zig/Kirana AOT static linking
     const static_lib = b.addLibrary(.{
         .name = "kiranaui_static",
         .linkage = .static,
@@ -42,16 +46,17 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(static_lib);
 
-    // Install public C99 header
     b.installFile("include/kiranaui.h", "include/kiranaui.h");
 
-    // WebAssembly browser target (`zig build wasm`) — 100% same engine!
+    // WebAssembly browser target (`zig build wasm`)
     const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const wasm_core = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = wasm_target,
         .optimize = .ReleaseSmall,
     });
+    wasm_core.addAnonymousImport("noto_regular", .{ .root_source_file = b.path("assets/fonts/NotoSans-Regular.ttf") });
+    wasm_core.addAnonymousImport("noto_bold", .{ .root_source_file = b.path("assets/fonts/NotoSans-Bold.ttf") });
     const wasm_c = b.createModule(.{
         .root_source_file = b.path("src/c_api.zig"),
         .target = wasm_target,
@@ -67,11 +72,11 @@ pub fn build(b: *std.Build) void {
     const install_wasm = b.addInstallArtifact(wasm_exe, .{});
     b.step("wasm", "Build KiranaUI WebAssembly renderer module").dependOn(&install_wasm.step);
 
-    // Unit & rendering tests (`zig build test`)
     const test_mod = b.createModule(.{
         .root_source_file = b.path("tests/engine_test.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
     test_mod.addImport("kiranaui_core", core_mod);
     const unit_tests = b.addTest(.{ .root_module = test_mod });

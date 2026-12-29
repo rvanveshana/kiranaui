@@ -1,11 +1,13 @@
-//! Retained scene graph (`Tree`, `Node`, `Rect`) with node slot recycling,
-//! hit-testing, scroll containers, focus traversal, and interactive pseudo-states.
+//! Retained scene graph (`Tree`, `Node`) with node slot recycling, test_id, SVG vector data,
+//! z-index aware hit-testing, scroll containers, focus traversal, and interactive pseudo-states.
 
 const std = @import("std");
 const style_mod = @import("style.zig");
 const Style = style_mod.Style;
 const VarLookup = style_mod.VarLookup;
 const Color = @import("color.zig").Color;
+const Rect = @import("../graphics/surface.zig").Rect;
+const CursorKind = @import("../platform/platform.zig").CursorKind;
 
 pub const NodeId = u32;
 pub const invalid_node: NodeId = 0;
@@ -20,6 +22,9 @@ pub const NodeKind = enum(i64) {
     progress = 6,
     scroll = 7,
     toggle = 8,
+    textarea = 9,
+    radio = 10,
+    svg = 11,
 
     pub fn fromInt(v: i64) NodeKind {
         return switch (v) {
@@ -31,14 +36,26 @@ pub const NodeKind = enum(i64) {
             6 => .progress,
             7 => .scroll,
             8 => .toggle,
+            9 => .textarea,
+            10 => .radio,
+            11 => .svg,
             else => .box,
         };
     }
 
     pub fn isFocusable(self: NodeKind) bool {
         return switch (self) {
-            .button, .input, .checkbox, .slider, .toggle => true,
+            .button, .input, .textarea, .checkbox, .radio, .slider, .toggle => true,
             else => false,
+        };
+    }
+
+    pub fn cursorFor(self: NodeKind, has_click: bool) CursorKind {
+        return switch (self) {
+            .input, .textarea => .ibeam,
+            .slider => .size_we,
+            .button, .checkbox, .toggle, .radio => .hand,
+            else => if (has_click) .hand else .arrow,
         };
     }
 };
@@ -53,16 +70,7 @@ pub const EventKind = enum(i64) {
     scroll = 7,
 };
 
-pub const Rect = struct {
-    x: f32 = 0,
-    y: f32 = 0,
-    w: f32 = 0,
-    h: f32 = 0,
-
-    pub fn contains(self: Rect, px: f32, py: f32) bool {
-        return px >= self.x and px < self.x + self.w and py >= self.y and py < self.y + self.h;
-    }
-};
+pub const StyleSlot = enum { base, hover, active, focus };
 
 pub const Node = struct {
     id: NodeId,
@@ -72,6 +80,8 @@ pub const Node = struct {
     children: std.ArrayListUnmanaged(NodeId) = .empty,
     text: std.ArrayListUnmanaged(u8) = .empty,
     placeholder: std.ArrayListUnmanaged(u8) = .empty,
+    test_id: std.ArrayListUnmanaged(u8) = .empty,
+    svg_data: std.ArrayListUnmanaged(u8) = .empty,
     base_css: std.ArrayListUnmanaged(u8) = .empty,
     hover_css: std.ArrayListUnmanaged(u8) = .empty,
     active_css: std.ArrayListUnmanaged(u8) = .empty,
@@ -104,6 +114,8 @@ pub const Node = struct {
         self.children.clearRetainingCapacity();
         self.text.clearRetainingCapacity();
         self.placeholder.clearRetainingCapacity();
+        self.test_id.clearRetainingCapacity();
+        self.svg_data.clearRetainingCapacity();
         self.base_css.clearRetainingCapacity();
         self.hover_css.clearRetainingCapacity();
         self.active_css.clearRetainingCapacity();
@@ -133,6 +145,8 @@ pub const Node = struct {
         self.children.deinit(allocator);
         self.text.deinit(allocator);
         self.placeholder.deinit(allocator);
+        self.test_id.deinit(allocator);
+        self.svg_data.deinit(allocator);
         self.base_css.deinit(allocator);
         self.hover_css.deinit(allocator);
         self.active_css.deinit(allocator);
@@ -158,7 +172,7 @@ pub const Node = struct {
                 st.justify_content = .center;
                 st.align_items = .center;
                 st.text_align = .center;
-                st.padding = style_mod.Edges.symmetric(10, 18);
+                st.padding = style_mod.Edges.symmetric(9, 16);
                 st.border_radius = 8;
             },
             .input => {
@@ -168,7 +182,15 @@ pub const Node = struct {
                 st.border_color = Color.rgba(63, 63, 70, 255);
                 st.min_height = 38;
             },
-            .checkbox => {
+            .textarea => {
+                st.padding = style_mod.Edges.all(10);
+                st.border_radius = 8;
+                st.border_width = 1;
+                st.border_color = Color.rgba(63, 63, 70, 255);
+                st.min_height = 88;
+                st.white_space = .normal;
+            },
+            .checkbox, .radio => {
                 st.min_height = 24;
                 st.border_radius = 6;
                 st.align_items = .center;
@@ -190,8 +212,10 @@ pub const Node = struct {
                 st.background = Color.rgba(39, 39, 42, 255);
                 st.border_radius = 5;
             },
-            .scroll => {
-                st.overflow = .scroll;
+            .scroll => st.overflow = .scroll,
+            .svg => {
+                st.width = 20;
+                st.height = 20;
             },
             else => {},
         }
@@ -200,7 +224,7 @@ pub const Node = struct {
         if (self.focused and !self.disabled) {
             if (self.focus_css.items.len > 0) {
                 style_mod.applyCss(&st, self.focus_css.items, vars);
-            } else if (self.kind == .input) {
+            } else if (self.kind == .input or self.kind == .textarea) {
                 st.border_color = st.accent_color;
                 st.border_width = @max(st.border_width, 2);
             }
@@ -210,8 +234,6 @@ pub const Node = struct {
         self.computed = st;
     }
 };
-
-pub const StyleSlot = enum { base, hover, active, focus };
 
 pub const Tree = struct {
     allocator: std.mem.Allocator,
@@ -260,9 +282,7 @@ pub const Tree = struct {
     pub fn appendChild(self: *Tree, parent_id: NodeId, child_id: NodeId) !bool {
         if (parent_id == child_id) return false;
         const child = self.get(child_id) orelse return false;
-        if (child.parent != invalid_node and child.parent != parent_id) {
-            _ = self.removeChild(child.parent, child_id);
-        }
+        if (child.parent != invalid_node and child.parent != parent_id) _ = self.removeChild(child.parent, child_id);
         const parent = self.get(parent_id) orelse return false;
         try parent.children.append(self.allocator, child_id);
         self.nodes.items[child_id - 1].parent = parent_id;
@@ -285,20 +305,17 @@ pub const Tree = struct {
 
     pub fn clearChildren(self: *Tree, parent_id: NodeId) bool {
         const parent = self.get(parent_id) orelse return false;
-        for (parent.children.items) |cid| {
-            if (self.get(cid)) |c| c.parent = invalid_node;
-        }
+        for (parent.children.items) |cid| if (self.get(cid)) |c| {
+            c.parent = invalid_node;
+        };
         parent.children.clearRetainingCapacity();
         self.dirty = true;
         return true;
     }
 
-    /// Recursively detaches and recycles a node and its entire subtree.
     pub fn destroySubtree(self: *Tree, id: NodeId) void {
         const node = self.get(id) orelse return;
-        if (node.parent != invalid_node) {
-            _ = self.removeChild(node.parent, id);
-        }
+        if (node.parent != invalid_node) _ = self.removeChild(node.parent, id);
         if (self.root == id) self.root = invalid_node;
         if (self.hovered_node == id) self.hovered_node = invalid_node;
         if (self.active_node == id) self.active_node = invalid_node;
@@ -330,6 +347,21 @@ pub const Tree = struct {
         return true;
     }
 
+    pub fn setTestId(self: *Tree, id: NodeId, value: []const u8) !bool {
+        const n = self.get(id) orelse return false;
+        n.test_id.clearRetainingCapacity();
+        try n.test_id.appendSlice(self.allocator, value);
+        return true;
+    }
+
+    pub fn setSvg(self: *Tree, id: NodeId, svg_xml: []const u8) !bool {
+        const n = self.get(id) orelse return false;
+        n.svg_data.clearRetainingCapacity();
+        try n.svg_data.appendSlice(self.allocator, svg_xml);
+        self.dirty = true;
+        return true;
+    }
+
     pub fn setStyleCss(self: *Tree, id: NodeId, css: []const u8, slot: StyleSlot) !bool {
         const n = self.get(id) orelse return false;
         const target = switch (slot) {
@@ -349,26 +381,46 @@ pub const Tree = struct {
         for (self.nodes.items) |*n| n.recomputeStyle(vars);
     }
 
-    /// Deepest-first hit test respecting overflow clipping.
+    /// Z-index aware hit testing: checks high z-index overlays first, then normal flow deepest-first.
     pub fn hitTest(self: *const Tree, px: f32, py: f32) NodeId {
         if (self.root == invalid_node) return invalid_node;
-        return self.hitTestSubtree(self.root, px, py);
+        var overlays: [32]NodeId = undefined;
+        var ov_count: usize = 0;
+        self.collectOverlays(self.root, &overlays, &ov_count);
+        var oi: usize = ov_count;
+        while (oi > 0) {
+            oi -= 1;
+            const hit = self.hitTestSubtree(overlays[oi], px, py, true);
+            if (hit != invalid_node) return hit;
+        }
+        return self.hitTestSubtree(self.root, px, py, false);
     }
 
-    fn hitTestSubtree(self: *const Tree, id: NodeId, px: f32, py: f32) NodeId {
+    pub fn collectOverlays(self: *const Tree, id: NodeId, out: *[32]NodeId, count: *usize) void {
+        const n = self.getConst(id) orelse return;
+        if (n.computed.display == .none) return;
+        if (n.computed.z_index > 0 and count.* < out.len) {
+            out[count.*] = id;
+            count.* += 1;
+            return;
+        }
+        for (n.children.items) |cid| self.collectOverlays(cid, out, count);
+    }
+
+    fn hitTestSubtree(self: *const Tree, id: NodeId, px: f32, py: f32, inside_overlay: bool) NodeId {
         const node = self.getConst(id) orelse return invalid_node;
         if (node.computed.display == .none) return invalid_node;
+        if (!inside_overlay and node.computed.z_index > 0) return invalid_node;
         if (!node.rect.contains(px, py)) return invalid_node;
         var i: usize = node.children.items.len;
         while (i > 0) {
             i -= 1;
-            const hit = self.hitTestSubtree(node.children.items[i], px, py);
+            const hit = self.hitTestSubtree(node.children.items[i], px, py, inside_overlay);
             if (hit != invalid_node) return hit;
         }
         return id;
     }
 
-    /// Finds the nearest scrollable ancestor (including `start_id`) for wheel events.
     pub fn findScrollableAncestor(self: *const Tree, start_id: NodeId) NodeId {
         var cur = start_id;
         var depth: usize = 0;
@@ -380,7 +432,6 @@ pub const Tree = struct {
         return invalid_node;
     }
 
-    /// Collects all alive, visible, focusable nodes in depth-first tree order (for Tab cycling).
     pub fn collectFocusable(self: *const Tree, out: *std.ArrayListUnmanaged(NodeId), allocator: std.mem.Allocator) void {
         if (self.root == invalid_node) return;
         self.collectFocusableRec(self.root, out, allocator);

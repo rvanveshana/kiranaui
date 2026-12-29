@@ -1,0 +1,178 @@
+//! Native SDF + TrueType widget painters: Checkbox, Radio, Toggle, Slider, Progress,
+//! Input/TextArea (with proportional caret), SVG icons, and Scrollbars.
+
+const std = @import("std");
+const Color = @import("../core/color.zig").Color;
+const tree_mod = @import("../core/tree.zig");
+const Node = tree_mod.Node;
+const surf_mod = @import("surface.zig");
+const Surface = surf_mod.Surface;
+const Rect = surf_mod.Rect;
+const FontEngine = @import("font.zig").FontEngine;
+const svg = @import("svg.zig");
+
+pub fn renderCheckbox(node: *const Node, surf: *Surface, fonts: *FontEngine, clip: Rect) void {
+    const st = node.computed;
+    const box_size: f32 = 19.0;
+    const bx = node.rect.x + st.padding.left;
+    const by = node.rect.y + (node.rect.h - box_size) * 0.5;
+    const checked = node.value != 0;
+    const fill = if (checked) st.accent_color else Color.transparent;
+    const border_c = if (checked) st.accent_color else (if (st.border_color.a > 0) st.border_color else Color.rgba(113, 113, 122, 255));
+    surf.drawRoundedBox(.{ .x = bx, .y = by, .w = box_size, .h = box_size }, 5.0, fill, null, 1.8, border_c, st.opacity, clip);
+    if (checked) {
+        const check_col = Color.white.withOpacity(st.opacity);
+        surf.drawLine(bx + 4.5, by + 10.0, bx + 8.0, by + 13.8, 2.1, check_col, clip);
+        surf.drawLine(bx + 8.0, by + 13.8, bx + 14.8, by + 5.8, 2.1, check_col, clip);
+    }
+    if (node.text.items.len > 0) {
+        const label_rect = Rect{
+            .x = bx + box_size + 10.0,
+            .y = node.rect.y,
+            .w = @max(0.0, node.rect.w - (box_size + 10.0) - st.padding.left - st.padding.right),
+            .h = node.rect.h,
+        };
+        fonts.drawText(surf, node.text.items, label_rect, st.font_size, st.font_bold, st.font_family, st.color, .left, false, true, st.opacity, clip, false);
+    }
+}
+
+pub fn renderRadio(node: *const Node, surf: *Surface, fonts: *FontEngine, clip: Rect) void {
+    const st = node.computed;
+    const r: f32 = 9.0;
+    const cx = node.rect.x + st.padding.left + r;
+    const cy = node.rect.y + node.rect.h * 0.5;
+    const selected = node.value != 0;
+    const ring_col = if (selected) st.accent_color else Color.rgba(113, 113, 122, 255);
+    surf.drawCircle(cx, cy, r, Color.transparent, 2.0, ring_col.withOpacity(st.opacity), clip);
+    if (selected) {
+        surf.drawCircle(cx, cy, 4.5, st.accent_color.withOpacity(st.opacity), 0, Color.transparent, clip);
+    }
+    if (node.text.items.len > 0) {
+        const label_rect = Rect{
+            .x = node.rect.x + st.padding.left + r * 2.0 + 10.0,
+            .y = node.rect.y,
+            .w = @max(0.0, node.rect.w - (r * 2.0 + 10.0) - st.padding.left - st.padding.right),
+            .h = node.rect.h,
+        };
+        fonts.drawText(surf, node.text.items, label_rect, st.font_size, st.font_bold, st.font_family, st.color, .left, false, true, st.opacity, clip, false);
+    }
+}
+
+pub fn renderToggle(node: *const Node, surf: *Surface, fonts: *FontEngine, clip: Rect) void {
+    const st = node.computed;
+    const tw: f32 = 42.0;
+    const th: f32 = 23.0;
+    const tx = node.rect.x + st.padding.left;
+    const ty = node.rect.y + (node.rect.h - th) * 0.5;
+    const on = node.value != 0;
+    const track_col = if (on) st.accent_color else Color.rgba(71, 85, 105, 255);
+    surf.drawRoundedBox(.{ .x = tx, .y = ty, .w = tw, .h = th }, 11.5, track_col, null, 0, Color.transparent, st.opacity, clip);
+    const knob_d: f32 = 17.0;
+    const kx = if (on) (tx + tw - knob_d - 3.0) else (tx + 3.0);
+    surf.drawRoundedBox(.{ .x = kx, .y = ty + 3.0, .w = knob_d, .h = knob_d }, 8.5, Color.white, null, 0, Color.transparent, st.opacity, clip);
+    if (node.text.items.len > 0) {
+        const label_rect = Rect{
+            .x = tx + tw + 10.0,
+            .y = node.rect.y,
+            .w = @max(0.0, node.rect.w - (tw + 10.0) - st.padding.left - st.padding.right),
+            .h = node.rect.h,
+        };
+        fonts.drawText(surf, node.text.items, label_rect, st.font_size, st.font_bold, st.font_family, st.color, .left, false, true, st.opacity, clip, false);
+    }
+}
+
+pub fn renderSlider(node: *const Node, surf: *Surface, clip: Rect) void {
+    const st = node.computed;
+    const range = @max(@as(i64, 1), node.max_value - node.min_value);
+    const clamped = std.math.clamp(node.value, node.min_value, node.max_value);
+    const ratio: f32 = @as(f32, @floatFromInt(clamped - node.min_value)) / @as(f32, @floatFromInt(range));
+    const thumb_r: f32 = 8.5;
+    const track_x = node.rect.x + thumb_r;
+    const track_w = @max(1.0, node.rect.w - thumb_r * 2.0);
+    const track_h: f32 = 5.5;
+    const track_y = node.rect.y + (node.rect.h - track_h) * 0.5;
+    surf.drawRoundedBox(.{ .x = track_x, .y = track_y, .w = track_w, .h = track_h }, 3.0, st.background, null, 0, Color.transparent, st.opacity, clip);
+    const fill_w = track_w * ratio;
+    if (fill_w > 0.5) {
+        surf.drawRoundedBox(.{ .x = track_x, .y = track_y, .w = fill_w, .h = track_h }, 3.0, st.accent_color, null, 0, Color.transparent, st.opacity, clip);
+    }
+    const thumb_cx = track_x + fill_w;
+    const thumb_cy = node.rect.y + node.rect.h * 0.5;
+    surf.drawCircle(thumb_cx, thumb_cy, thumb_r, Color.white.withOpacity(st.opacity), 2.0, st.accent_color.withOpacity(st.opacity), clip);
+}
+
+pub fn renderProgress(node: *const Node, surf: *Surface, clip: Rect) void {
+    const st = node.computed;
+    const range = @max(@as(i64, 1), node.max_value - node.min_value);
+    const clamped = std.math.clamp(node.value, node.min_value, node.max_value);
+    const ratio: f32 = @as(f32, @floatFromInt(clamped - node.min_value)) / @as(f32, @floatFromInt(range));
+    const r = @max(st.border_radius, node.rect.h * 0.5);
+    surf.drawRoundedBox(node.rect, r, st.background, null, st.border_width, st.border_color, st.opacity, clip);
+    const fill_w = node.rect.w * ratio;
+    if (fill_w > 0.5) {
+        surf.drawRoundedBox(.{ .x = node.rect.x, .y = node.rect.y, .w = fill_w, .h = node.rect.h }, r, st.accent_color, st.gradient_end, 0, Color.transparent, st.opacity, clip);
+    }
+}
+
+pub fn renderSvgNode(node: *const Node, surf: *Surface, clip: Rect) void {
+    const st = node.computed;
+    if (st.background.a > 0 or st.border_width > 0) {
+        surf.drawRoundedBox(node.rect, st.border_radius, st.background, st.gradient_end, st.border_width, st.border_color, st.opacity, clip);
+    }
+    const inner = Rect{
+        .x = node.rect.x + st.padding.left,
+        .y = node.rect.y + st.padding.top,
+        .w = @max(0.0, node.rect.w - st.padding.left - st.padding.right),
+        .h = @max(0.0, node.rect.h - st.padding.top - st.padding.bottom),
+    };
+    svg.renderSvg(surf, node.svg_data.items, inner, st.color, st.opacity, clip);
+}
+
+pub fn renderInputContent(node: *const Node, surf: *Surface, fonts: *FontEngine, inner_rect: Rect, clip: Rect) void {
+    const st = node.computed;
+    const is_multiline = node.kind == .textarea;
+    if (node.text.items.len > 0) {
+        fonts.drawText(surf, node.text.items, inner_rect, st.font_size, st.font_bold, st.font_family, st.color, .left, is_multiline, false, st.opacity, clip, node.password);
+    } else if (node.placeholder.items.len > 0) {
+        fonts.drawText(surf, node.placeholder.items, inner_rect, st.font_size, false, st.font_family, st.placeholder_color, .left, is_multiline, true, st.opacity, clip, false);
+    }
+    if (node.focused) {
+        const prefix = node.text.items[0..@min(node.cursor_pos, node.text.items.len)];
+        const lh = fonts.lineHeight(st.font_size);
+        if (is_multiline) {
+            var line_idx: usize = 0;
+            var last_nl: usize = 0;
+            for (prefix, 0..) |b, i| {
+                if (b == '\n') {
+                    line_idx += 1;
+                    last_nl = i + 1;
+                }
+            }
+            const cur_line = prefix[last_nl..];
+            const cw = fonts.measureLineWidth(cur_line, st.font_size, st.font_bold, st.font_family);
+            const caret_y = inner_rect.y + @as(f32, @floatFromInt(line_idx)) * lh;
+            surf.fillSolidRect(.{ .x = inner_rect.x + cw, .y = caret_y, .w = 2.0, .h = lh }, st.accent_color, clip);
+        } else {
+            const cw = if (node.password)
+                fonts.measureLineWidth("*", st.font_size, st.font_bold, st.font_family) * @as(f32, @floatFromInt(prefix.len))
+            else
+                fonts.measureLineWidth(prefix, st.font_size, st.font_bold, st.font_family);
+            const caret_h = st.font_size * 1.15;
+            const caret_y = inner_rect.y + (inner_rect.h - caret_h) * 0.5;
+            surf.fillSolidRect(.{ .x = inner_rect.x + cw, .y = caret_y, .w = 2.0, .h = caret_h }, st.accent_color, clip);
+        }
+    }
+}
+
+pub fn renderScrollbar(node: *const Node, surf: *Surface, inner_rect: Rect, clip: Rect) void {
+    if (node.content_h <= inner_rect.h + 1.0) return;
+    const track_x = node.rect.x + node.rect.w - 7.5;
+    const track_y = node.rect.y + 4.0;
+    const track_h = @max(16.0, node.rect.h - 8.0);
+    const visible_ratio = std.math.clamp(inner_rect.h / node.content_h, 0.1, 1.0);
+    const thumb_h = @max(24.0, track_h * visible_ratio);
+    const max_scroll = @max(1.0, node.content_h - inner_rect.h);
+    const scroll_ratio = std.math.clamp(node.scroll_y / max_scroll, 0.0, 1.0);
+    const thumb_y = track_y + (track_h - thumb_h) * scroll_ratio;
+    surf.drawRoundedBox(.{ .x = track_x, .y = thumb_y, .w = 5.0, .h = thumb_h }, 2.5, Color.rgba(148, 163, 184, 130), null, 0, Color.transparent, node.computed.opacity, clip);
+}

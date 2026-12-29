@@ -18,6 +18,9 @@ extern "C" {
 #define KUI_NODE_PROGRESS 6
 #define KUI_NODE_SCROLL   7
 #define KUI_NODE_TOGGLE   8
+#define KUI_NODE_TEXTAREA 9
+#define KUI_NODE_RADIO    10
+#define KUI_NODE_SVG      11
 
 /* Event kinds */
 #define KUI_EVENT_CLICK  1
@@ -42,22 +45,37 @@ extern "C" {
 #define KUI_KEY_ENTER     7
 #define KUI_KEY_ESCAPE    8
 #define KUI_KEY_BACKSPACE 9
+#define KUI_KEY_UP        10
+#define KUI_KEY_DOWN      11
+#define KUI_KEY_CTRL_A    12
+#define KUI_KEY_CTRL_C    13
+#define KUI_KEY_CTRL_V    14
+#define KUI_KEY_CTRL_X    15
 
 typedef void (*kui_callback_fn)(int64_t cb_id, int64_t event_kind, int64_t node_id);
 
 const char* kui_version(void);
 
-/* App lifecycle */
+/* App lifecycle & fonts */
 void*   kui_app_create(const char* title, int64_t width, int64_t height);
 void    kui_app_destroy(void* app);
 int64_t kui_app_set_title(void* app, const char* title);
 int64_t kui_app_set_var(void* app, const char* name, const char* value);
+int64_t kui_app_load_font(void* app, const char* name, const char* path);
+int64_t kui_app_load_font_bold(void* app, const char* name, const char* path);
+int64_t kui_app_set_default_font(void* app, const char* name);
+int64_t kui_app_add_fallback_font(void* app, const char* name);
 int64_t kui_app_set_callback(void* app, const void* cb_fn, int64_t user_tag);
 int64_t kui_app_mount(void* app, int64_t root_node);
 int64_t kui_app_layout(void* app);
 int64_t kui_app_render_rgba(void* app, uint8_t* out_rgba, size_t byte_len);
 
-/* Scene graph & CSS styling */
+/* Headless testing & AI-agent inspection */
+int64_t     kui_app_save_png(void* app, const char* path);
+const char* kui_app_dump_tree_json(void* app, int64_t flags);
+int64_t     kui_app_find_by_test_id(void* app, const char* test_id);
+
+/* Scene graph, SVG, & CSS styling */
 int64_t kui_node_create(void* app, int64_t kind);
 int64_t kui_node_append(void* app, int64_t parent, int64_t child);
 int64_t kui_node_remove(void* app, int64_t parent, int64_t child);
@@ -65,6 +83,8 @@ int64_t kui_node_clear(void* app, int64_t parent);
 int64_t kui_node_destroy(void* app, int64_t node);
 int64_t kui_node_set_text(void* app, int64_t node, const char* text);
 int64_t kui_node_set_placeholder(void* app, int64_t node, const char* text);
+int64_t kui_node_set_test_id(void* app, int64_t node, const char* test_id);
+int64_t kui_node_set_svg(void* app, int64_t node, const char* svg_xml);
 const char* kui_node_get_text(void* app, int64_t node);
 int64_t kui_node_set_style(void* app, int64_t node, const char* css);
 int64_t kui_node_set_hover_style(void* app, int64_t node, const char* css);

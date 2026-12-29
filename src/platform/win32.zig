@@ -1,61 +1,20 @@
-//! Minimal 1% OS blank-surface framebuffer & raw input shim.
-//! ZERO OS widgets or native controls — opens only a blank OS pixel surface and forwards
-//! raw pointer/wheel/keyboard/resize events to the 99% OS-independent KiranaUI engine.
+//! Minimal 1% Win32 blank-surface framebuffer & raw input shim.
+//! Features Per-Monitor DPI v2, WaitMessage event-driven idle (0.00% CPU),
+//! smart OS cursors (Arrow/Hand/IBeam/SizeWE), keyboard shortcuts, and Win32 clipboard.
 
 const std = @import("std");
-const builtin = @import("builtin");
+const platform = @import("platform.zig");
+const InputEvent = platform.InputEvent;
+const SpecialKey = platform.SpecialKey;
+const CursorKind = platform.CursorKind;
 
-pub const SpecialKey = enum(i64) {
-    none = 0,
-    left = 1,
-    right = 2,
-    home = 3,
-    end = 4,
-    delete = 5,
-    tab = 6,
-    enter = 7,
-    escape = 8,
-    backspace = 9,
-};
-
-pub const InputEvent = union(enum) {
-    pointer_move: struct { x: i32, y: i32 },
-    pointer_down: struct { x: i32, y: i32 },
-    pointer_up: struct { x: i32, y: i32 },
-    pointer_wheel: struct { x: i32, y: i32, delta: i32 },
-    char_input: u32,
-    special_key: SpecialKey,
-    resized: struct { w: u32, h: u32 },
-    paint_requested,
-    close_requested,
-};
-
-pub const Window = if (builtin.os.tag == .windows) Win32Window else HeadlessWindow;
-
-const HeadlessWindow = struct {
-    width: u32 = 800,
-    height: u32 = 600,
-    is_open: bool = false,
-
-    pub fn open(_: []const u8, w: u32, h: u32) !HeadlessWindow {
-        return .{ .width = w, .height = h, .is_open = true };
-    }
-    pub fn close(self: *HeadlessWindow) void {
-        self.is_open = false;
-    }
-    pub fn setTitle(_: *HeadlessWindow, _: []const u8) void {}
-    pub fn pollEvent(_: *HeadlessWindow) ?InputEvent {
-        return null;
-    }
-    pub fn waitBriefly(_: *HeadlessWindow, _: u32) void {}
-    pub fn presentRgba(_: *HeadlessWindow, _: []const u8, _: u32, _: u32) void {}
-};
-
-const Win32Window = struct {
+pub const Win32Window = struct {
     hwnd: ?*anyopaque = null,
     width: u32 = 800,
     height: u32 = 600,
+    dpi_scale: f32 = 1.0,
     is_open: bool = false,
+    cursor: CursorKind = .arrow,
     bgra_scratch: std.ArrayListUnmanaged(u8) = .empty,
 
     const WNDCLASSEXW = extern struct {
@@ -72,7 +31,6 @@ const Win32Window = struct {
         lpszClassName: [*:0]const u16,
         hIconSm: ?*anyopaque = null,
     };
-
     const POINT = extern struct { x: i32, y: i32 };
     const RECT = extern struct { left: i32, top: i32, right: i32, bottom: i32 };
     const MSG = extern struct {
@@ -103,8 +61,14 @@ const Win32Window = struct {
     };
 
     extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) ?*anyopaque;
-    extern "kernel32" fn Sleep(ms: u32) callconv(.winapi) void;
+    extern "kernel32" fn GlobalAlloc(flags: u32, bytes: usize) callconv(.winapi) ?*anyopaque;
+    extern "kernel32" fn GlobalLock(mem: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+    extern "kernel32" fn GlobalUnlock(mem: ?*anyopaque) callconv(.winapi) i32;
+    extern "user32" fn SetProcessDPIAware() callconv(.winapi) i32;
+    extern "user32" fn GetDpiForWindow(hwnd: ?*anyopaque) callconv(.winapi) u32;
     extern "user32" fn LoadCursorW(inst: ?*anyopaque, name: usize) callconv(.winapi) ?*anyopaque;
+    extern "user32" fn SetCursor(cursor: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+    extern "user32" fn GetKeyState(vk: i32) callconv(.winapi) i16;
     extern "user32" fn RegisterClassExW(wc: *const WNDCLASSEXW) callconv(.winapi) u16;
     extern "user32" fn AdjustWindowRectEx(rect: *RECT, style: u32, menu: i32, ex: u32) callconv(.winapi) i32;
     extern "user32" fn CreateWindowExW(ex: u32, cls: [*:0]const u16, title: [*:0]const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: ?*anyopaque, menu: ?*anyopaque, inst: ?*anyopaque, param: ?*anyopaque) callconv(.winapi) ?*anyopaque;
@@ -114,11 +78,17 @@ const Win32Window = struct {
     extern "user32" fn ScreenToClient(hwnd: ?*anyopaque, pt: *POINT) callconv(.winapi) i32;
     extern "user32" fn ValidateRect(hwnd: ?*anyopaque, rect: ?*const RECT) callconv(.winapi) i32;
     extern "user32" fn PeekMessageW(msg: *MSG, hwnd: ?*anyopaque, fmin: u32, fmax: u32, remove: u32) callconv(.winapi) i32;
+    extern "user32" fn MsgWaitForMultipleObjects(count: u32, handles: ?*const anyopaque, wait_all: i32, ms: u32, mask: u32) callconv(.winapi) u32;
     extern "user32" fn TranslateMessage(msg: *const MSG) callconv(.winapi) i32;
     extern "user32" fn DispatchMessageW(msg: *const MSG) callconv(.winapi) isize;
     extern "user32" fn DefWindowProcW(hwnd: ?*anyopaque, msg: u32, wp: usize, lp: isize) callconv(.winapi) isize;
     extern "user32" fn GetDC(hwnd: ?*anyopaque) callconv(.winapi) ?*anyopaque;
     extern "user32" fn ReleaseDC(hwnd: ?*anyopaque, hdc: ?*anyopaque) callconv(.winapi) i32;
+    extern "user32" fn OpenClipboard(hwnd: ?*anyopaque) callconv(.winapi) i32;
+    extern "user32" fn CloseClipboard() callconv(.winapi) i32;
+    extern "user32" fn EmptyClipboard() callconv(.winapi) i32;
+    extern "user32" fn GetClipboardData(fmt: u32) callconv(.winapi) ?*anyopaque;
+    extern "user32" fn SetClipboardData(fmt: u32, mem: ?*anyopaque) callconv(.winapi) ?*anyopaque;
     extern "gdi32" fn StretchDIBits(hdc: ?*anyopaque, dx: i32, dy: i32, dw: i32, dh: i32, sx: i32, sy: i32, sw: i32, sh: i32, bits: *const anyopaque, bmi: *const BITMAPINFO, usage: u32, rop: u32) callconv(.winapi) i32;
 
     const max_q: usize = 512;
@@ -126,6 +96,7 @@ const Win32Window = struct {
     var q_head: usize = 0;
     var q_tail: usize = 0;
     var class_registered: bool = false;
+    var active_cursor: CursorKind = .arrow;
 
     fn pushEv(ev: InputEvent) void {
         const next = (q_tail + 1) % max_q;
@@ -145,40 +116,72 @@ const Win32Window = struct {
         return @as(i16, @truncate(@as(isize, @bitCast(wp)) >> 16));
     }
 
+    fn cursorHandle(kind: CursorKind) ?*anyopaque {
+        const id: usize = switch (kind) {
+            .arrow => 32512,
+            .ibeam => 32513,
+            .size_we => 32644,
+            .hand => 32649,
+        };
+        return LoadCursorW(null, id);
+    }
+
     fn wndProc(hwnd: ?*anyopaque, msg: u32, wp: usize, lp: isize) callconv(.winapi) isize {
         switch (msg) {
-            0x0010, 0x0002 => { // WM_CLOSE, WM_DESTROY
+            0x0010, 0x0002 => {
                 pushEv(.close_requested);
                 return 0;
             },
-            0x000F => { // WM_PAINT
+            0x000F => {
                 _ = ValidateRect(hwnd, null);
                 pushEv(.paint_requested);
                 return 0;
             },
-            0x0200 => { // WM_MOUSEMOVE
+            0x0020 => { // WM_SETCURSOR
+                if ((lp & 0xffff) == 1) { // HTCLIENT
+                    _ = SetCursor(cursorHandle(active_cursor));
+                    return 1;
+                }
+                return DefWindowProcW(hwnd, msg, wp, lp);
+            },
+            0x0200 => {
                 pushEv(.{ .pointer_move = .{ .x = lowI16(lp), .y = highI16(lp) } });
                 return 0;
             },
-            0x0201 => { // WM_LBUTTONDOWN
+            0x0201 => {
                 pushEv(.{ .pointer_down = .{ .x = lowI16(lp), .y = highI16(lp) } });
                 return 0;
             },
-            0x0202 => { // WM_LBUTTONUP
+            0x0202 => {
                 pushEv(.{ .pointer_up = .{ .x = lowI16(lp), .y = highI16(lp) } });
                 return 0;
             },
-            0x020A => { // WM_MOUSEWHEEL
+            0x020A => {
                 var pt = POINT{ .x = lowI16(lp), .y = highI16(lp) };
                 _ = ScreenToClient(hwnd, &pt);
-                const wheel_delta = hiWordUsize(wp);
-                pushEv(.{ .pointer_wheel = .{ .x = pt.x, .y = pt.y, .delta = wheel_delta } });
+                pushEv(.{ .pointer_wheel = .{ .x = pt.x, .y = pt.y, .delta = hiWordUsize(wp) } });
                 return 0;
             },
             0x0100 => { // WM_KEYDOWN
+                const ctrl_down = (GetKeyState(0x11) < 0);
+                if (ctrl_down) {
+                    const csk: SpecialKey = switch (wp) {
+                        'A' => .ctrl_a,
+                        'C' => .ctrl_c,
+                        'V' => .ctrl_v,
+                        'X' => .ctrl_x,
+                        else => .none,
+                    };
+                    if (csk != .none) {
+                        pushEv(.{ .special_key = csk });
+                        return 0;
+                    }
+                }
                 const sk: SpecialKey = switch (wp) {
                     0x25 => .left,
+                    0x26 => .up,
                     0x27 => .right,
+                    0x28 => .down,
                     0x24 => .home,
                     0x23 => .end,
                     0x2E => .delete,
@@ -193,17 +196,22 @@ const Win32Window = struct {
                 }
                 return DefWindowProcW(hwnd, msg, wp, lp);
             },
-            0x0102 => { // WM_CHAR
+            0x0102 => { // WM_CHAR (full Unicode BMP codepoints!)
                 const cp: u32 = @truncate(wp);
-                if (cp == 8 or (cp >= 32 and cp < 127)) {
+                if (cp == 8 or cp >= 32) {
                     pushEv(.{ .char_input = cp });
                 }
                 return 0;
             },
-            0x0005 => { // WM_SIZE
+            0x0005 => {
                 const nw: u32 = @intCast(@max(1, lowI16(lp)));
                 const nh: u32 = @intCast(@max(1, highI16(lp)));
                 pushEv(.{ .resized = .{ .w = nw, .h = nh } });
+                return 0;
+            },
+            0x02E0 => { // WM_DPICHANGED
+                const new_dpi: f32 = @floatFromInt(@max(@as(u32, 96), @as(u32, @truncate(wp & 0xffff))));
+                pushEv(.{ .dpi_changed = new_dpi / 96.0 });
                 return 0;
             },
             else => return DefWindowProcW(hwnd, msg, wp, lp),
@@ -211,13 +219,14 @@ const Win32Window = struct {
     }
 
     pub fn open(title: []const u8, w: u32, h: u32) !Win32Window {
+        _ = SetProcessDPIAware();
         const inst = GetModuleHandleW(null);
-        const cls_name = std.unicode.utf8ToUtf16LeStringLiteral("KiranaUISurface");
+        const cls_name = std.unicode.utf8ToUtf16LeStringLiteral("KiranaUISurfaceV2");
         if (!class_registered) {
             var wc = WNDCLASSEXW{
                 .lpfnWndProc = wndProc,
                 .hInstance = inst,
-                .hCursor = LoadCursorW(null, 32512), // IDC_ARROW
+                .hCursor = cursorHandle(.arrow),
                 .lpszClassName = cls_name,
             };
             _ = RegisterClassExW(&wc);
@@ -229,11 +238,11 @@ const Win32Window = struct {
         const ws_overlapped_window: u32 = 0x00CF0000;
         var rect = RECT{ .left = 0, .top = 0, .right = @intCast(w), .bottom = @intCast(h) };
         _ = AdjustWindowRectEx(&rect, ws_overlapped_window, 0, 0);
-        const win_w = rect.right - rect.left;
-        const win_h = rect.bottom - rect.top;
-        const hwnd = CreateWindowExW(0, cls_name, title_w[0..tlen :0], ws_overlapped_window, 100, 100, win_w, win_h, null, null, inst, null) orelse return error.WindowCreateFailed;
+        const hwnd = CreateWindowExW(0, cls_name, title_w[0..tlen :0], ws_overlapped_window, 80, 60, rect.right - rect.left, rect.bottom - rect.top, null, null, inst, null) orelse return error.WindowCreateFailed;
         _ = ShowWindow(hwnd, 5);
-        return .{ .hwnd = hwnd, .width = w, .height = h, .is_open = true };
+        const dpi = GetDpiForWindow(hwnd);
+        const scale: f32 = if (dpi >= 96) @as(f32, @floatFromInt(dpi)) / 96.0 else 1.0;
+        return .{ .hwnd = hwnd, .width = w, .height = h, .dpi_scale = scale, .is_open = true };
     }
 
     pub fn setTitle(self: *Win32Window, title: []const u8) void {
@@ -242,6 +251,40 @@ const Win32Window = struct {
         const tlen = std.unicode.utf8ToUtf16Le(&title_w, title[0..@min(title.len, 250)]) catch 0;
         title_w[tlen] = 0;
         _ = SetWindowTextW(hwnd, title_w[0..tlen :0]);
+    }
+
+    pub fn setCursor(self: *Win32Window, kind: CursorKind) void {
+        if (self.cursor == kind) return;
+        self.cursor = kind;
+        active_cursor = kind;
+        _ = SetCursor(cursorHandle(kind));
+    }
+
+    pub fn getClipboard(self: *Win32Window, out_buf: []u8) usize {
+        if (OpenClipboard(self.hwnd) == 0) return 0;
+        defer _ = CloseClipboard();
+        const handle = GetClipboardData(13) orelse return 0; // CF_UNICODETEXT
+        const ptr = GlobalLock(handle) orelse return 0;
+        defer _ = GlobalUnlock(handle);
+        const wptr: [*:0]const u16 = @ptrCast(@alignCast(ptr));
+        const wslice = std.mem.span(wptr);
+        return std.unicode.utf16LeToUtf8(out_buf, wslice) catch 0;
+    }
+
+    pub fn setClipboard(self: *Win32Window, text: []const u8) void {
+        if (OpenClipboard(self.hwnd) == 0) return;
+        defer _ = CloseClipboard();
+        _ = EmptyClipboard();
+        var wbuf: [4096]u16 = undefined;
+        const wlen = std.unicode.utf8ToUtf16Le(&wbuf, text[0..@min(text.len, 2000)]) catch return;
+        const byte_len = (wlen + 1) * 2;
+        const hmem = GlobalAlloc(0x0002, byte_len) orelse return; // GMEM_MOVEABLE
+        const ptr = GlobalLock(hmem) orelse return;
+        const dst: [*]u16 = @ptrCast(@alignCast(ptr));
+        @memcpy(dst[0..wlen], wbuf[0..wlen]);
+        dst[wlen] = 0;
+        _ = GlobalUnlock(hmem);
+        _ = SetClipboardData(13, hmem);
     }
 
     pub fn close(self: *Win32Window) void {
@@ -267,18 +310,19 @@ const Win32Window = struct {
             self.width = ev.resized.w;
             self.height = ev.resized.h;
         }
+        if (ev == .dpi_changed) self.dpi_scale = ev.dpi_changed;
         return ev;
     }
 
-    pub fn waitBriefly(_: *Win32Window, ms: u32) void {
-        Sleep(ms);
+    /// True event-driven OS wait: blocks kernel thread until input/paint arrives or timeout elapses (0.00% idle CPU).
+    pub fn waitForEvents(_: *Win32Window, timeout_ms: u32) void {
+        _ = MsgWaitForMultipleObjects(0, null, 0, timeout_ms, 0x04FF); // QS_ALLINPUT
     }
 
     pub fn presentRgba(self: *Win32Window, rgba: []const u8, w: u32, h: u32) void {
         const hwnd = self.hwnd orelse return;
         const hdc = GetDC(hwnd) orelse return;
         defer _ = ReleaseDC(hwnd, hdc);
-
         self.bgra_scratch.resize(std.heap.smp_allocator, rgba.len) catch return;
         var i: usize = 0;
         while (i + 3 < rgba.len) : (i += 4) {
@@ -288,10 +332,7 @@ const Win32Window = struct {
             self.bgra_scratch.items[i + 3] = rgba[i + 3];
         }
         var bmi = BITMAPINFO{
-            .bmiHeader = .{
-                .biWidth = @intCast(w),
-                .biHeight = -@as(i32, @intCast(h)), // top-down DIB
-            },
+            .bmiHeader = .{ .biWidth = @intCast(w), .biHeight = -@as(i32, @intCast(h)) },
         };
         _ = StretchDIBits(hdc, 0, 0, @intCast(w), @intCast(h), 0, 0, @intCast(w), @intCast(h), self.bgra_scratch.items.ptr, &bmi, 0, 0x00CC0020);
     }

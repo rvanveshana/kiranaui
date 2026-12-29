@@ -1,88 +1,13 @@
-//! Modern CSS-like Style model, CSS declaration parser, CSS variables (`var(--name)`),
-//! and pseudo-state style overlays (`:hover`, `:active`, `:focus`).
+//! Modern CSS declaration parser supporting Flexbox, Grid, positioning, z-index,
+//! borders, gradients, shadows, typography, wrapping, ellipsis, and `var(--token)` resolution.
 
 const std = @import("std");
 const Color = @import("color.zig").Color;
+const style_mod = @import("style.zig");
+const Style = style_mod.Style;
+const Edges = style_mod.Edges;
+const VarLookup = style_mod.VarLookup;
 
-pub const Display = enum { flex, grid, block, none };
-pub const FlexDirection = enum { row, column };
-pub const FlexWrap = enum { nowrap, wrap };
-pub const JustifyContent = enum { start, center, end, space_between, space_around };
-pub const AlignItems = enum { start, center, end, stretch };
-pub const AlignSelf = enum { auto, start, center, end, stretch };
-pub const TextAlign = enum { left, center, right };
-pub const Overflow = enum { visible, hidden, scroll };
-
-pub const Edges = struct {
-    top: f32 = 0,
-    right: f32 = 0,
-    bottom: f32 = 0,
-    left: f32 = 0,
-
-    pub fn all(v: f32) Edges {
-        return .{ .top = v, .right = v, .bottom = v, .left = v };
-    }
-    pub fn symmetric(vert: f32, horiz: f32) Edges {
-        return .{ .top = vert, .right = horiz, .bottom = vert, .left = horiz };
-    }
-};
-
-pub const BoxShadow = struct {
-    offset_x: f32 = 0,
-    offset_y: f32 = 0,
-    blur: f32 = 0,
-    color: Color = Color.transparent,
-};
-
-pub const Style = struct {
-    display: Display = .flex,
-    flex_direction: FlexDirection = .column,
-    flex_wrap: FlexWrap = .nowrap,
-    justify_content: JustifyContent = .start,
-    align_items: AlignItems = .stretch,
-    align_self: AlignSelf = .auto,
-    overflow: Overflow = .visible,
-    grid_columns: u16 = 0,
-    gap: f32 = 0,
-    padding: Edges = .{},
-    margin: Edges = .{},
-    width: ?f32 = null,
-    height: ?f32 = null,
-    width_pct: ?f32 = null,
-    height_pct: ?f32 = null,
-    min_width: f32 = 0,
-    min_height: f32 = 0,
-    max_width: ?f32 = null,
-    max_height: ?f32 = null,
-    flex_grow: f32 = 0,
-    flex_shrink: f32 = 1,
-    background: Color = Color.transparent,
-    gradient_end: ?Color = null,
-    color: Color = Color.rgba(244, 244, 245, 255),
-    accent_color: Color = Color.rgba(59, 130, 246, 255),
-    placeholder_color: Color = Color.rgba(148, 163, 184, 255),
-    border_width: f32 = 0,
-    border_color: Color = Color.transparent,
-    border_bottom_width: f32 = 0,
-    border_bottom_color: Color = Color.transparent,
-    border_radius: f32 = 0,
-    shadow: BoxShadow = .{},
-    font_size: f32 = 16,
-    font_bold: bool = false,
-    text_align: TextAlign = .left,
-    opacity: f32 = 1.0,
-};
-
-pub const VarLookup = struct {
-    ctx: *const anyopaque,
-    getFn: *const fn (*const anyopaque, []const u8) ?[]const u8,
-
-    pub fn get(self: VarLookup, name: []const u8) ?[]const u8 {
-        return self.getFn(self.ctx, name);
-    }
-};
-
-/// Parses semicolon-separated CSS declarations into `style`, resolving `var(--token)` via `vars`.
 pub fn applyCss(style: *Style, css: []const u8, vars: ?VarLookup) void {
     var decls = std.mem.splitScalar(u8, css, ';');
     while (decls.next()) |raw_decl| {
@@ -143,13 +68,37 @@ fn parseEdges(raw: []const u8) ?Edges {
     };
 }
 
+fn parseBorderShorthand(val: []const u8, vars: ?VarLookup, out_w: *f32, out_c: *Color) void {
+    var it = std.mem.tokenizeAny(u8, val, " \t");
+    while (it.next()) |tok| {
+        const resolved = resolveVar(tok, vars);
+        if (Color.parseCss(resolved)) |c| {
+            out_c.* = c;
+        } else if (parsePx(resolved)) |w| {
+            out_w.* = w;
+        }
+    }
+}
+
 fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?VarLookup) void {
     if (std.ascii.eqlIgnoreCase(prop, "display")) {
         if (std.ascii.eqlIgnoreCase(val, "flex")) style.display = .flex else if (std.ascii.eqlIgnoreCase(val, "grid")) style.display = .grid else if (std.ascii.eqlIgnoreCase(val, "block")) style.display = .block else if (std.ascii.eqlIgnoreCase(val, "none")) style.display = .none;
+    } else if (std.ascii.eqlIgnoreCase(prop, "position")) {
+        style.position = if (std.ascii.eqlIgnoreCase(val, "absolute") or std.ascii.eqlIgnoreCase(val, "fixed")) .absolute else .relative;
+    } else if (std.ascii.eqlIgnoreCase(prop, "top")) {
+        if (parsePx(val)) |v| style.top = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "right")) {
+        if (parsePx(val)) |v| style.right = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "bottom")) {
+        if (parsePx(val)) |v| style.bottom = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "left")) {
+        if (parsePx(val)) |v| style.left = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "z-index")) {
+        if (std.fmt.parseInt(i32, val, 10)) |v| style.z_index = v else |_| {}
     } else if (std.ascii.eqlIgnoreCase(prop, "flex-direction")) {
         if (std.ascii.eqlIgnoreCase(val, "row")) style.flex_direction = .row else if (std.ascii.eqlIgnoreCase(val, "column")) style.flex_direction = .column;
     } else if (std.ascii.eqlIgnoreCase(prop, "flex-wrap")) {
-        if (std.ascii.eqlIgnoreCase(val, "wrap")) style.flex_wrap = .wrap else style.flex_wrap = .nowrap;
+        style.flex_wrap = if (std.ascii.eqlIgnoreCase(val, "wrap")) .wrap else .nowrap;
     } else if (std.ascii.eqlIgnoreCase(prop, "justify-content")) {
         if (std.ascii.eqlIgnoreCase(val, "center")) style.justify_content = .center else if (std.ascii.eqlIgnoreCase(val, "flex-end") or std.ascii.eqlIgnoreCase(val, "end")) style.justify_content = .end else if (std.ascii.eqlIgnoreCase(val, "space-between")) style.justify_content = .space_between else if (std.ascii.eqlIgnoreCase(val, "space-around")) style.justify_content = .space_around else style.justify_content = .start;
     } else if (std.ascii.eqlIgnoreCase(prop, "align-items")) {
@@ -247,25 +196,11 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
     } else if (std.ascii.eqlIgnoreCase(prop, "border-color")) {
         if (Color.parseCss(val)) |c| style.border_color = c;
     } else if (std.ascii.eqlIgnoreCase(prop, "border")) {
-        var it = std.mem.tokenizeAny(u8, val, " \t");
-        while (it.next()) |tok| {
-            const resolved = resolveVar(tok, vars);
-            if (Color.parseCss(resolved)) |c| {
-                style.border_color = c;
-            } else if (parsePx(resolved)) |w| {
-                style.border_width = w;
-            }
-        }
+        parseBorderShorthand(val, vars, &style.border_width, &style.border_color);
     } else if (std.ascii.eqlIgnoreCase(prop, "border-bottom")) {
-        var it = std.mem.tokenizeAny(u8, val, " \t");
-        while (it.next()) |tok| {
-            const resolved = resolveVar(tok, vars);
-            if (Color.parseCss(resolved)) |c| {
-                style.border_bottom_color = c;
-            } else if (parsePx(resolved)) |w| {
-                style.border_bottom_width = w;
-            }
-        }
+        parseBorderShorthand(val, vars, &style.border_bottom_width, &style.border_bottom_color);
+    } else if (std.ascii.eqlIgnoreCase(prop, "border-right")) {
+        parseBorderShorthand(val, vars, &style.border_right_width, &style.border_right_color);
     } else if (std.ascii.eqlIgnoreCase(prop, "box-shadow")) {
         var nums: [3]f32 = .{ 0, 0, 0 };
         var ncount: usize = 0;
@@ -288,8 +223,14 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
         if (parsePx(val)) |v| style.font_size = std.math.clamp(v, 8.0, 96.0);
     } else if (std.ascii.eqlIgnoreCase(prop, "font-weight")) {
         style.font_bold = std.ascii.eqlIgnoreCase(val, "bold") or (std.fmt.parseInt(u16, val, 10) catch 400) >= 600;
+    } else if (std.ascii.eqlIgnoreCase(prop, "font-family")) {
+        style.font_family = std.mem.trim(u8, val, " \t\"'");
     } else if (std.ascii.eqlIgnoreCase(prop, "text-align")) {
         if (std.ascii.eqlIgnoreCase(val, "center")) style.text_align = .center else if (std.ascii.eqlIgnoreCase(val, "right")) style.text_align = .right else style.text_align = .left;
+    } else if (std.ascii.eqlIgnoreCase(prop, "white-space")) {
+        style.white_space = if (std.ascii.eqlIgnoreCase(val, "normal") or std.ascii.eqlIgnoreCase(val, "wrap")) .normal else .nowrap;
+    } else if (std.ascii.eqlIgnoreCase(prop, "text-overflow")) {
+        style.text_overflow = if (std.ascii.eqlIgnoreCase(val, "ellipsis")) .ellipsis else .clip;
     } else if (std.ascii.eqlIgnoreCase(prop, "opacity")) {
         if (std.fmt.parseFloat(f32, val)) |v| style.opacity = std.math.clamp(v, 0.0, 1.0) else |_| {}
     }

@@ -1,15 +1,16 @@
-//! Pure-Zig CSS Flexbox, Wrap, Grid & Scroll layout solver.
-//! Computes exact `(x, y, w, h)` rectangles and scrollable `content_h` for the retained scene graph.
+//! Pure-Zig CSS Flexbox, Wrap, Shrink, Grid, Scroll & Absolute Overlay Layout Solver.
+//! Uses proportional TrueType font metrics via FontEngine so buttons, labels, and inputs
+//! fit cleanly with zero text clipping.
 
 const std = @import("std");
 const tree_mod = @import("tree.zig");
 const Tree = tree_mod.Tree;
 const NodeId = tree_mod.NodeId;
-const font = @import("font.zig");
+const FontEngine = @import("../graphics/font.zig").FontEngine;
 
-pub fn computeLayout(tree: *Tree, viewport_w: f32, viewport_h: f32) void {
+pub fn computeLayout(tree: *Tree, fonts: *FontEngine, viewport_w: f32, viewport_h: f32) void {
     if (tree.root == tree_mod.invalid_node) return;
-    layoutNode(tree, tree.root, 0, 0, viewport_w, viewport_h, true);
+    layoutNode(tree, fonts, tree.root, 0, 0, viewport_w, viewport_h, viewport_w, viewport_h, true);
 }
 
 fn clampDim(val: f32, min_v: f32, max_v: ?f32) f32 {
@@ -17,7 +18,7 @@ fn clampDim(val: f32, min_v: f32, max_v: ?f32) f32 {
     return if (max_v) |mv| @min(low, mv) else low;
 }
 
-fn intrinsicSize(tree: *const Tree, id: NodeId, avail_w: f32, avail_h: f32) struct { w: f32, h: f32 } {
+fn intrinsicSize(tree: *const Tree, fonts: *FontEngine, id: NodeId, avail_w: f32, avail_h: f32) struct { w: f32, h: f32 } {
     const node = tree.getConst(id) orelse return .{ .w = 0, .h = 0 };
     const st = node.computed;
     if (st.display == .none) return .{ .w = 0, .h = 0 };
@@ -28,11 +29,11 @@ fn intrinsicSize(tree: *const Tree, id: NodeId, avail_w: f32, avail_h: f32) stru
     var content_w: f32 = 0;
     var content_h: f32 = 0;
 
-    if (node.kind == .checkbox) {
+    if (node.kind == .checkbox or node.kind == .radio) {
         content_w = 20;
         content_h = 20;
         if (node.text.items.len > 0) {
-            const tm = font.measureText(node.text.items, st.font_size);
+            const tm = fonts.measureText(node.text.items, st.font_size, st.font_bold, st.font_family, null);
             content_w += 10 + tm.w;
             content_h = @max(content_h, tm.h);
         }
@@ -40,20 +41,27 @@ fn intrinsicSize(tree: *const Tree, id: NodeId, avail_w: f32, avail_h: f32) stru
         content_w = 44;
         content_h = 24;
         if (node.text.items.len > 0) {
-            const tm = font.measureText(node.text.items, st.font_size);
+            const tm = fonts.measureText(node.text.items, st.font_size, st.font_bold, st.font_family, null);
             content_w += 10 + tm.w;
             content_h = @max(content_h, tm.h);
         }
     } else if (node.kind == .slider) {
-        content_w = 160;
+        content_w = 150;
         content_h = 24;
     } else if (node.kind == .progress) {
-        content_w = 160;
+        content_w = 150;
         content_h = 10;
+    } else if (node.kind == .svg) {
+        content_w = 20;
+        content_h = 20;
     } else {
         const display_txt = if (node.text.items.len > 0) node.text.items else node.placeholder.items;
         if (display_txt.len > 0) {
-            const tm = font.measureText(display_txt, st.font_size);
+            const wrap_limit: ?f32 = if (st.white_space == .normal)
+                @max(20.0, (explicit_w orelse avail_w) - st.padding.left - st.padding.right - st.border_width * 2.0)
+            else
+                null;
+            const tm = fonts.measureText(display_txt, st.font_size, st.font_bold, st.font_family, wrap_limit);
             content_w = @max(content_w, tm.w);
             content_h = @max(content_h, tm.h);
         }
@@ -72,7 +80,7 @@ fn intrinsicSize(tree: *const Tree, id: NodeId, avail_w: f32, avail_h: f32) stru
                 const row_end = @min(idx + cols, node.children.items.len);
                 var row_h: f32 = 0;
                 for (node.children.items[idx..row_end]) |cid| {
-                    const cs = intrinsicSize(tree, cid, cell_w, inner_avail_h);
+                    const cs = intrinsicSize(tree, fonts, cid, cell_w, inner_avail_h);
                     row_h = @max(row_h, cs.h);
                 }
                 total_grid_h += row_h;
@@ -82,58 +90,28 @@ fn intrinsicSize(tree: *const Tree, id: NodeId, avail_w: f32, avail_h: f32) stru
             content_w = @max(content_w, inner_avail_w);
             content_h = @max(content_h, total_grid_h);
         } else if (st.flex_direction == .row) {
-            if (st.flex_wrap == .wrap and inner_avail_w > 0) {
-                var line_w: f32 = 0;
-                var line_h: f32 = 0;
-                var max_line_w: f32 = 0;
-                var total_h: f32 = 0;
-                var first_in_line = true;
-                for (node.children.items) |cid| {
-                    const c = tree.getConst(cid) orelse continue;
-                    if (c.computed.display == .none) continue;
-                    const cs = intrinsicSize(tree, cid, inner_avail_w, inner_avail_h);
-                    const item_w = cs.w + c.computed.margin.left + c.computed.margin.right;
-                    const item_h = cs.h + c.computed.margin.top + c.computed.margin.bottom;
-                    const add_w = if (first_in_line) item_w else (st.gap + item_w);
-                    if (!first_in_line and line_w + add_w > inner_avail_w) {
-                        max_line_w = @max(max_line_w, line_w);
-                        total_h += line_h + st.gap;
-                        line_w = item_w;
-                        line_h = item_h;
-                    } else {
-                        line_w += add_w;
-                        line_h = @max(line_h, item_h);
-                        first_in_line = false;
-                    }
-                }
-                max_line_w = @max(max_line_w, line_w);
-                total_h += line_h;
-                content_w = @max(content_w, max_line_w);
-                content_h = @max(content_h, total_h);
-            } else {
-                var sum_w: f32 = 0;
-                var max_h: f32 = 0;
-                var vis_count: usize = 0;
-                for (node.children.items) |cid| {
-                    const c = tree.getConst(cid) orelse continue;
-                    if (c.computed.display == .none) continue;
-                    const cs = intrinsicSize(tree, cid, inner_avail_w, inner_avail_h);
-                    sum_w += cs.w + c.computed.margin.left + c.computed.margin.right;
-                    max_h = @max(max_h, cs.h + c.computed.margin.top + c.computed.margin.bottom);
-                    vis_count += 1;
-                }
-                if (vis_count > 1) sum_w += st.gap * @as(f32, @floatFromInt(vis_count - 1));
-                content_w = @max(content_w, sum_w);
-                content_h = @max(content_h, max_h);
+            var sum_w: f32 = 0;
+            var max_h: f32 = 0;
+            var vis_count: usize = 0;
+            for (node.children.items) |cid| {
+                const c = tree.getConst(cid) orelse continue;
+                if (c.computed.display == .none or c.computed.position == .absolute) continue;
+                const cs = intrinsicSize(tree, fonts, cid, inner_avail_w, inner_avail_h);
+                sum_w += cs.w + c.computed.margin.left + c.computed.margin.right;
+                max_h = @max(max_h, cs.h + c.computed.margin.top + c.computed.margin.bottom);
+                vis_count += 1;
             }
+            if (vis_count > 1) sum_w += st.gap * @as(f32, @floatFromInt(vis_count - 1));
+            content_w = @max(content_w, sum_w);
+            content_h = @max(content_h, max_h);
         } else {
             var max_w: f32 = 0;
             var sum_h: f32 = 0;
             var vis_count: usize = 0;
             for (node.children.items) |cid| {
                 const c = tree.getConst(cid) orelse continue;
-                if (c.computed.display == .none) continue;
-                const cs = intrinsicSize(tree, cid, inner_avail_w, inner_avail_h);
+                if (c.computed.display == .none or c.computed.position == .absolute) continue;
+                const cs = intrinsicSize(tree, fonts, cid, inner_avail_w, inner_avail_h);
                 max_w = @max(max_w, cs.w + c.computed.margin.left + c.computed.margin.right);
                 sum_h += cs.h + c.computed.margin.top + c.computed.margin.bottom;
                 vis_count += 1;
@@ -144,15 +122,29 @@ fn intrinsicSize(tree: *const Tree, id: NodeId, avail_w: f32, avail_h: f32) stru
         }
     }
 
-    const raw_w = explicit_w orelse (content_w + st.padding.left + st.padding.right + st.border_width * 2.0);
-    const raw_h = explicit_h orelse (content_h + st.padding.top + st.padding.bottom + st.border_width * 2.0 + st.border_bottom_width);
+    const padded_w = content_w + st.padding.left + st.padding.right + st.border_width * 2.0 + st.border_right_width;
+    const padded_h = content_h + st.padding.top + st.padding.bottom + st.border_width * 2.0 + st.border_bottom_width;
+    // Buttons automatically guarantee enough width to hold their label + padding without clipping.
+    const raw_w = if (node.kind == .button and explicit_w != null) @max(explicit_w.?, padded_w) else (explicit_w orelse padded_w);
+    const raw_h = explicit_h orelse padded_h;
     return .{
         .w = clampDim(raw_w, st.min_width, st.max_width),
         .h = clampDim(raw_h, st.min_height, st.max_height),
     };
 }
 
-fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: bool) void {
+fn layoutAbsoluteChild(tree: *Tree, fonts: *FontEngine, cid: NodeId, parent_x: f32, parent_y: f32, parent_w: f32, parent_h: f32, vw: f32, vh: f32) void {
+    const c = tree.getConst(cid) orelse return;
+    const cst = c.computed;
+    const sz = intrinsicSize(tree, fonts, cid, parent_w, parent_h);
+    const cw = if (cst.width_pct) |p| parent_w * (p / 100.0) else if (cst.left != null and cst.right != null) @max(0.0, parent_w - cst.left.? - cst.right.?) else sz.w;
+    const ch = if (cst.height_pct) |p| parent_h * (p / 100.0) else if (cst.top != null and cst.bottom != null) @max(0.0, parent_h - cst.top.? - cst.bottom.?) else sz.h;
+    const cx = if (cst.left) |l| parent_x + l else if (cst.right) |r| parent_x + parent_w - r - cw else parent_x;
+    const cy = if (cst.top) |t| parent_y + t else if (cst.bottom) |b| parent_y + parent_h - b - ch else parent_y;
+    layoutNode(tree, fonts, cid, cx, cy, cw, ch, vw, vh, false);
+}
+
+fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f32, h: f32, vw: f32, vh: f32, is_root: bool) void {
     const node = tree.get(id) orelse return;
     const st = node.computed;
     if (st.display == .none) {
@@ -175,10 +167,9 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
     const scrollbar_reserve: f32 = if (is_scroll) 10.0 else 0.0;
     const inner_x = x + st.padding.left + st.border_width;
     const inner_y = y + st.padding.top + st.border_width;
-    const inner_w = @max(0.0, final_w - st.padding.left - st.padding.right - st.border_width * 2.0 - scrollbar_reserve);
-    const inner_h = @max(0.0, final_h - st.padding.top - st.padding.bottom - st.border_width * 2.0);
+    const inner_w = @max(0.0, final_w - st.padding.left - st.padding.right - st.border_width * 2.0 - st.border_right_width - scrollbar_reserve);
+    const inner_h = @max(0.0, final_h - st.padding.top - st.padding.bottom - st.border_width * 2.0 - st.border_bottom_width);
 
-    // Copy child IDs into heap/stack buffer so recursive mutations never invalidate slices.
     var stack_ids: [128]NodeId = undefined;
     var heap_ids: ?[]NodeId = null;
     defer if (heap_ids) |buf| tree.allocator.free(buf);
@@ -191,6 +182,14 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
         break :blk buf;
     };
 
+    // Layout absolute/overlay children independently from normal flow.
+    for (child_ids) |cid| {
+        const c = tree.getConst(cid) orelse continue;
+        if (c.computed.display != .none and c.computed.position == .absolute) {
+            layoutAbsoluteChild(tree, fonts, cid, x, y, final_w, final_h, vw, vh);
+        }
+    }
+
     if (st.display == .grid and st.grid_columns > 0) {
         const cols: usize = st.grid_columns;
         const cell_w = @max(0.0, (inner_w - st.gap * @as(f32, @floatFromInt(cols -| 1))) / @as(f32, @floatFromInt(cols)));
@@ -201,19 +200,22 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
             const row_end = @min(idx + cols, child_ids.len);
             var row_h: f32 = 0;
             for (child_ids[idx..row_end]) |cid| {
-                const cs = intrinsicSize(tree, cid, cell_w, inner_h);
+                const c = tree.getConst(cid) orelse continue;
+                if (c.computed.position == .absolute) continue;
+                const cs = intrinsicSize(tree, fonts, cid, cell_w, inner_h);
                 row_h = @max(row_h, cs.h);
             }
             for (child_ids[idx..row_end], 0..) |cid, col| {
+                const c = tree.getConst(cid) orelse continue;
+                if (c.computed.position == .absolute) continue;
                 const cx = inner_x + @as(f32, @floatFromInt(col)) * (cell_w + st.gap);
-                layoutNode(tree, cid, cx, row_y, cell_w, row_h, false);
+                layoutNode(tree, fonts, cid, cx, row_y, cell_w, row_h, vw, vh, false);
             }
             row_y += row_h + st.gap;
         }
         if (tree.get(id)) |n_mut| {
             n_mut.content_h = @max(0.0, row_y - start_y - st.gap);
-            const max_scroll = @max(0.0, n_mut.content_h - inner_h);
-            n_mut.scroll_y = std.math.clamp(n_mut.scroll_y, 0.0, max_scroll);
+            n_mut.scroll_y = std.math.clamp(n_mut.scroll_y, 0.0, @max(0.0, n_mut.content_h - inner_h));
         }
         return;
     }
@@ -226,21 +228,20 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
         var line_h: f32 = 0;
         for (child_ids) |cid| {
             const c = tree.getConst(cid) orelse continue;
-            if (c.computed.display == .none) continue;
-            const sz = intrinsicSize(tree, cid, inner_w, inner_h);
+            if (c.computed.display == .none or c.computed.position == .absolute) continue;
+            const sz = intrinsicSize(tree, fonts, cid, inner_w, inner_h);
             if (cx > inner_x and cx + sz.w > inner_x + inner_w) {
                 cx = inner_x;
                 cy += line_h + st.gap;
                 line_h = 0;
             }
-            layoutNode(tree, cid, cx + c.computed.margin.left, cy + c.computed.margin.top, sz.w, sz.h, false);
+            layoutNode(tree, fonts, cid, cx + c.computed.margin.left, cy + c.computed.margin.top, sz.w, sz.h, vw, vh, false);
             cx += c.computed.margin.left + sz.w + c.computed.margin.right + st.gap;
             line_h = @max(line_h, sz.h + c.computed.margin.top + c.computed.margin.bottom);
         }
         if (tree.get(id)) |n_mut| {
             n_mut.content_h = @max(0.0, (cy + line_h) - start_y);
-            const max_scroll = @max(0.0, n_mut.content_h - inner_h);
-            n_mut.scroll_y = std.math.clamp(n_mut.scroll_y, 0.0, max_scroll);
+            n_mut.scroll_y = std.math.clamp(n_mut.scroll_y, 0.0, @max(0.0, n_mut.content_h - inner_h));
         }
         return;
     }
@@ -254,8 +255,8 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
 
     for (child_ids, 0..) |cid, i| {
         const c = tree.getConst(cid) orelse continue;
-        if (c.computed.display == .none) continue;
-        const sz = intrinsicSize(tree, cid, inner_w, inner_h);
+        if (c.computed.display == .none or c.computed.position == .absolute) continue;
+        const sz = intrinsicSize(tree, fonts, cid, inner_w, inner_h);
         if (i < 128) {
             base_w[i] = sz.w;
             base_h[i] = sz.h;
@@ -272,15 +273,10 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
     if (!is_row) {
         if (tree.get(id)) |n_mut| {
             n_mut.content_h = total_content;
-            if (is_scroll) {
-                const max_scroll = @max(0.0, total_content - inner_h);
-                n_mut.scroll_y = std.math.clamp(n_mut.scroll_y, 0.0, max_scroll);
-            } else {
-                n_mut.scroll_y = 0;
-            }
+            n_mut.scroll_y = if (is_scroll) std.math.clamp(n_mut.scroll_y, 0.0, @max(0.0, total_content - inner_h)) else 0;
         }
     }
-    const scroll_offset: f32 = if (is_scroll and !is_row) (tree.getConst(id).?.scroll_y) else 0.0;
+    const scroll_offset: f32 = if (is_scroll and !is_row) tree.getConst(id).?.scroll_y else 0.0;
     const avail_main = if (is_row) inner_w else inner_h;
     const free_space = @max(0.0, avail_main - total_content);
     const overflow_main = @max(0.0, total_content - avail_main);
@@ -305,10 +301,10 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
 
     for (child_ids, 0..) |cid, i| {
         const c = tree.getConst(cid) orelse continue;
-        if (c.computed.display == .none) continue;
+        if (c.computed.display == .none or c.computed.position == .absolute) continue;
         const cst = c.computed;
-        var cw = if (i < 128) base_w[i] else intrinsicSize(tree, cid, inner_w, inner_h).w;
-        var ch = if (i < 128) base_h[i] else intrinsicSize(tree, cid, inner_w, inner_h).h;
+        var cw = if (i < 128) base_w[i] else intrinsicSize(tree, fonts, cid, inner_w, inner_h).w;
+        var ch = if (i < 128) base_h[i] else intrinsicSize(tree, fonts, cid, inner_w, inner_h).h;
 
         if (total_grow > 0 and cst.flex_grow > 0 and !is_scroll) {
             if (free_space > 0) {
@@ -336,8 +332,7 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
                 .center => (avail_cross - ch) * 0.5,
                 .end => avail_cross - ch,
             };
-            const cx = cursor + cst.margin.left;
-            layoutNode(tree, cid, cx, cy, cw, ch, false);
+            layoutNode(tree, fonts, cid, cursor + cst.margin.left, cy, cw, ch, vw, vh, false);
             cursor += cst.margin.left + cw + cst.margin.right + st.gap + extra_gap;
         } else {
             const avail_cross = @max(0.0, inner_w - cst.margin.left - cst.margin.right);
@@ -347,8 +342,7 @@ fn layoutNode(tree: *Tree, id: NodeId, x: f32, y: f32, w: f32, h: f32, is_root: 
                 .center => (avail_cross - cw) * 0.5,
                 .end => avail_cross - cw,
             };
-            const cy = cursor + cst.margin.top;
-            layoutNode(tree, cid, cx, cy, cw, ch, false);
+            layoutNode(tree, fonts, cid, cx, cursor + cst.margin.top, cw, ch, vw, vh, false);
             cursor += cst.margin.top + ch + cst.margin.bottom + st.gap + extra_gap;
         }
     }

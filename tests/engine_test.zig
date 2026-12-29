@@ -201,3 +201,63 @@ test "css grid layout divides columns evenly" {
     try std.testing.expectApproxEqAbs(@as(f32, 170.0), r2.x, 0.5);
     try std.testing.expectApproxEqAbs(@as(f32, 140.0), r2.w, 0.5);
 }
+
+test "Noto Sans TrueType font, SVG vector icon, PNG encoder, z-index overlay, and JSON inspector" {
+    const a = std.testing.allocator;
+    const app = try ui.app.App.create(a, "Studio", 360, 240);
+    defer app.destroy();
+
+    const root = try app.tree.createNode(.box);
+    _ = try app.tree.setTestId(root, "root");
+    _ = try app.tree.setStyleCss(root, "display: flex; flex-direction: column; gap: 10px; padding: 16px; background: #0f172a;", .base);
+
+    const heading = try app.tree.createNode(.text);
+    _ = try app.tree.setTestId(heading, "title");
+    _ = try app.tree.setText(heading, "KiranaUI Noto Sans");
+    _ = try app.tree.setStyleCss(heading, "font-size: 20px; font-weight: bold; color: #f8fafc;", .base);
+
+    const icon = try app.tree.createNode(.svg);
+    _ = try app.tree.setTestId(icon, "check-icon");
+    _ = try app.tree.setSvg(icon, "<svg viewBox=\"0 0 24 24\"><polyline points=\"20 6 9 17 4 12\" stroke=\"currentColor\" stroke-width=\"2.5\" fill=\"none\"/></svg>");
+    _ = try app.tree.setStyleCss(icon, "width: 24px; height: 24px; color: #10b981;", .base);
+
+    const radio = try app.tree.createNode(.radio);
+    _ = try app.tree.setText(radio, "Option A");
+    app.tree.get(radio).?.value = 1;
+
+    const modal = try app.tree.createNode(.box);
+    _ = try app.tree.setTestId(modal, "modal-overlay");
+    _ = try app.tree.setStyleCss(modal, "position: absolute; top: 40px; left: 40px; width: 120px; height: 60px; z-index: 100; background: #1e293b; border-radius: 10px;", .base);
+
+    _ = try app.tree.appendChild(root, heading);
+    _ = try app.tree.appendChild(root, icon);
+    _ = try app.tree.appendChild(root, radio);
+    _ = try app.tree.appendChild(root, modal);
+    app.tree.root = root;
+
+    const rgba = try app.renderFrame();
+    try std.testing.expectEqual(@as(usize, 360 * 240 * 4), rgba.len);
+
+    // Verify z-index overlay intercepts clicks above normal flow
+    try std.testing.expectEqual(modal, app.dispatchPointer(60, 60, 0));
+
+    // Verify proportional Noto Sans width is compact and non-zero
+    const tw = app.fonts.measureLineWidth("KiranaUI", 16, true, "");
+    try std.testing.expect(tw > 30.0 and tw < 120.0);
+
+    // Verify PNG encoding produces valid PNG signature
+    const png_bytes = try ui.png.encodeRgbaPng(a, 360, 240, rgba);
+    defer a.free(png_bytes);
+    try std.testing.expect(png_bytes.len > 100);
+    try std.testing.expectEqual(@as(u8, 0x89), png_bytes[0]);
+    try std.testing.expectEqual(@as(u8, 'P'), png_bytes[1]);
+    try std.testing.expectEqual(@as(u8, 'N'), png_bytes[2]);
+    try std.testing.expectEqual(@as(u8, 'G'), png_bytes[3]);
+
+    // Verify headless JSON inspector & findByTestId
+    try std.testing.expectEqual(icon, ui.inspector.findByTestId(&app.tree, "check-icon"));
+    const json = try app.dumpTreeJson();
+    defer a.free(json);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"test_id\":\"check-icon\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"KiranaUI Noto Sans\"") != null);
+}

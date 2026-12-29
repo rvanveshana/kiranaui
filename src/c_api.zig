@@ -47,6 +47,28 @@ export fn kui_app_set_var(raw: ?*anyopaque, name: ?[*:0]const u8, value: ?[*:0]c
     return 1;
 }
 
+export fn kui_app_load_font(raw: ?*anyopaque, name: ?[*:0]const u8, path: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.loadFont(cSpan(name), cSpan(path), false) catch return 0;
+    return 1;
+}
+
+export fn kui_app_load_font_bold(raw: ?*anyopaque, name: ?[*:0]const u8, path: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.loadFont(cSpan(name), cSpan(path), true) catch return 0;
+    return 1;
+}
+
+export fn kui_app_set_default_font(raw: ?*anyopaque, name: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    return if (a.setDefaultFont(cSpan(name))) 1 else 0;
+}
+
+export fn kui_app_add_fallback_font(raw: ?*anyopaque, name: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    return if (a.addFallbackFont(cSpan(name))) 1 else 0;
+}
+
 export fn kui_app_set_callback(raw: ?*anyopaque, cb_fn: ?*const anyopaque, _: i64) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
     a.callback = if (cb_fn) |p| @ptrCast(@alignCast(p)) else null;
@@ -75,6 +97,28 @@ export fn kui_app_render_rgba(raw: ?*anyopaque, out_rgba: ?[*]u8, byte_len: usiz
     const count = @min(pixels.len, byte_len);
     @memcpy(dst[0..count], pixels[0..count]);
     return @intCast(count);
+}
+
+export fn kui_app_save_png(raw: ?*anyopaque, path: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.savePng(cSpan(path)) catch return 0;
+    return 1;
+}
+
+var json_ret_buf: [65536]u8 = undefined;
+export fn kui_app_dump_tree_json(raw: ?*anyopaque, _: i64) callconv(.c) [*:0]const u8 {
+    const a = toApp(raw) orelse return "{}";
+    const dumped = a.dumpTreeJson() catch return "{}";
+    defer a.allocator.free(dumped);
+    const len = @min(dumped.len, json_ret_buf.len - 1);
+    @memcpy(json_ret_buf[0..len], dumped[0..len]);
+    json_ret_buf[len] = 0;
+    return json_ret_buf[0..len :0];
+}
+
+export fn kui_app_find_by_test_id(raw: ?*anyopaque, test_id: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    return @intCast(core.inspector.findByTestId(&a.tree, cSpan(test_id)));
 }
 
 export fn kui_node_create(raw: ?*anyopaque, kind_i: i64) callconv(.c) i64 {
@@ -127,6 +171,21 @@ export fn kui_node_set_placeholder(raw: ?*anyopaque, node_id: i64, text: ?[*:0]c
     const a = toApp(raw) orelse return 0;
     if (node_id <= 0) return 0;
     const ok = a.tree.setPlaceholder(@intCast(node_id), cSpan(text)) catch return 0;
+    if (ok) a.needs_present = true;
+    return if (ok) 1 else 0;
+}
+
+export fn kui_node_set_test_id(raw: ?*anyopaque, node_id: i64, text: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const ok = a.tree.setTestId(@intCast(node_id), cSpan(text)) catch return 0;
+    return if (ok) 1 else 0;
+}
+
+export fn kui_node_set_svg(raw: ?*anyopaque, node_id: i64, svg_xml: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const ok = a.tree.setSvg(@intCast(node_id), cSpan(svg_xml)) catch return 0;
     if (ok) a.needs_present = true;
     return if (ok) 1 else 0;
 }
@@ -300,6 +359,12 @@ export fn kui_app_dispatch_special_key(raw: ?*anyopaque, key_code: i64) callconv
         7 => .enter,
         8 => .escape,
         9 => .backspace,
+        10 => .up,
+        11 => .down,
+        12 => .ctrl_a,
+        13 => .ctrl_c,
+        14 => .ctrl_v,
+        15 => .ctrl_x,
         else => .none,
     };
     if (sk != .none) a.dispatchSpecialKey(sk);

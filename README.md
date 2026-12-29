@@ -2,61 +2,41 @@
 
 > **Reactive, CSS-styled, OS-independent native desktop UI engine** built from scratch in pure Zig — zero Electron, zero WebView, zero Qt/GTK/WinUI widget dependencies.
 
-## Key Capabilities (v0.3.0)
+## Key Capabilities (v0.4.0)
 
-- **Crisp TrueType Typography (`Noto Sans` Embedded + Custom Fonts)**: Ships with embedded **Noto Sans Regular & Bold** (via `stb_truetype` glyph atlas cache) so apps render sharp anti-aliased text identically on every machine. Load custom `.ttf`/`.otf` fonts and fallback chains at runtime via `app.load_font()`, `app.set_default_font()`, `app.add_fallback_font()`, and CSS `font-family`.
-- **Pure-Zig Vector SVG Icon Rasterizer**: Render custom `<svg>` icons (lines, circles, polylines, polygons, rects, quadratic/cubic paths, `currentColor`) directly onto the native surface — plus 21 built-in Lucide-style icons in `kiranaui.icons`.
-- **Fine-Grained Reactive Signals**: `app.signal()`, `app.computed()`, `app.effect()`, `app.batch()`, and `app.provide()`/`app.inject()` update affected native nodes in O(1) with zero Virtual DOM diffing and automatic cleanup on disposal.
-- **22+ Production UI Controls**:
-  - **Layout**: `Column`, `Row`, `Grid`, `Card`, `ScrollView`, `Sidebar`, `Divider`, `Spacer`
-  - **Inputs**: `Button` (6 variants + vector icons), `Input` (cursor, selection, clipboard `Ctrl+C`/`V`/`X`, password mode), `TextArea` (multi-line word wrap), `NumberInput`, `Select`, `Checkbox`, `Toggle`, `RadioGroup`, `Slider`
-  - **Display & Data**: `Heading`, `Text`, `Icon`, `Badge`, `Progress`, `Alert`, `Tabs`, `NavItem`, `Accordion`, `Table`
-  - **Overlays & Control Flow**: `Modal`, `Toast` (`position: absolute` + sorted `z-index`), `Show`, `For`
-- **0.0% Idle CPU & Tiny Footprint**: Event-driven native loop (`MsgWaitForMultipleObjects` on Win32) with dirty-flag invalidation, Per-Monitor DPI awareness, smart cursors, and ~14 MB total RSS.
-- **Headless Testing & AI-Agent Inspection (`TestDriver`)**: Playwright / Qt-Test style headless runner with semantic JSON scene-tree dumps (`dump_tree_json`), `test_id` lookup, pointer/keyboard simulation, viewport-clipping assertions, and built-in pure-Zig PNG screenshot export (`save_png`).
-- **Flat C99 ABI (`include/kiranaui.h`)**: First-class bindings for **KiranaLang** (`kirana run` VM + `kirana build` Native AOT) and **Python** (`bindings/python/kiranaui`), plus WebAssembly (`zig build wasm`).
-
-## Modular Folder Structure
-
-Every source file is strictly modular and enforced under 450 lines via `tools/check_src_sizes.ps1`:
-
-```text
-kiranaui/
-  assets/fonts/        # Embedded NotoSans-Regular.ttf & NotoSans-Bold.ttf
-  include/             # C99 public ABI header (kiranaui.h)
-  src/
-    core/              # color, style, css_parser, tree, layout, events, app
-    graphics/          # surface, font, svg, widgets, renderer, png
-    platform/          # platform interface + OS backends (win32)
-    testing/           # semantic JSON inspector & test_id resolver
-    c_api.zig          # C-ABI exports
-  bindings/
-    kirana/            # Official KiranaLang framework (reactive, theme, icons, layout, inputs, feedback, control_flow, testing)
-    python/            # Zero-dependency Python ctypes bindings
-  examples/            # widget_gallery.krn, task_studio.krn, counter.krn, counter.py
-  tests/               # reactive_test.krn, gallery_headless_test.krn
-```
+- **True HiDPI Typography (`Noto Sans` Embedded + Custom Fonts + Live Zoom)**: Per-Monitor DPI scaling renders logical CSS pixels cleanly at physical monitor resolution (`1.0x`–`2.5x`) with embedded **Noto Sans Regular & Bold**, user-loadable `.ttf`/`.otf` fonts, fallback chains, bounded 512-glyph cache, and instant `Ctrl +` / `Ctrl -` / `Ctrl 0` zoom.
+- **Cross-OS Frameless Browser-Style Chrome (`WindowHeader`)**: Replaces the native OS title bar with a fully customizable CSS-themed header supporting draggable regions, native Aero Snap & 8-way resize, embedded `MenuBar`, browser tabs, zoom/theme controls, and crisp SVG Minimize / Maximize / Close buttons.
+- **OOP Parent Class Hierarchy & Deterministic Lifecycle (`Element` / `OverlayElement`)**: Inherit from `Element` for uniform `on_init()`, `on_mount()`, `on_update()`, and `on_unmount()` hooks plus automatic reactive effect disposal and FFI callback unregistration on unmount (zero leaks over long sessions).
+- **Low-Memory Zero-Copy Native Architecture**: Single-buffer BGRA8 presentation (eliminating duplicate full-screen copies), event-driven `MsgWaitForMultipleObjects` loop (`0.0%` idle CPU), and tiny ~10–13 MB desktop footprint.
+- **32+ Production Controls, Vector Charts & Media**:
+  - **Chrome & Menus**: `WindowHeader`, `MenuBar`, `ContextMenu`, `IconButton`, `Tooltip`
+  - **Charts & Dashboards (Pure-Zig Vector Canvas)**: `LineChart` / `AreaChart`, `BarChart`, `DonutChart`, `Sparkline`, `KpiCard`
+  - **Media**: `Image` (PNG/JPEG/BMP/GIF via `stb_image`), modular `VideoPlayer` (zero-copy RGBA frame streaming + Play/Pause, Seek, Volume, Speed controls)
+  - **Data & Pickers**: Sortable/Filterable `DataTable`, interactive `ColorPicker` (RGB sliders, Hex sync, swatch palette), `Accordion`, `Tabs`, `Table`
+  - **Layout & Inputs**: `Column`, `Row`, `Grid`, `Card`, `ScrollView`, `Sidebar`, `Divider`, `Spacer`, `Button`, `Input`, `TextArea`, `NumberInput`, `Select`, `Checkbox`, `Toggle`, `RadioGroup`, `Slider`, `Progress`, `Alert`, `Modal`, `Toast`, `Show`, `For`
+  - **Vector Icons**: Pure-Zig SVG rasterizer + 32 built-in Lucide-style icons (`kiranaui.icons`).
+- **Headless Testing & AI-Agent Inspection (`TestDriver`)**: Playwright / Qt-Test style headless runner with semantic JSON scene-tree dumps, `test_id` lookup, pointer/keyboard/context-menu simulation, scroll-aware viewport-clipping assertions, and built-in PNG screenshot export.
 
 ## Build & Test
 
 ```bash
-# Build ReleaseFast shared library (kiranaui.dll / libkiranaui.so / libkiranaui.dylib)
+# Build ReleaseFast shared & static libraries
 zig build -Doptimize=ReleaseFast
 
-# Run Zig core engine & layout/SVG/PNG/inspector unit tests
+# Run Zig core engine unit tests (0 leaks)
 zig build test --summary all
 
 # Build WebAssembly module
 zig build wasm
 
-# Enforce <= 450 lines/file architecture budget
+# Enforce <= 450 lines/file modular architecture budget
 powershell -NoProfile -File tools/check_src_sizes.ps1
 ```
 
 ## Launch Desktop Showcase Apps
 
 ```bash
-# All-Controls Modern Widget Gallery (Sidebar, Inputs, Sliders, Table, Accordion, Modal, Toast, Themes, SVG Icons)
+# Full Frameless Studio Gallery (Dashboard Charts, ColorPicker, Menus, DataTable, VideoPlayer, All Controls)
 kirana run examples/widget_gallery.krn
 
 # Reactive Task Studio App
@@ -67,50 +47,13 @@ kirana run examples/counter.krn
 python examples/counter.py
 ```
 
-## Headless Automated Testing (CI & AI Agents)
+## Run Full Automated Headless Test Suites
 
 ```bash
-# Run reactive Signals unit suite
 kirana test tests/reactive_test.krn
-
-# Run full headless Widget Gallery QA suite (clicks, typing, JSON tree & PNG export)
+kirana test tests/lifecycle_test.krn
+kirana test tests/controls_test.krn
+kirana test tests/charts_test.krn
+kirana test tests/media_test.krn
 kirana test tests/gallery_headless_test.krn
-```
-
-```kirana
-from kiranaui import App
-from kiranaui.testing import TestDriver
-from gallery_sections import mount_gallery
-
-with App("zig-out/bin/kiranaui.dll", "QA", 1080, 720, "dark") as app:
-    mount_gallery(app)
-    driver = TestDriver(app)
-    driver.render().assert_no_clipping()
-    driver.click("nav-inputs").type_codes("input-fullname", [33])
-    driver.click("nav-feedback").click("feedback-open-modal")
-    driver.screenshot("zig-out/modal.png")
-```
-
-## Quick Start (KiranaLang)
-
-```kirana
-from kiranaui import App
-from kiranaui.components import Column, Row, Card, Heading, Badge, Button, Toggle
-
-with App("zig-out/bin/kiranaui.dll", "KiranaUI Counter", 520, 360, "dark") as app:
-    count = app.signal(0)
-    dark_mode = app.signal(true)
-    doubled = app.computed(lambda: count.get() * 2)
-    app.effect(lambda: app.set_theme("dark" if dark_mode.get() else "light"))
-
-    root = Column(app, [
-        Card(app, [
-            Row(app, [Heading(app, "KiranaUI", 18), Toggle(app, dark_mode, "Dark")], "justify-content: space-between;"),
-            Heading(app, lambda: f"Count: {count.get()}", 28),
-            Badge(app, lambda: f"Doubled: {doubled.get()}", "accent"),
-            Button(app, "Increment", lambda: count.update(lambda c: c + 1), "primary", "", "plus")
-        ], "width: 360px; align-items: center;")
-    ], "justify-content: center; align-items: center; background: var(--bg);")
-    app.mount(root)
-    app.run()
 ```

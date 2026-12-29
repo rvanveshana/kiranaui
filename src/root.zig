@@ -20,4 +20,4 @@ pub const png = @import("graphics/png.zig");
 pub const platform = @import("platform/platform.zig");
 pub const inspector = @import("testing/inspector.zig");
 
-pub const version = "0.3.0";
+pub const version = "0.4.0";

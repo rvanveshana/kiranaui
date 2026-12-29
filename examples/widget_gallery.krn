@@ -31,7 +31,7 @@ def main():
             driver.click("nav-selection")
             driver.assert_text("topbar-title", "Selection & Sliders")
             driver.click("nav-data")
-            driver.assert_text("topbar-title", "Data & Layout")
+            driver.assert_text("topbar-title", "Data Table & Layout")
             driver.click("nav-feedback")
             driver.assert_text("topbar-title", "Overlays & Feedback")
             driver.click("feedback-open-modal")

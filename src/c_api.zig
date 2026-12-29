@@ -1,0 +1,199 @@
+//! Flat C99 ABI export layer (`libkiranaui`) for KiranaLang, Python, C, Rust, Go, and WASM.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const core = @import("kiranaui_core");
+const App = core.app.App;
+const NodeId = core.tree.NodeId;
+const NodeKind = core.tree.NodeKind;
+
+const global_alloc = if (builtin.os.tag == .freestanding) std.heap.wasm_allocator else std.heap.smp_allocator;
+
+fn toApp(raw: ?*anyopaque) ?*App {
+    const p = raw orelse return null;
+    return @ptrCast(@alignCast(p));
+}
+
+fn cSpan(ptr: ?[*:0]const u8) []const u8 {
+    return if (ptr) |p| std.mem.span(p) else "";
+}
+
+export fn kui_version() callconv(.c) [*:0]const u8 {
+    return "0.1.0";
+}
+
+export fn kui_app_create(title: ?[*:0]const u8, width: i64, height: i64) callconv(.c) ?*anyopaque {
+    const w: u32 = @intCast(@max(1, width));
+    const h: u32 = @intCast(@max(1, height));
+    const instance = App.create(global_alloc, cSpan(title), w, h) catch return null;
+    return @ptrCast(instance);
+}
+
+export fn kui_app_destroy(raw: ?*anyopaque) callconv(.c) void {
+    const a = toApp(raw) orelse return;
+    a.destroy();
+}
+
+export fn kui_app_set_var(raw: ?*anyopaque, name: ?[*:0]const u8, value: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.setCssVar(cSpan(name), cSpan(value)) catch return 0;
+    return 1;
+}
+
+export fn kui_app_set_callback(raw: ?*anyopaque, cb_fn: ?*const anyopaque, _: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.callback = if (cb_fn) |p| @ptrCast(@alignCast(p)) else null;
+    return 1;
+}
+
+export fn kui_app_mount(raw: ?*anyopaque, root_node: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (root_node <= 0) return 0;
+    a.tree.root = @intCast(root_node);
+    a.tree.dirty = true;
+    return 1;
+}
+
+export fn kui_app_layout(raw: ?*anyopaque) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.ensureLayout();
+    return 1;
+}
+
+export fn kui_app_render_rgba(raw: ?*anyopaque, out_rgba: ?[*]u8, byte_len: usize) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    const pixels = a.renderFrame() catch return 0;
+    const dst = out_rgba orelse return @intCast(pixels.len);
+    const count = @min(pixels.len, byte_len);
+    @memcpy(dst[0..count], pixels[0..count]);
+    return @intCast(count);
+}
+
+export fn kui_node_create(raw: ?*anyopaque, kind_i: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    const kind: NodeKind = switch (kind_i) {
+        1 => .text,
+        2 => .button,
+        3 => .input,
+        else => .box,
+    };
+    const id = a.tree.createNode(kind) catch return 0;
+    return @intCast(id);
+}
+
+export fn kui_node_append(raw: ?*anyopaque, parent: i64, child: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (parent <= 0 or child <= 0) return 0;
+    const ok = a.tree.appendChild(@intCast(parent), @intCast(child)) catch return 0;
+    return if (ok) 1 else 0;
+}
+
+export fn kui_node_clear(raw: ?*anyopaque, parent: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (parent <= 0) return 0;
+    return if (a.tree.clearChildren(@intCast(parent))) 1 else 0;
+}
+
+export fn kui_node_set_text(raw: ?*anyopaque, node_id: i64, text: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const ok = a.tree.setText(@intCast(node_id), cSpan(text)) catch return 0;
+    return if (ok) 1 else 0;
+}
+
+var text_ret_buf: [4096]u8 = undefined;
+export fn kui_node_get_text(raw: ?*anyopaque, node_id: i64) callconv(.c) [*:0]const u8 {
+    const a = toApp(raw) orelse return "";
+    if (node_id <= 0) return "";
+    const n = a.tree.getConst(@intCast(node_id)) orelse return "";
+    const len = @min(n.text.items.len, text_ret_buf.len - 1);
+    @memcpy(text_ret_buf[0..len], n.text.items[0..len]);
+    text_ret_buf[len] = 0;
+    return text_ret_buf[0..len :0];
+}
+
+export fn kui_node_set_style(raw: ?*anyopaque, node_id: i64, css: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const ok = a.tree.setStyleCss(@intCast(node_id), cSpan(css), .base) catch return 0;
+    return if (ok) 1 else 0;
+}
+
+export fn kui_node_set_hover_style(raw: ?*anyopaque, node_id: i64, css: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const ok = a.tree.setStyleCss(@intCast(node_id), cSpan(css), .hover) catch return 0;
+    return if (ok) 1 else 0;
+}
+
+export fn kui_node_set_active_style(raw: ?*anyopaque, node_id: i64, css: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const ok = a.tree.setStyleCss(@intCast(node_id), cSpan(css), .active) catch return 0;
+    return if (ok) 1 else 0;
+}
+
+export fn kui_node_on_event(raw: ?*anyopaque, node_id: i64, event_kind: i64, cb_id: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const n = a.tree.get(@intCast(node_id)) orelse return 0;
+    switch (event_kind) {
+        1 => n.on_click_cb = cb_id,
+        2 => n.on_hover_cb = cb_id,
+        3 => n.on_change_cb = cb_id,
+        else => return 0,
+    }
+    return 1;
+}
+
+export fn kui_node_get_x(raw: ?*anyopaque, node_id: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    const n = a.tree.getConst(@intCast(@max(0, node_id))) orelse return 0;
+    return @intFromFloat(n.rect.x);
+}
+export fn kui_node_get_y(raw: ?*anyopaque, node_id: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    const n = a.tree.getConst(@intCast(@max(0, node_id))) orelse return 0;
+    return @intFromFloat(n.rect.y);
+}
+export fn kui_node_get_w(raw: ?*anyopaque, node_id: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    const n = a.tree.getConst(@intCast(@max(0, node_id))) orelse return 0;
+    return @intFromFloat(n.rect.w);
+}
+export fn kui_node_get_h(raw: ?*anyopaque, node_id: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    const n = a.tree.getConst(@intCast(@max(0, node_id))) orelse return 0;
+    return @intFromFloat(n.rect.h);
+}
+
+export fn kui_app_dispatch_pointer(raw: ?*anyopaque, x: i64, y: i64, action: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    const hit: NodeId = a.dispatchPointer(@intCast(x), @intCast(y), action);
+    return @intCast(hit);
+}
+
+export fn kui_app_dispatch_key(raw: ?*anyopaque, codepoint: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (codepoint < 0) return 0;
+    a.dispatchKey(@intCast(codepoint));
+    return 1;
+}
+
+export fn kui_app_open_window(raw: ?*anyopaque) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.openWindow() catch return 0;
+    return 1;
+}
+
+export fn kui_app_step(raw: ?*anyopaque) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    return if (a.step()) 1 else 0;
+}
+
+export fn kui_app_run(raw: ?*anyopaque) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.openWindow() catch return 0;
+    while (a.step()) {}
+    return 1;
+}

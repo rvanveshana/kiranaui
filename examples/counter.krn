@@ -1,0 +1,76 @@
+# kirana: language=en
+# Modern CSS-styled interactive counter demo in KiranaLang using KiranaUI.
+# Pass library path and optional "--headless" flag via CLI args.
+
+from kirana.ffi import open, close, ptr_release, callback_trampoline, CallbackRegistry
+from kirana.ffi import call_cstr_0, call_ptr_cstr_i64_i64, call_void_ptr, call_ptr_i64, call_ptr_cb
+from kirana.ffi import call_ptr_i64_i64, call_ptr_i64_i64_i64, call_ptr_cstr_cstr_i64
+from kirana.ffi import call_ptr_i64_cstr_i64, call_ptr_i64_cstr_ret, call_ptr_buf_i64
+from kirana.buffers import bytes_alloc, get
+from kirana.sys import argv
+
+args = argv()
+lib_path = "zig-out/bin/kiranaui.dll"
+headless = false
+if args.length() >= 1:
+    lib_path = args[0]
+if args.length() >= 2 and args[1] == "--headless":
+    headless = true
+
+lib = open(lib_path)
+app = call_ptr_cstr_i64_i64(lib, "kui_app_create", "KiranaUI Counter (KiranaLang)", 480, 320)
+call_ptr_cstr_cstr_i64(lib, "kui_app_set_var", app, "--bg", "#0a0a0c")
+call_ptr_cstr_cstr_i64(lib, "kui_app_set_var", app, "--card", "#18181b")
+call_ptr_cstr_cstr_i64(lib, "kui_app_set_var", app, "--accent", "#dc2626")
+
+root = call_ptr_i64_i64(lib, "kui_node_create", app, 0, 0)
+call_ptr_i64_cstr_i64(lib, "kui_node_set_style", app, root, "display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; padding: 24px; background: var(--bg);")
+
+card = call_ptr_i64_i64(lib, "kui_node_create", app, 0, 0)
+call_ptr_i64_cstr_i64(lib, "kui_node_set_style", app, card, "display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px; width: 320px; background: var(--card); border: 1px solid #27272a; border-radius: 14px; box-shadow: 0px 8px 20px rgba(0, 0, 0, 0.45);")
+
+label = call_ptr_i64_i64(lib, "kui_node_create", app, 1, 0)
+call_ptr_i64_cstr_i64(lib, "kui_node_set_text", app, label, "Count: 0")
+call_ptr_i64_cstr_i64(lib, "kui_node_set_style", app, label, "font-size: 24px; font-weight: bold; color: #f4f4f5;")
+
+btn = call_ptr_i64_i64(lib, "kui_node_create", app, 2, 0)
+call_ptr_i64_cstr_i64(lib, "kui_node_set_text", app, btn, "+ Increment")
+call_ptr_i64_cstr_i64(lib, "kui_node_set_style", app, btn, "width: 180px; height: 44px; background: var(--accent); border-radius: 10px; color: #ffffff; font-weight: bold;")
+call_ptr_i64_cstr_i64(lib, "kui_node_set_hover_style", app, btn, "background: #ef4444;")
+
+call_ptr_i64_i64(lib, "kui_node_append", app, card, label)
+call_ptr_i64_i64(lib, "kui_node_append", app, card, btn)
+call_ptr_i64_i64(lib, "kui_node_append", app, root, card)
+call_ptr_i64_i64(lib, "kui_app_mount", app, root, 0)
+
+reg = CallbackRegistry()
+count = 0
+def on_increment(ev_kind: int, node_id: int):
+    count = count + 1
+    call_ptr_i64_cstr_i64(lib, "kui_node_set_text", app, label, f"Count: {count}")
+
+cid = reg.register(on_increment)
+tramp = callback_trampoline()
+call_ptr_cb(lib, "kui_app_set_callback", app, tramp, 0)
+call_ptr_i64_i64_i64(lib, "kui_node_on_event", app, btn, 1, cid)
+
+if headless:
+    buf = bytes_alloc(480 * 320 * 4)
+    written = call_ptr_buf_i64(lib, "kui_app_render_rgba", app, buf)
+    bx = call_ptr_i64_i64(lib, "kui_node_get_x", app, btn, 0)
+    by = call_ptr_i64_i64(lib, "kui_node_get_y", app, btn, 0)
+    call_ptr_i64_i64_i64(lib, "kui_app_dispatch_pointer", app, bx + 20, by + 20, 1)
+    call_ptr_i64_i64_i64(lib, "kui_app_dispatch_pointer", app, bx + 20, by + 20, 2)
+    reg.dispatch_all()
+    text_after = call_ptr_i64_cstr_ret(lib, "kui_node_get_text", app, label)
+    ver = call_cstr_0(lib, "kui_version")
+    print(f"KiranaUI v{ver} | rendered={written}B | {text_after} | bg_r={get(buf, 0)}")
+else:
+    call_ptr_i64(lib, "kui_app_open_window", app)
+    while call_ptr_i64(lib, "kui_app_step", app) == 1:
+        reg.dispatch_all()
+
+call_void_ptr(lib, "kui_app_destroy", app)
+ptr_release(app)
+ptr_release(tramp)
+close(lib)

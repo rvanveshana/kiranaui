@@ -1,0 +1,147 @@
+# kirana: language=en
+# Official KiranaLang binding for KiranaUI (`libkiranaui`).
+# Works identically under `kirana run` (VM) and `kirana build` (Native AOT).
+
+from kirana.ffi import open, close, ptr_release, callback_trampoline, CallbackRegistry
+from kirana.ffi import call_cstr_0, call_ptr_cstr_i64_i64, call_void_ptr, call_ptr_i64, call_ptr_cb
+from kirana.ffi import call_ptr_i64_i64, call_ptr_i64_i64_i64, call_ptr_cstr_cstr_i64
+from kirana.ffi import call_ptr_i64_cstr_i64, call_ptr_i64_cstr_ret, call_ptr_buf_i64
+from kirana.buffers import bytes_alloc
+
+NODE_BOX = 0
+NODE_TEXT = 1
+NODE_BUTTON = 2
+NODE_INPUT = 3
+
+EVENT_CLICK = 1
+EVENT_HOVER = 2
+EVENT_CHANGE = 3
+
+POINTER_MOVE = 0
+POINTER_DOWN = 1
+POINTER_UP = 2
+
+class Node:
+    public def init(app_ctx, node_id: int):
+        self.app = app_ctx
+        self.id = node_id
+
+    public def text(value: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_text", self.app.handle, self.id, value)
+        return self
+
+    public def get_text() -> str:
+        return call_ptr_i64_cstr_ret(self.app.lib, "kui_node_get_text", self.app.handle, self.id)
+
+    public def style(css: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_style", self.app.handle, self.id, css)
+        return self
+
+    public def hover_style(css: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_hover_style", self.app.handle, self.id, css)
+        return self
+
+    public def active_style(css: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_active_style", self.app.handle, self.id, css)
+        return self
+
+    public def add(child):
+        call_ptr_i64_i64(self.app.lib, "kui_node_append", self.app.handle, self.id, child.id)
+        return self
+
+    public def on_click(handler):
+        cid = self.app.registry.register(handler)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, EVENT_CLICK, cid)
+        return self
+
+    public def on_change(handler):
+        cid = self.app.registry.register(handler)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, EVENT_CHANGE, cid)
+        return self
+
+    public def x() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_node_get_x", self.app.handle, self.id, 0)
+
+    public def rect_x() -> int:
+        return call_ptr_i64(self.app.lib, "kui_node_get_x", self.app.handle)
+
+class App:
+    public def init(lib_path: str, title: str, width: int, height: int):
+        self.lib = open(lib_path)
+        self.handle = call_ptr_cstr_i64_i64(self.lib, "kui_app_create", title, width, height)
+        self.width = width
+        self.height = height
+        self.registry = CallbackRegistry()
+        self.trampoline = callback_trampoline()
+        call_ptr_cb(self.lib, "kui_app_set_callback", self.handle, self.trampoline, 0)
+
+    public def version() -> str:
+        return call_cstr_0(self.lib, "kui_version")
+
+    public def set_var(name: str, value: str):
+        call_ptr_cstr_cstr_i64(self.lib, "kui_app_set_var", self.handle, name, value)
+        return self
+
+    public def box(css: str = "") -> Node:
+        nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, NODE_BOX, 0)
+        n = Node(self, nid)
+        if css != "":
+            n.style(css)
+        return n
+
+    public def text(content: str, css: str = "") -> Node:
+        nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, NODE_TEXT, 0)
+        n = Node(self, nid)
+        n.text(content)
+        if css != "":
+            n.style(css)
+        return n
+
+    public def button(label: str, css: str = "") -> Node:
+        nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, NODE_BUTTON, 0)
+        n = Node(self, nid)
+        n.text(label)
+        if css != "":
+            n.style(css)
+        return n
+
+    public def input(css: str = "") -> Node:
+        nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, NODE_INPUT, 0)
+        n = Node(self, nid)
+        if css != "":
+            n.style(css)
+        return n
+
+    public def mount(root_node):
+        call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, root_node.id, 0)
+        return self
+
+    public def layout():
+        call_ptr_i64(self.lib, "kui_app_layout", self.handle)
+        return self
+
+    public def render_rgba():
+        buf = bytes_alloc(self.width * self.height * 4)
+        call_ptr_buf_i64(self.lib, "kui_app_render_rgba", self.handle, buf)
+        return buf
+
+    public def dispatch_pointer(x: int, y: int, action: int) -> int:
+        hit = call_ptr_i64_i64_i64(self.lib, "kui_app_dispatch_pointer", self.handle, x, y, action)
+        self.registry.dispatch_all()
+        return hit
+
+    public def dispatch_key(codepoint: int):
+        call_ptr_i64_i64(self.lib, "kui_app_dispatch_key", self.handle, codepoint, 0)
+        self.registry.dispatch_all()
+        return self
+
+    public def run():
+        call_ptr_i64(self.lib, "kui_app_open_window", self.handle)
+        while call_ptr_i64(self.lib, "kui_app_step", self.handle) == 1:
+            self.registry.dispatch_all()
+
+    public def destroy():
+        call_void_ptr(self.lib, "kui_app_destroy", self.handle)
+        ptr_release(self.handle)
+        ptr_release(self.trampoline)
+        close(self.lib)

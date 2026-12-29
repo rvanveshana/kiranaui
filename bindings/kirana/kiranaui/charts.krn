@@ -1,10 +1,12 @@
 # kirana: language=en
-# Native Vector Charts & Dashboard Suite inheriting from Element:
-# LineChart / AreaChart, BarChart, DonutChart, Sparkline, and KpiCard.
+# Plotly-Style Interactive Vector Charts & Dashboard Suite inheriting from Element:
+# Hover crosshairs, floating dark tooltips, click selection, Area/Line toggle & slice inspection.
 
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, Card, merge_css
+from kiranaui.inputs import Button
 from kiranaui.feedback import Heading, Text, Badge, Icon
+from kiranaui.chart_draw import build_line_cmds, build_bar_cmds, build_donut_cmds, build_spark_cmds
 
 def _read_val(src):
     t = type(src)
@@ -12,190 +14,193 @@ def _read_val(src):
         return src.get()
     return src
 
-def _max_num(vals) -> float:
-    m = 1.0
-    for v in vals:
-        fv = float(v)
-        if fv > m:
-            m = fv
-    return m
-
-def _build_line_cmds(labels, values, color: str, filled: bool) -> str:
-    n = values.length()
-    if n < 2:
-        return ""
-    mx = _max_num(values)
+def _nearest_line_index(canvas_node, px: int, count: int) -> int:
+    if count < 2:
+        return -1
+    cw = canvas_node.w()
+    if cw <= 10:
+        return -1
+    rel_x = ((px - canvas_node.x()) * 1000) // cw
     pad_l = 90
-    pad_r = 35
-    pad_t = 65
-    pad_b = 145
-    w = 1000 - pad_l - pad_r
-    h = 1000 - pad_t - pad_b
-    base_y = pad_t + h
-    parts = []
-    # Horizontal gridlines + Y labels
-    g = 0
-    while g <= 4:
-        gy = pad_t + (h * g) // 4
-        gv = int((mx * (4 - g)) / 4.0)
-        parts.append(f"line {pad_l} {gy} {1000 - pad_r} {gy} 1 #475569 0.25")
-        parts.append(f"text {pad_l - 14} {gy} 11 #94a3b8 r {gv}")
-        g = g + 1
-    # Points
-    xs = []
-    ys = []
-    i = 0
-    while i < n:
-        px = pad_l + (w * i) // (n - 1)
-        py = base_y - int((float(values[i]) / mx) * float(h))
-        xs.append(px)
-        ys.append(py)
-        i = i + 1
-    # Area gradient fill
-    if filled:
-        i = 0
-        while i < n - 1:
-            parts.append(f"area {xs[i]} {ys[i]} {xs[i + 1]} {ys[i + 1]} {base_y} {color} 0.32")
-            i = i + 1
-    # Line segments
-    i = 0
-    while i < n - 1:
-        parts.append(f"line {xs[i]} {ys[i]} {xs[i + 1]} {ys[i + 1]} 2.8 {color} 1.0")
-        i = i + 1
-    # Dots + X labels
-    i = 0
-    while i < n:
-        parts.append(f"circle {xs[i]} {ys[i]} 4.5 {color} 1.8 #ffffff")
-        if i < labels.length():
-            parts.append(f"text {xs[i]} {base_y + 72} 11 #94a3b8 c {labels[i]}")
-        i = i + 1
-    return "; ".join(parts)
+    span = 875
+    t = rel_x - pad_l
+    if t < 0:
+        return 0
+    if t > span:
+        return count - 1
+    return (t * (count - 1) + (span // 2)) // span
 
-def _build_bar_cmds(labels, values, color: str) -> str:
-    n = values.length()
-    if n == 0:
-        return ""
-    mx = _max_num(values)
-    pad_l = 90
-    pad_r = 35
-    pad_t = 70
-    pad_b = 145
-    w = 1000 - pad_l - pad_r
-    h = 1000 - pad_t - pad_b
-    base_y = pad_t + h
-    parts = []
-    g = 0
-    while g <= 4:
-        gy = pad_t + (h * g) // 4
-        gv = int((mx * (4 - g)) / 4.0)
-        parts.append(f"line {pad_l} {gy} {1000 - pad_r} {gy} 1 #475569 0.25")
-        parts.append(f"text {pad_l - 14} {gy} 11 #94a3b8 r {gv}")
-        g = g + 1
-    slot = w // n
-    bw = (slot * 58) // 100
-    i = 0
-    while i < n:
-        bh = int((float(values[i]) / mx) * float(h))
-        if bh < 4:
-            bh = 4
-        bx = pad_l + i * slot + (slot - bw) // 2
-        by = base_y - bh
-        parts.append(f"rect {bx} {by} {bw} {bh} 6 {color} 0.95")
-        parts.append(f"text {bx + bw // 2} {by - 32} 11 #cbd5e1 c {values[i]}")
-        if i < labels.length():
-            parts.append(f"text {bx + bw // 2} {base_y + 72} 11 #94a3b8 c {labels[i]}")
-        i = i + 1
-    return "; ".join(parts)
-
-def _build_donut_cmds(slices, center_text: str) -> str:
-    total = 0.0
-    for s in slices:
-        total = total + float(s[1])
-    if total <= 0.0:
-        return ""
-    parts = []
-    ang = 0.0
-    for s in slices:
-        span = (float(s[1]) / total) * 360.0
-        nxt = ang + span
-        parts.append(f"arc 500 500 420 255 {ang} {nxt - 1.5} {s[2]}")
-        ang = nxt
-    if center_text != "":
-        parts.append(f"text 500 500 18 #f8fafc c {center_text}")
-    return "; ".join(parts)
-
-def _build_spark_cmds(values, color: str) -> str:
-    n = values.length()
-    if n < 2:
-        return ""
-    mx = _max_num(values)
-    parts = []
-    xs = []
-    ys = []
-    i = 0
-    while i < n:
-        xs.append(30 + (940 * i) // (n - 1))
-        ys.append(900 - int((float(values[i]) / mx) * 780.0))
-        i = i + 1
-    i = 0
-    while i < n - 1:
-        parts.append(f"area {xs[i]} {ys[i]} {xs[i + 1]} {ys[i + 1]} 940 {color} 0.30")
-        parts.append(f"line {xs[i]} {ys[i]} {xs[i + 1]} {ys[i + 1]} 2.2 {color} 1.0")
-        i = i + 1
-    return "; ".join(parts)
+def _nearest_bar_index(canvas_node, px: int, count: int) -> int:
+    if count <= 0:
+        return -1
+    cw = canvas_node.w()
+    if cw <= 10:
+        return -1
+    rel_x = ((px - canvas_node.x()) * 1000) // cw
+    t = rel_x - 90
+    if t < 0:
+        return 0
+    idx = (t * count) // 875
+    if idx >= count:
+        return count - 1
+    return idx
 
 class LineChart(Element):
-    def __init__(app, title: str, labels_src, values_src, color: str = "#6366f1", filled: bool = true, height: int = 220, css: str = ""):
+    def __init__(app, title: str, labels_src, values_src, color: str = "#6366f1", filled: bool = true, height: int = 220, css: str = "", on_select = none):
         self._labels = labels_src
         self._values = values_src
         self._color = color
-        self._filled = filled
+        self._on_select = on_select
+        self.filled_sig = app.signal(filled)
+        self.hover_idx = app.signal(-1)
+        self.selected_idx = app.signal(-1)
+        self.zoomed = app.signal(false)
+
         card = Card(app, [], merge_css("gap: 10px; padding: 16px;", css))
         super.__init__(app, card)
-        self.add(Row(app, [Heading(app, title, 15, "flex: 1;"), Badge(app, "Live Series", "info")], "gap: 8px;"))
+
+        readout = Badge(app, lambda: self.status_label(), "info")
+        readout.test_id("line-chart-readout")
+        mode_btn = Button(app, lambda: "Area" if self.filled_sig.get() else "Line", lambda: self.filled_sig.set(not self.filled_sig.get()), "secondary", "padding: 4px 9px; font-size: 11px;")
+        mode_btn.test_id("line-chart-mode")
+        zoom_btn = Button(app, lambda: "Reset" if self.zoomed.get() else "Zoom", lambda: self.zoomed.set(not self.zoomed.get()), "ghost", "padding: 4px 9px; font-size: 11px;")
+        zoom_btn.test_id("line-chart-zoom")
+
+        self.add(Row(app, [Heading(app, title, 15, "flex: 1;"), mode_btn, zoom_btn, readout], "gap: 6px;"))
         self._canvas = app.canvas(f"width: 100%; height: {height}px; background: var(--surface-2); border-radius: 8px;")
+        self._canvas.test_id("line-chart-canvas")
+        self._canvas.on_hover(lambda ev, nid: self.handle_hover())
+        self._canvas.on_click(lambda ev, nid: self.handle_click())
         self.add(self._canvas)
         self.track_effect(lambda: self.redraw())
 
+    def active_slice():
+        raw_l = _read_val(self._labels)
+        raw_v = _read_val(self._values)
+        if self.zoomed.get() and raw_v.length() > 3:
+            start = raw_v.length() // 2
+            sl_l = []
+            sl_v = []
+            i = start
+            while i < raw_v.length():
+                if i < raw_l.length():
+                    sl_l.append(raw_l[i])
+                sl_v.append(raw_v[i])
+                i = i + 1
+            return [sl_l, sl_v]
+        return [raw_l, raw_v]
+
+    def status_label() -> str:
+        pair = self.active_slice()
+        lbls = pair[0]
+        vals = pair[1]
+        idx = self.hover_idx.get()
+        if idx < 0 or idx >= vals.length():
+            idx = self.selected_idx.get()
+        if idx >= 0 and idx < vals.length():
+            lb = str(lbls[idx]) if idx < lbls.length() else f"#{idx}"
+            return f"{lb}: {vals[idx]}"
+        return "Interactive"
+
+    def handle_hover():
+        vals = self.active_slice()[1]
+        idx = _nearest_line_index(self._canvas, self.app.pointer_x(), vals.length())
+        self.hover_idx.set(idx)
+
+    def handle_click():
+        pair = self.active_slice()
+        idx = _nearest_line_index(self._canvas, self.app.pointer_x(), pair[1].length())
+        self.selected_idx.set(idx)
+        self.hover_idx.set(idx)
+        if self._on_select is not none and idx >= 0 and idx < pair[1].length():
+            lb = str(pair[0][idx]) if idx < pair[0].length() else ""
+            self._on_select(idx, lb, pair[1][idx])
+
     def redraw():
-        cmds = _build_line_cmds(_read_val(self._labels), _read_val(self._values), self._color, self._filled)
+        pair = self.active_slice()
+        cmds = build_line_cmds(pair[0], pair[1], self._color, self.filled_sig.get(), self.hover_idx.get(), self.selected_idx.get())
         self._canvas.svg(cmds)
 
 class BarChart(Element):
-    def __init__(app, title: str, labels_src, values_src, color: str = "#10b981", height: int = 220, css: str = ""):
+    def __init__(app, title: str, labels_src, values_src, color: str = "#10b981", height: int = 220, css: str = "", on_select = none):
         self._labels = labels_src
         self._values = values_src
         self._color = color
+        self._on_select = on_select
+        self.hover_idx = app.signal(-1)
+        self.selected_idx = app.signal(-1)
+
         card = Card(app, [], merge_css("gap: 10px; padding: 16px;", css))
         super.__init__(app, card)
-        self.add(Row(app, [Heading(app, title, 15, "flex: 1;"), Badge(app, "Bar Metrics", "success")], "gap: 8px;"))
+        readout = Badge(app, lambda: self.status_label(), "success")
+        readout.test_id("bar-chart-readout")
+        self.add(Row(app, [Heading(app, title, 15, "flex: 1;"), readout], "gap: 8px;"))
         self._canvas = app.canvas(f"width: 100%; height: {height}px; background: var(--surface-2); border-radius: 8px;")
+        self._canvas.test_id("bar-chart-canvas")
+        self._canvas.on_hover(lambda ev, nid: self.handle_hover())
+        self._canvas.on_click(lambda ev, nid: self.handle_click())
         self.add(self._canvas)
         self.track_effect(lambda: self.redraw())
 
+    def status_label() -> str:
+        lbls = _read_val(self._labels)
+        vals = _read_val(self._values)
+        idx = self.hover_idx.get()
+        if idx < 0 or idx >= vals.length():
+            idx = self.selected_idx.get()
+        if idx >= 0 and idx < vals.length():
+            lb = str(lbls[idx]) if idx < lbls.length() else f"#{idx}"
+            return f"{lb}: {vals[idx]}"
+        return "Hover Bars"
+
+    def handle_hover():
+        vals = _read_val(self._values)
+        self.hover_idx.set(_nearest_bar_index(self._canvas, self.app.pointer_x(), vals.length()))
+
+    def handle_click():
+        lbls = _read_val(self._labels)
+        vals = _read_val(self._values)
+        idx = _nearest_bar_index(self._canvas, self.app.pointer_x(), vals.length())
+        self.selected_idx.set(idx)
+        self.hover_idx.set(idx)
+        if self._on_select is not none and idx >= 0 and idx < vals.length():
+            self._on_select(idx, str(lbls[idx]), vals[idx])
+
     def redraw():
-        cmds = _build_bar_cmds(_read_val(self._labels), _read_val(self._values), self._color)
+        cmds = build_bar_cmds(_read_val(self._labels), _read_val(self._values), self._color, self.hover_idx.get(), self.selected_idx.get())
         self._canvas.svg(cmds)
+
+def _make_donut_legend_row(app, idx: int, item, active_sig):
+    row = Row(app, [
+        app.box(f"width: 10px; height: 10px; border-radius: 3px; background: {item[2]};"),
+        Text(app, f"{item[0]} ({item[1]}%)", "font-size: 13px; color: var(--text);")
+    ], "gap: 8px; padding: 5px 8px; border-radius: 6px; background: transparent;")
+    row.hover_style("background: var(--surface-hover);")
+    row.test_id(f"donut-legend-{idx}")
+    row.on_hover(lambda ev, nid: active_sig.set(idx))
+    row.on_click(lambda ev, nid: active_sig.set(-1 if active_sig.get() == idx else idx))
+    return row
 
 class DonutChart(Element):
     def __init__(app, title: str, slices_src, center_label: str = "", size: int = 190, css: str = ""):
         self._slices = slices_src
         self._center = center_label
+        self.active_idx = app.signal(-1)
         card = Card(app, [], merge_css("gap: 12px; padding: 16px;", css))
         super.__init__(app, card)
         self.add(Heading(app, title, 15))
         self._canvas = app.canvas(f"width: {size}px; height: {size}px;")
+        self._canvas.on_click(lambda ev, nid: self.active_idx.set(-1))
         legend_items = []
+        i = 0
         for s in _read_val(slices_src):
-            legend_items.append(Row(app, [
-                app.box(f"width: 10px; height: 10px; border-radius: 3px; background: {s[2]};"),
-                Text(app, f"{s[0]} ({s[1]}%)", "font-size: 13px; color: var(--text);")
-            ], "gap: 8px;"))
-        self.add(Row(app, [self._canvas, Column(app, legend_items, "gap: 8px; flex: 1;")], "gap: 18px;"))
+            legend_items.append(_make_donut_legend_row(app, i, s, self.active_idx))
+            i = i + 1
+        self.add(Row(app, [self._canvas, Column(app, legend_items, "gap: 4px; flex: 1;")], "gap: 16px;"))
         self.track_effect(lambda: self.redraw())
 
     def redraw():
-        cmds = _build_donut_cmds(_read_val(self._slices), self._center)
+        cmds = build_donut_cmds(_read_val(self._slices), self._center, self.active_idx.get())
         self._canvas.svg(cmds)
 
 class Sparkline(Element):
@@ -204,7 +209,7 @@ class Sparkline(Element):
         self._color = color
         c = app.canvas(merge_css(f"width: 100%; height: {height}px;", css))
         super.__init__(app, c)
-        self.track_effect(lambda: self.root.svg(_build_spark_cmds(_read_val(self._values), self._color)))
+        self.track_effect(lambda: self.root.svg(build_spark_cmds(_read_val(self._values), self._color)))
 
 class KpiCard(Element):
     def __init__(app, title: str, value_src, delta_text: str, tone: str, icon_name: str, spark_values, color: str = "#6366f1"):

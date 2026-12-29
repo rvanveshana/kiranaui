@@ -98,6 +98,11 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
             }
             app.tree.dirty = true;
             app.needs_present = true;
+        } else if (app.tree.get(hit)) |curr| {
+            // Continuous pointer tracking for interactive canvas charts (crosshairs & tooltips).
+            if (!curr.disabled and curr.kind == .canvas and curr.on_hover_cb != 0) {
+                app.fireEvent(curr.on_hover_cb, .hover, hit);
+            }
         }
     } else if (action == 1) {
         if (app.tree.get(app.tree.active_node)) |prev| prev.active = false;

@@ -46,11 +46,19 @@ def load_library(lib_path: str | None = None) -> ctypes.CDLL:
     lib.kui_app_destroy.restype = None
     lib.kui_app_destroy.argtypes = [ctypes.c_void_p]
 
-    lib.kui_app_set_title.restype = ctypes.c_int64
-    lib.kui_app_set_title.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    for fn_name in ("kui_app_load_font", "kui_app_load_font_bold", "kui_app_set_var"):
+        fn = getattr(lib, fn_name)
+        fn.restype = ctypes.c_int64
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
 
-    lib.kui_app_set_var.restype = ctypes.c_int64
-    lib.kui_app_set_var.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+    for fn_name in ("kui_app_set_title", "kui_app_set_default_font", "kui_app_add_fallback_font",
+                    "kui_app_save_png", "kui_app_find_by_test_id"):
+        fn = getattr(lib, fn_name)
+        fn.restype = ctypes.c_int64
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+
+    lib.kui_app_dump_tree_json.restype = ctypes.c_char_p
+    lib.kui_app_dump_tree_json.argtypes = [ctypes.c_void_p, ctypes.c_int64]
 
     lib.kui_app_set_callback.restype = ctypes.c_int64
     lib.kui_app_set_callback.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64]
@@ -84,8 +92,8 @@ def load_library(lib_path: str | None = None) -> ctypes.CDLL:
         fn.restype = ctypes.c_int64
         fn.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64]
 
-    for fn_name in ("kui_node_set_text", "kui_node_set_placeholder",
-                    "kui_node_set_style", "kui_node_set_hover_style",
+    for fn_name in ("kui_node_set_text", "kui_node_set_placeholder", "kui_node_set_test_id",
+                    "kui_node_set_svg", "kui_node_set_style", "kui_node_set_hover_style",
                     "kui_node_set_active_style", "kui_node_set_focus_style"):
         fn = getattr(lib, fn_name)
         fn.restype = ctypes.c_int64

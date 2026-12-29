@@ -1,0 +1,48 @@
+# kirana: language=en
+# Built-in Lucide-style crisp vector SVG icon catalog (inherits CSS `color` via currentColor).
+# Developers can also pass ANY custom `<svg viewBox="...">...</svg>` string directly to Icon()!
+
+def get_icon(name: str) -> str:
+    if name == "home":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><path d='M3 10 L12 3 L21 10 V20 H15 V14 H9 V20 H3 Z' fill='none' stroke='currentColor'/></svg>"
+    if name == "sliders":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><line x1='4' y1='6' x2='20' y2='6' stroke='currentColor'/><circle cx='9' cy='6' r='2.5' fill='currentColor' stroke='currentColor'/><line x1='4' y1='12' x2='20' y2='12' stroke='currentColor'/><circle cx='16' cy='12' r='2.5' fill='currentColor' stroke='currentColor'/><line x1='4' y1='18' x2='20' y2='18' stroke='currentColor'/><circle cx='11' cy='18' r='2.5' fill='currentColor' stroke='currentColor'/></svg>"
+    if name == "layers":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><polygon points='12 3 21 8 12 13 3 8' fill='none' stroke='currentColor'/><polyline points='3 13 12 18 21 13' fill='none' stroke='currentColor'/><polyline points='3 17 12 22 21 17' fill='none' stroke='currentColor'/></svg>"
+    if name == "table":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><rect x='3' y='4' width='18' height='16' rx='2' fill='none' stroke='currentColor'/><line x1='3' y1='10' x2='21' y2='10' stroke='currentColor'/><line x1='10' y1='10' x2='10' y2='20' stroke='currentColor'/></svg>"
+    if name == "bell":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><path d='M6 16 V11 C6 7 8.5 4 12 4 C15.5 4 18 7 18 11 V16 L20 18 H4 L6 16 Z' fill='none' stroke='currentColor'/><line x1='10' y1='21' x2='14' y2='21' stroke='currentColor'/></svg>"
+    if name == "type":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><polyline points='4 7 4 4 20 4 20 7' fill='none' stroke='currentColor'/><line x1='12' y1='4' x2='12' y2='20' stroke='currentColor'/><line x1='9' y1='20' x2='15' y2='20' stroke='currentColor'/></svg>"
+    if name == "check":
+        return "<svg viewBox='0 0 24 24' stroke-width='2.5'><polyline points='20 6 9 17 4 12' fill='none' stroke='currentColor'/></svg>"
+    if name == "plus":
+        return "<svg viewBox='0 0 24 24' stroke-width='2.2'><line x1='12' y1='5' x2='12' y2='19' stroke='currentColor'/><line x1='5' y1='12' x2='19' y2='12' stroke='currentColor'/></svg>"
+    if name == "minus":
+        return "<svg viewBox='0 0 24 24' stroke-width='2.2'><line x1='5' y1='12' x2='19' y2='12' stroke='currentColor'/></svg>"
+    if name == "trash":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><line x1='4' y1='6' x2='20' y2='6' stroke='currentColor'/><path d='M6 6 L7 20 H17 L18 6' fill='none' stroke='currentColor'/><line x1='9' y1='4' x2='15' y2='4' stroke='currentColor'/></svg>"
+    if name == "search":
+        return "<svg viewBox='0 0 24 24' stroke-width='2.2'><circle cx='11' cy='11' r='7' fill='none' stroke='currentColor'/><line x1='16.5' y1='16.5' x2='21' y2='21' stroke='currentColor'/></svg>"
+    if name == "sun":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><circle cx='12' cy='12' r='4' fill='none' stroke='currentColor'/><line x1='12' y1='2' x2='12' y2='5' stroke='currentColor'/><line x1='12' y1='19' x2='12' y2='22' stroke='currentColor'/><line x1='2' y1='12' x2='5' y2='12' stroke='currentColor'/><line x1='19' y1='12' x2='22' y2='12' stroke='currentColor'/></svg>"
+    if name == "moon":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><path d='M19 14 C17 18 12 20 8 18 C4 16 3 11 6 7 C7.5 5 10 4 12 4 C10 7 11 12 14 14 C16 15 17.5 15 19 14 Z' fill='none' stroke='currentColor'/></svg>"
+    if name == "chevron_down":
+        return "<svg viewBox='0 0 24 24' stroke-width='2.2'><polyline points='6 9 12 15 18 9' fill='none' stroke='currentColor'/></svg>"
+    if name == "chevron_right":
+        return "<svg viewBox='0 0 24 24' stroke-width='2.2'><polyline points='9 6 15 12 9 18' fill='none' stroke='currentColor'/></svg>"
+    if name == "info":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><circle cx='12' cy='12' r='9' fill='none' stroke='currentColor'/><line x1='12' y1='11' x2='12' y2='16' stroke='currentColor'/><circle cx='12' cy='8' r='0.8' fill='currentColor' stroke='currentColor'/></svg>"
+    if name == "alert":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><polygon points='12 3 22 20 2 20' fill='none' stroke='currentColor'/><line x1='12' y1='9' x2='12' y2='14' stroke='currentColor'/><circle cx='12' cy='17' r='0.8' fill='currentColor' stroke='currentColor'/></svg>"
+    if name == "x":
+        return "<svg viewBox='0 0 24 24' stroke-width='2.2'><line x1='6' y1='6' x2='18' y2='18' stroke='currentColor'/><line x1='18' y1='6' x2='6' y2='18' stroke='currentColor'/></svg>"
+    if name == "star":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><polygon points='12 2 15 9 22 9 16.5 14 18.5 21 12 17 5.5 21 7.5 14 2 9 9 9' fill='none' stroke='currentColor'/></svg>"
+    if name == "zap":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><polygon points='13 2 4 14 12 14 11 22 20 10 12 10' fill='none' stroke='currentColor'/></svg>"
+    if name == "user":
+        return "<svg viewBox='0 0 24 24' stroke-width='2'><circle cx='12' cy='8' r='4' fill='none' stroke='currentColor'/><path d='M5 20 C5 16 8 14 12 14 C16 14 19 16 19 20' fill='none' stroke='currentColor'/></svg>"
+    return name

@@ -1,0 +1,171 @@
+# kirana: language=en
+# KiranaUI Interactive Inputs: Button, Input, TextArea, NumberInput, Checkbox, Toggle, RadioGroup, Slider, Select.
+
+from kiranaui.reactive import read_reactive
+from kiranaui.layout import merge_css, Row, Column
+from kiranaui.icons import get_icon
+
+def Button(app, label, on_click = none, variant: str = "primary", css: str = "", icon: str = ""):
+    base = "display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; padding: 9px 16px; border-radius: 8px; font-size: 14px; font-weight: bold;"
+    hover = ""
+    active = ""
+    if variant == "primary":
+        base = base + " background: var(--accent); color: #ffffff;"
+        hover = "background: var(--accent-hover);"
+        active = "background: var(--accent-active);"
+    elif variant == "success":
+        base = base + " background: var(--success); color: #ffffff;"
+        hover = "opacity: 0.9;"
+    elif variant == "danger":
+        base = base + " background: var(--danger); color: #ffffff;"
+        hover = "background: var(--danger-hover);"
+    elif variant == "outline":
+        base = base + " background: transparent; color: var(--text); border: 1px solid var(--border);"
+        hover = "background: var(--surface-hover);"
+    elif variant == "ghost":
+        base = base + " background: transparent; color: var(--text-muted);"
+        hover = "background: var(--surface-hover); color: var(--text);"
+    else:
+        base = base + " background: var(--surface-2); color: var(--text); border: 1px solid var(--border);"
+        hover = "background: var(--surface-hover);"
+
+    if icon != "":
+        n = app.box(merge_css(base, css))
+        if hover != "":
+            n.hover_style(hover)
+        if active != "":
+            n.active_style(active)
+        col = "#ffffff" if (variant == "primary" or variant == "danger" or variant == "success") else "var(--text)"
+        n.add(app.svg(get_icon(icon), f"width: 16px; height: 16px; color: {col};"))
+        lbl = app.text("", f"font-size: 14px; font-weight: bold; color: {col};")
+        t = type(label)
+        if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
+            app.effect(lambda: lbl.text(str(read_reactive(label))))
+        else:
+            lbl.text(str(label))
+        n.add(lbl)
+        if on_click is not none:
+            n.on_click(lambda ev, nid: on_click())
+        return n
+
+    n = app.button("", merge_css(base, css))
+    if hover != "":
+        n.hover_style(hover)
+    if active != "":
+        n.active_style(active)
+    t = type(label)
+    if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
+        app.effect(lambda: n.text(str(read_reactive(label))))
+    else:
+        n.text(str(label))
+    if on_click is not none:
+        n.on_click(lambda ev, nid: on_click())
+    return n
+
+def Input(app, value_sig, placeholder: str = "", on_submit = none, password: bool = false, css: str = ""):
+    base = "height: 38px; padding: 8px 12px; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 14px;"
+    n = app.input(merge_css(base, css))
+    if placeholder != "":
+        n.placeholder(placeholder)
+    if password:
+        n.flags(false, true)
+    app.effect(lambda: n.text(str(value_sig.get())))
+    n.on_change(lambda ev, nid: value_sig.set(n.get_text()))
+    if on_submit is not none:
+        n.on_submit(lambda ev, nid: on_submit(n.get_text()))
+    return n
+
+def TextArea(app, value_sig, placeholder: str = "", css: str = ""):
+    base = "height: 92px; padding: 10px 12px; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 14px; white-space: normal;"
+    n = app.textarea(merge_css(base, css))
+    if placeholder != "":
+        n.placeholder(placeholder)
+    app.effect(lambda: n.text(str(value_sig.get())))
+    n.on_change(lambda ev, nid: value_sig.set(n.get_text()))
+    return n
+
+def _step_num(sig, delta: int, min_v: int, max_v: int):
+    nv = int(sig.get()) + delta
+    if nv < min_v:
+        nv = min_v
+    if nv > max_v:
+        nv = max_v
+    sig.set(nv)
+
+def NumberInput(app, value_sig, min_val: int = 0, max_val: int = 100, step: int = 1, css: str = ""):
+    dec = Button(app, "-", lambda: _step_num(value_sig, 0 - step, min_val, max_val), "secondary", "width: 34px; height: 34px; padding: 0px;")
+    inc = Button(app, "+", lambda: _step_num(value_sig, step, min_val, max_val), "secondary", "width: 34px; height: 34px; padding: 0px;")
+    val_lbl = app.text("", "min-width: 48px; text-align: center; font-size: 14px; font-weight: bold; color: var(--text);")
+    app.effect(lambda: val_lbl.text(str(value_sig.get())))
+    return Row(app, [dec, val_lbl, inc], merge_css("gap: 6px; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px;", css))
+
+def Checkbox(app, checked_sig, label: str = "", css: str = ""):
+    n = app.checkbox(label, merge_css("font-size: 14px; color: var(--text);", css))
+    app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
+    n.on_change(lambda ev, nid: checked_sig.set(n.get_value() != 0))
+    return n
+
+def Toggle(app, checked_sig, label: str = "", css: str = ""):
+    n = app.toggle(label, merge_css("font-size: 14px; color: var(--text);", css))
+    app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
+    n.on_change(lambda ev, nid: checked_sig.set(n.get_value() != 0))
+    return n
+
+def _bind_radio(app, rnode, key, active_sig):
+    app.effect(lambda: rnode.set_value(1 if active_sig.get() == key else 0))
+    rnode.on_change(lambda ev, nid: active_sig.set(key))
+
+def RadioGroup(app, options, active_sig, direction: str = "column", css: str = ""):
+    items = []
+    for opt in options:
+        key = opt[0]
+        lbl = opt[1]
+        r = app.radio(lbl, "font-size: 14px; color: var(--text);")
+        _bind_radio(app, r, key, active_sig)
+        items.append(r)
+    if direction == "row":
+        return Row(app, items, merge_css("gap: 16px;", css))
+    return Column(app, items, merge_css("gap: 8px;", css))
+
+def Slider(app, value_sig, min_val: int = 0, max_val: int = 100, css: str = ""):
+    n = app.slider(min_val, max_val, merge_css("height: 26px;", css))
+    app.effect(lambda: n.set_value(int(value_sig.get())))
+    n.on_change(lambda ev, nid: value_sig.set(n.get_value()))
+    return n
+
+def _bind_select_option(app, opt_btn, key, value_sig, is_open):
+    def pick():
+        value_sig.set(key)
+        is_open.set(false)
+    opt_btn.on_click(lambda ev, nid: pick())
+
+def _find_option_label(options, cur) -> str:
+    for opt in options:
+        if opt[0] == cur:
+            return opt[1]
+    return str(cur)
+
+def Select(app, options, value_sig, css: str = ""):
+    is_open = app.signal(false)
+    wrap = Column(app, [], merge_css("gap: 4px;", css))
+
+    trigger_lbl = app.text("", "flex: 1; font-size: 14px; color: var(--text);")
+    app.effect(lambda: trigger_lbl.text(_find_option_label(options, value_sig.get())))
+
+    trigger = Row(app, [
+        trigger_lbl,
+        app.svg(get_icon("chevron_down"), "width: 16px; height: 16px; color: var(--text-muted);")
+    ], "height: 38px; padding: 0px 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px;")
+    trigger.hover_style("border: 1px solid var(--accent);")
+    trigger.on_click(lambda ev, nid: is_open.set(not is_open.get()))
+    wrap.add(trigger)
+
+    menu = Column(app, [], "padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; gap: 2px;")
+    for opt in options:
+        ob = app.button(opt[1], "padding: 7px 10px; border-radius: 6px; background: transparent; color: var(--text); font-size: 13px; text-align: left;")
+        ob.hover_style("background: var(--surface-hover);")
+        _bind_select_option(app, ob, opt[0], value_sig, is_open)
+        menu.add(ob)
+    app.effect(lambda: menu.style("display: flex; flex-direction: column; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; gap: 2px;" if is_open.get() else "display: none;"))
+    wrap.add(menu)
+    return wrap

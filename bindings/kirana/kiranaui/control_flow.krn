@@ -1,0 +1,47 @@
+# kirana: language=en
+# Fine-grained reactive structural control flow: Show & For with deterministic node disposal.
+
+from kiranaui.reactive import read_reactive
+from kiranaui.layout import merge_css
+
+def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
+    host = app.box(merge_css("display: flex; flex-direction: column;", css))
+    mounted = [none]
+    def update():
+        prev = mounted[0]
+        if prev is not none:
+            host.clear()
+            prev.destroy()
+            mounted[0] = none
+        cond = read_reactive(when_fn)
+        if cond:
+            child = render_fn()
+            if child is not none:
+                host.add(child)
+                mounted[0] = child
+        elif fallback_fn is not none:
+            fb = fallback_fn()
+            if fb is not none:
+                host.add(fb)
+                mounted[0] = fb
+    app.effect(update)
+    return host
+
+def For(app, each_fn, render_fn, css: str = ""):
+    host = app.box(merge_css("display: flex; flex-direction: column; gap: 8px;", css))
+    mounted = []
+    def update():
+        host.clear()
+        for old_node in mounted:
+            old_node.destroy()
+        mounted.clear()
+        items = read_reactive(each_fn)
+        idx = 0
+        for item in items:
+            child = render_fn(item, idx)
+            if child is not none:
+                host.add(child)
+                mounted.append(child)
+            idx = idx + 1
+    app.effect(update)
+    return host

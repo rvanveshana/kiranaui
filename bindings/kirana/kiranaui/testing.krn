@@ -1,0 +1,75 @@
+# kirana: language=en
+# KiranaUI Headless Testing & AI-Agent Inspection Driver (Playwright / Qt Test style).
+# Runs 100% headlessly in < 5ms per scenario with semantic JSON dumps & PNG screenshots.
+
+from kirana.json import decode
+
+class TestDriver:
+    def __init__(app):
+        self.app = app
+
+    def render():
+        self.app.render_rgba()
+        return self
+
+    def find(tid: str):
+        self.app.layout()
+        node = self.app.find_by_test_id(tid)
+        if node is none:
+            raise f"TestDriver: node with test_id='{tid}' not found"
+        return node
+
+    def click(tid: str):
+        node = self.find(tid)
+        self.app.click_node(node)
+        self.app.layout()
+        return self
+
+    def type_codes(tid: str, codes):
+        node = self.find(tid)
+        self.app.click_node(node)
+        for cp in codes:
+            self.app.dispatch_key(cp)
+        self.app.layout()
+        return self
+
+    def press_enter():
+        self.app.press_enter()
+        self.app.layout()
+        return self
+
+    def get_text(tid: str) -> str:
+        return self.find(tid).get_text()
+
+    def get_value(tid: str) -> int:
+        return self.find(tid).get_value()
+
+    def dump_tree_raw() -> str:
+        return self.app.dump_tree_json()
+
+    def dump_tree():
+        return decode(self.app.dump_tree_json())
+
+    def screenshot(path: str):
+        ok = self.app.save_png(path)
+        if not ok:
+            raise f"TestDriver: failed to save screenshot to '{path}'"
+        return self
+
+    def assert_text(tid: str, expected: str):
+        actual = self.get_text(tid)
+        if actual != expected:
+            raise f"TestDriver assert_text('{tid}'): expected '{expected}', got '{actual}'"
+        return self
+
+    def assert_value(tid: str, expected: int):
+        actual = self.get_value(tid)
+        if actual != expected:
+            raise f"TestDriver assert_value('{tid}'): expected {expected}, got {actual}"
+        return self
+
+    def assert_no_clipping():
+        raw = self.dump_tree_raw()
+        if raw.find("\"clipped_viewport\":true") >= 0:
+            raise "TestDriver assert_no_clipping: one or more visible nodes overflowed the viewport!"
+        return self

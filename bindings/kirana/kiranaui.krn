@@ -9,7 +9,7 @@ from kirana.ffi import call_ptr_cstr_cstr_i64, call_ptr_i64_cstr_i64, call_ptr_i
 from kirana.ffi import call_ptr_buf_i64
 from kirana.buffers import bytes_alloc
 from kiranaui.reactive import create_root
-from kiranaui.theme import apply_theme
+from kiranaui.theme import apply_theme, apply_custom_theme
 
 NODE_BOX = 0
 NODE_TEXT = 1
@@ -20,6 +20,9 @@ NODE_SLIDER = 5
 NODE_PROGRESS = 6
 NODE_SCROLL = 7
 NODE_TOGGLE = 8
+NODE_TEXTAREA = 9
+NODE_RADIO = 10
+NODE_SVG = 11
 
 EVENT_CLICK = 1
 EVENT_HOVER = 2
@@ -53,6 +56,14 @@ class Node:
 
     def placeholder(value: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_placeholder", self.app.handle, self.id, value)
+        return self
+
+    def test_id(tid: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_test_id", self.app.handle, self.id, tid)
+        return self
+
+    def svg(xml: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_svg", self.app.handle, self.id, xml)
         return self
 
     def get_text() -> str:
@@ -137,7 +148,7 @@ class Node:
         return f"Node(id={self.id})"
 
 class App:
-    def __init__(lib_path: str, title: str, width: int = 900, height: int = 620, theme: str = "dark"):
+    def __init__(lib_path: str, title: str, width: int = 960, height: int = 640, theme: str = "dark"):
         self.lib = open(lib_path)
         self.handle = call_ptr_cstr_i64_i64(self.lib, "kui_app_create", title, width, height)
         self.width = width
@@ -187,6 +198,20 @@ class App:
         apply_theme(self, mode)
         return self
 
+    def customize_theme(overrides: dict):
+        apply_custom_theme(self, overrides)
+        return self
+
+    def load_font(name: str, path: str, bold: bool = false) -> bool:
+        fn_name = "kui_app_load_font_bold" if bold else "kui_app_load_font"
+        return call_ptr_cstr_cstr_i64(self.lib, fn_name, self.handle, name, path) == 1
+
+    def set_default_font(name: str) -> bool:
+        return call_ptr_cstr_i64(self.lib, "kui_app_set_default_font", self.handle, name) == 1
+
+    def add_fallback_font(name: str) -> bool:
+        return call_ptr_cstr_i64(self.lib, "kui_app_add_fallback_font", self.handle, name) == 1
+
     def _create(kind: int, css: str = "") -> Node:
         nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, kind, 0)
         n = Node(self, nid)
@@ -197,18 +222,11 @@ class App:
     def box(css: str = "") -> Node:
         return self._create(0, css)
 
-    def scroll(css: str = "") -> Node:
-        return self._create(7, css)
-
     def text(content: str, css: str = "") -> Node:
-        n = self._create(1, css)
-        n.text(content)
-        return n
+        return self._create(1, css).text(content)
 
     def button(label: str, css: str = "") -> Node:
-        n = self._create(2, css)
-        n.text(label)
-        return n
+        return self._create(2, css).text(label)
 
     def input(css: str = "") -> Node:
         return self._create(3, css)
@@ -219,21 +237,32 @@ class App:
             n.text(label)
         return n
 
+    def slider(min_val: int = 0, max_val: int = 100, css: str = "") -> Node:
+        return self._create(5, css).set_range(min_val, max_val)
+
+    def progress(max_val: int = 100, css: str = "") -> Node:
+        return self._create(6, css).set_range(0, max_val)
+
+    def scroll(css: str = "") -> Node:
+        return self._create(7, css)
+
     def toggle(label: str = "", css: str = "") -> Node:
         n = self._create(8, css)
         if label != "":
             n.text(label)
         return n
 
-    def slider(min_val: int = 0, max_val: int = 100, css: str = "") -> Node:
-        n = self._create(5, css)
-        n.set_range(min_val, max_val)
+    def textarea(css: str = "") -> Node:
+        return self._create(9, css)
+
+    def radio(label: str = "", css: str = "") -> Node:
+        n = self._create(10, css)
+        if label != "":
+            n.text(label)
         return n
 
-    def progress(max_val: int = 100, css: str = "") -> Node:
-        n = self._create(6, css)
-        n.set_range(0, max_val)
-        return n
+    def svg(xml: str, css: str = "") -> Node:
+        return self._create(11, css).svg(xml)
 
     def mount(root_node):
         call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, root_node.id, 0)
@@ -247,6 +276,18 @@ class App:
         buf = bytes_alloc(self.width * self.height * 4)
         call_ptr_buf_i64(self.lib, "kui_app_render_rgba", self.handle, buf)
         return buf
+
+    def save_png(path: str) -> bool:
+        return call_ptr_cstr_i64(self.lib, "kui_app_save_png", self.handle, path) == 1
+
+    def dump_tree_json() -> str:
+        return call_ptr_i64_cstr_ret(self.lib, "kui_app_dump_tree_json", self.handle, 0)
+
+    def find_by_test_id(tid: str):
+        nid = call_ptr_cstr_i64(self.lib, "kui_app_find_by_test_id", self.handle, tid)
+        if nid <= 0:
+            return none
+        return Node(self, nid)
 
     def dispatch_pointer(x: int, y: int, action: int) -> int:
         hit = call_ptr_i64_i64_i64(self.lib, "kui_app_dispatch_pointer", self.handle, x, y, action)
@@ -268,8 +309,9 @@ class App:
         return self
 
     def click_node(node):
-        cx = node.x() + 12
-        cy = node.y() + 10
+        self.layout()
+        cx = node.x() + (node.w() // 2)
+        cy = node.y() + (node.h() // 2)
         self.dispatch_pointer(cx, cy, 1)
         self.dispatch_pointer(cx, cy, 2)
         return self

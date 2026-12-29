@@ -17,6 +17,9 @@ NODE_SLIDER = 5
 NODE_PROGRESS = 6
 NODE_SCROLL = 7
 NODE_TOGGLE = 8
+NODE_TEXTAREA = 9
+NODE_RADIO = 10
+NODE_SVG = 11
 
 EVENT_CLICK = 1
 EVENT_HOVER = 2
@@ -41,6 +44,14 @@ class Node:
 
     def placeholder(self, value: str) -> Node:
         self._app._lib.kui_node_set_placeholder(self._app._handle, self.id, value.encode("utf-8"))
+        return self
+
+    def test_id(self, value: str) -> Node:
+        self._app._lib.kui_node_set_test_id(self._app._handle, self.id, value.encode("utf-8"))
+        return self
+
+    def svg(self, xml: str) -> Node:
+        self._app._lib.kui_node_set_svg(self._app._handle, self.id, xml.encode("utf-8"))
         return self
 
     def get_text(self) -> str:
@@ -176,6 +187,30 @@ class App:
 
     def progress(self, max_val: int = 100, css: str = "") -> Node:
         return self._create(NODE_PROGRESS, css).set_range(0, max_val)
+
+    def textarea(self, css: str = "") -> Node:
+        return self._create(NODE_TEXTAREA, css)
+
+    def radio(self, label: str = "", css: str = "") -> Node:
+        n = self._create(NODE_RADIO, css)
+        return n.text(label) if label else n
+
+    def svg(self, xml: str, css: str = "") -> Node:
+        return self._create(NODE_SVG, css).svg(xml)
+
+    def load_font(self, name: str, path: str, bold: bool = False) -> bool:
+        fn = self._lib.kui_app_load_font_bold if bold else self._lib.kui_app_load_font
+        return int(fn(self._handle, name.encode("utf-8"), path.encode("utf-8"))) == 1
+
+    def set_default_font(self, name: str) -> bool:
+        return int(self._lib.kui_app_set_default_font(self._handle, name.encode("utf-8"))) == 1
+
+    def save_png(self, path: str) -> bool:
+        return int(self._lib.kui_app_save_png(self._handle, path.encode("utf-8"))) == 1
+
+    def dump_tree_json(self) -> str:
+        raw = self._lib.kui_app_dump_tree_json(self._handle, 0)
+        return raw.decode("utf-8") if raw else "{}"
 
     def mount(self, root: Node) -> App:
         self._lib.kui_app_mount(self._handle, root.id)

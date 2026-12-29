@@ -1,0 +1,43 @@
+# kirana: language=en
+# KiranaUI Layout Primitives: Column, Row, Grid, Card, ScrollView, Divider, Spacer, Sidebar.
+
+def merge_css(base: str, extra: str) -> str:
+    if extra == "":
+        return base
+    if base == "":
+        return extra
+    return base + " " + extra
+
+def append_children(node, children):
+    if children is none:
+        return node
+    for ch in children:
+        if ch is not none:
+            node.add(ch)
+    return node
+
+def Column(app, children = none, css: str = ""):
+    return append_children(app.box(merge_css("display: flex; flex-direction: column;", css)), children)
+
+def Row(app, children = none, css: str = ""):
+    return append_children(app.box(merge_css("display: flex; flex-direction: row; align-items: center;", css)), children)
+
+def Grid(app, cols: int, children = none, css: str = ""):
+    return append_children(app.box(merge_css(f"display: grid; grid-template-columns: {cols};", css)), children)
+
+def Card(app, children = none, css: str = ""):
+    base = "display: flex; flex-direction: column; gap: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;"
+    return append_children(app.box(merge_css(base, css)), children)
+
+def ScrollView(app, children = none, css: str = ""):
+    return append_children(app.scroll(merge_css("display: flex; flex-direction: column; gap: 10px; overflow: scroll;", css)), children)
+
+def Divider(app, css: str = ""):
+    return app.box(merge_css("height: 1px; background: var(--border);", css))
+
+def Spacer(app, size: int = 12):
+    return app.box(f"width: {size}px; height: {size}px;")
+
+def Sidebar(app, children = none, width: int = 220, css: str = ""):
+    base = f"display: flex; flex-direction: column; gap: 6px; width: {width}px; padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--border);"
+    return append_children(app.box(merge_css(base, css)), children)

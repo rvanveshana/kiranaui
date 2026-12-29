@@ -1,0 +1,126 @@
+# kirana: language=en
+# Native Image & Modular VideoPlayer Controls inheriting from Element.
+# Supports PNG/JPEG/BMP/GIF decoding via stb_image + zero-copy RGBA frame streaming for video plugins.
+
+from kirana.buffers import bytes_alloc, set as buf_set
+from kiranaui.element import Element
+from kiranaui.layout import Column, Row, Card, merge_css
+from kiranaui.inputs import Slider, Button
+from kiranaui.feedback import Text, Heading, Badge
+from kiranaui.menus import IconButton
+
+def _fmt_time(sec: int) -> str:
+    m = sec // 60
+    s = sec % 60
+    ms = f"0{m}" if m < 10 else str(m)
+    ss = f"0{s}" if s < 10 else str(s)
+    return f"{ms}:{ss}"
+
+def generate_demo_video_frame(frame_idx: int, w: int = 160, h: int = 90):
+    buf = bytes_alloc(w * h * 4)
+    shift = (frame_idx * 9) % 255
+    y = 0
+    while y < h:
+        x = 0
+        while x < w:
+            idx = (y * w + x) * 4
+            r = ((x * 2 + shift) % 220) + 20
+            g = ((y * 3 + (255 - shift)) % 200) + 30
+            b = (((x + y) * 2 + shift) % 230) + 25
+            buf_set(buf, idx + 0, r)
+            buf_set(buf, idx + 1, g)
+            buf_set(buf, idx + 2, b)
+            buf_set(buf, idx + 3, 255)
+            x = x + 1
+        y = y + 1
+    return buf
+
+class Image(Element):
+    def __init__(app, path: str = "", css: str = "width: 100%; height: 200px; border-radius: 10px;"):
+        node = app.image(merge_css("background: var(--surface-2); border: 1px solid var(--border);", css))
+        super.__init__(app, node)
+        if path != "":
+            self.load_file(path)
+
+    def load_file(path: str) -> bool:
+        return self.root.load_image(path)
+
+    def upload_frame(rgba_buf, width: int, height: int) -> bool:
+        return self.root.upload_frame(rgba_buf, width, height)
+
+class VideoPlayer(Element):
+    def __init__(app, title: str = "Media Stream", duration_sec: int = 120, height: int = 230, frame_provider = none, css: str = ""):
+        self.title = title
+        self.duration = duration_sec
+        self.playing = app.signal(false)
+        self.position = app.signal(0)
+        self.volume = app.signal(80)
+        self.muted = app.signal(false)
+        self.speed_idx = app.signal(0)
+        self._speeds = ["1.0x", "1.5x", "2.0x", "0.5x"]
+        self._provider = frame_provider
+
+        card = Card(app, [], merge_css("gap: 10px; padding: 14px;", css))
+        super.__init__(app, card)
+
+        self._screen = app.video(f"width: 100%; height: {height}px; border-radius: 10px; background: #070b14; border: 1px solid var(--border);")
+        self._screen.test_id("video-screen")
+
+        self._play_btn = Button(app, lambda: "Pause" if self.playing.get() else "Play", lambda: self.toggle_play(), "primary", "padding: 6px 14px; font-size: 13px;", "play")
+        self._play_btn.test_id("video-play-btn")
+
+        time_lbl = Text(app, lambda: f"{_fmt_time(self.position.get())} / {_fmt_time(self.duration)}", "font-size: 12px; color: var(--text-muted); min-width: 84px;")
+        time_lbl.test_id("video-time-lbl")
+
+        speed_btn = Button(app, lambda: self._speeds[self.speed_idx.get()], lambda: self.cycle_speed(), "secondary", "padding: 5px 10px; font-size: 12px;")
+        speed_btn.test_id("video-speed-btn")
+
+        mute_btn = IconButton(app, "volume", lambda: self.muted.set(not self.muted.get()), 30, 15, "ghost")
+        vol_slider = Slider(app, self.volume, 0, 100, "width: 82px;")
+
+        hdr = Row(app, [
+            Heading(app, title, 15, "flex: 1;"),
+            Badge(app, lambda: "Playing" if self.playing.get() else "Paused", "accent")
+        ], "gap: 8px;")
+
+        seek_bar = Slider(app, self.position, 0, duration_sec, "width: 100%;")
+        controls = Row(app, [
+            self._play_btn,
+            time_lbl,
+            Row(app, [mute_btn, vol_slider, speed_btn], "gap: 8px;")
+        ], "justify-content: space-between; gap: 10px;")
+
+        self.add(hdr)
+        self.add(self._screen)
+        self.add(seek_bar)
+        self.add(controls)
+
+        self.track_effect(lambda: self.render_current_frame())
+
+    def render_current_frame():
+        pos = self.position.get()
+        if self._provider is not none:
+            frame = self._provider(pos)
+            if frame is not none:
+                self._screen.upload_frame(frame[0], frame[1], frame[2])
+                return
+        demo = generate_demo_video_frame(pos, 160, 90)
+        self._screen.upload_frame(demo, 160, 90)
+
+    def toggle_play():
+        nxt = not self.playing.get()
+        self.playing.set(nxt)
+        if nxt:
+            self.step_frame()
+
+    def step_frame():
+        nv = self.position.get() + 5
+        if nv > self.duration:
+            nv = 0
+        self.position.set(nv)
+
+    def cycle_speed():
+        self.speed_idx.set((self.speed_idx.get() + 1) % 4)
+
+    def push_frame(rgba_buf, width: int, height: int) -> bool:
+        return self._screen.upload_frame(rgba_buf, width, height)

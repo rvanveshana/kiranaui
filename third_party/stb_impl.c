@@ -3,6 +3,22 @@
 #include <stdint.h>
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_BMP
+#define STBI_ONLY_GIF
+#include "stb_image.h"
+
+uint8_t* kui_img_load(const char* path, int* out_w, int* out_h) {
+    if (!path || !out_w || !out_h) return NULL;
+    int ch = 0;
+    return stbi_load(path, out_w, out_h, &ch, 4);
+}
+
+void kui_img_free(uint8_t* pixels) {
+    if (pixels) stbi_image_free(pixels);
+}
 
 void* kui_tt_init(const uint8_t* data) {
     stbtt_fontinfo* info = (stbtt_fontinfo*)malloc(sizeof(stbtt_fontinfo));

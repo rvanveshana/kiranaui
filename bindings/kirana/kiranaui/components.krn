@@ -7,6 +7,7 @@ from kiranaui.menus import IconButton as _IconButton, Tooltip as _Tooltip, MenuB
 from kiranaui.color_picker import ColorPicker as _ColorPicker
 from kiranaui.table import DataTable as _DataTable
 from kiranaui.charts import LineChart as _LineChart, BarChart as _BarChart, DonutChart as _DonutChart, Sparkline as _Sparkline, KpiCard as _KpiCard
+from kiranaui.media import Image as _Image, VideoPlayer as _VideoPlayer
 from kiranaui.layout import Column as _Column, Row as _Row, Grid as _Grid, Card as _Card, ScrollView as _ScrollView, Divider as _Divider, Spacer as _Spacer, Sidebar as _Sidebar
 from kiranaui.inputs import Button as _Button, Input as _Input, TextArea as _TextArea, NumberInput as _NumberInput, Checkbox as _Checkbox, Toggle as _Toggle, RadioGroup as _RadioGroup, Slider as _Slider, Select as _Select
 from kiranaui.feedback import Text as _Text, Heading as _Heading, Icon as _Icon, Badge as _Badge, Progress as _Progress, Alert as _Alert, Tabs as _Tabs, NavItem as _NavItem, Accordion as _Accordion, Table as _Table, Modal as _Modal, Toast as _Toast
@@ -134,6 +135,12 @@ def Sparkline(app, values_src, color: str = "#6366f1", height: int = 44, css: st
 
 def KpiCard(app, title: str, value_src, delta_text: str, tone: str, icon_name: str, spark_values, color: str = "#6366f1"):
     return _KpiCard(app, title, value_src, delta_text, tone, icon_name, spark_values, color)
+
+def Image(app, path: str = "", css: str = "width: 100%; height: 200px; border-radius: 10px;"):
+    return _Image(app, path, css)
+
+def VideoPlayer(app, title: str = "Media Stream", duration_sec: int = 120, height: int = 230, frame_provider = none, css: str = ""):
+    return _VideoPlayer(app, title, duration_sec, height, frame_provider, css)
 
 def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     return _Show(app, when_fn, render_fn, fallback_fn, css)

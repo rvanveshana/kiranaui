@@ -12,6 +12,7 @@ pub const surface = @import("graphics/surface.zig");
 pub const font = @import("graphics/font.zig");
 pub const svg = @import("graphics/svg.zig");
 pub const canvas = @import("graphics/canvas.zig");
+pub const media = @import("graphics/media.zig");
 pub const widgets = @import("graphics/widgets.zig");
 pub const renderer = @import("graphics/renderer.zig");
 pub const png = @import("graphics/png.zig");

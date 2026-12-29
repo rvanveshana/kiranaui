@@ -11,6 +11,7 @@ const Rect = surf_mod.Rect;
 const FontEngine = @import("font.zig").FontEngine;
 const widgets = @import("widgets.zig");
 const canvas = @import("canvas.zig");
+const media = @import("media.zig");
 
 pub fn renderTree(tree: *const Tree, fonts: *FontEngine, surf: *Surface) void {
     const bg = if (tree.getConst(tree.root)) |r|
@@ -91,6 +92,10 @@ fn renderNode(tree: *const Tree, fonts: *FontEngine, id: NodeId, surf: *Surface,
                 .h = @max(0.0, node.rect.h - st.padding.top - st.padding.bottom - st.border_width * 2.0),
             };
             canvas.renderCanvas(surf, fonts, node.svg_data.items, inner, st.accent_color, st.opacity, Rect.intersect(child_clip, inner));
+            return;
+        },
+        .image, .video => {
+            media.renderMediaNode(node, surf, child_clip);
             return;
         },
         else => {},

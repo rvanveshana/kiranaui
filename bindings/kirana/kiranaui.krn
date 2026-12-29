@@ -2,7 +2,7 @@
 # Official KiranaLang Reactive UI Framework (`kiranaui`).
 # Works identically under `kirana run` (VM) and `kirana build` (Native AOT).
 
-from kirana.ffi import open, close, ptr_release, callback_trampoline, CallbackRegistry
+from kirana.ffi import open, close, ptr_release, buf_ptr, callback_trampoline, CallbackRegistry
 from kirana.ffi import call_cstr_0, call_ptr_cstr_i64, call_ptr_cstr_i64_i64, call_void_ptr
 from kirana.ffi import call_ptr_i64, call_ptr_cb, call_ptr_i64_i64, call_ptr_i64_i64_i64
 from kirana.ffi import call_ptr_cstr_cstr_i64, call_ptr_i64_cstr_i64, call_ptr_i64_cstr_ret
@@ -88,6 +88,14 @@ class Node:
     def svg(xml: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_svg", self.app.handle, self.id, xml)
         return self
+
+    def load_image(path: str) -> bool:
+        return call_ptr_i64_cstr_i64(self.app.lib, "kui_node_load_image", self.app.handle, self.id, path) == 1
+
+    def upload_frame(rgba_buf, width: int, height: int) -> bool:
+        if call_ptr_i64_i64_i64(self.app.lib, "kui_media_prepare", self.app.handle, self.id, width, height) != 1:
+            return false
+        return call_ptr_buf_i64(self.app.lib, "kui_media_upload_rgba", self.app.handle, rgba_buf) == 1
 
     def get_text() -> str:
         return call_ptr_i64_cstr_ret(self.app.lib, "kui_node_get_text", self.app.handle, self.id)

@@ -9,6 +9,9 @@ const NodeKind = core.tree.NodeKind;
 const SpecialKey = core.platform.SpecialKey;
 
 const global_alloc = if (builtin.os.tag == .freestanding) std.heap.wasm_allocator else std.heap.smp_allocator;
+comptime {
+    _ = @import("c_api_media.zig");
+}
 
 fn toApp(raw: ?*anyopaque) ?*App {
     const p = raw orelse return null;

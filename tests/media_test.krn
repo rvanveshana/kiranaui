@@ -1,0 +1,39 @@
+# kirana: language=en
+# Automated headless tests for Phase 5 Native Image (stb_image PNG/JPEG) & Modular VideoPlayer.
+
+from kirana.testing import TestSuite, assert_eq, assert_true
+from kiranaui import App
+from kiranaui.testing import TestDriver
+from kiranaui.components import Column, Grid, Image, VideoPlayer
+
+LIB_PATH = "zig-out/bin/kiranaui.dll"
+
+def test_video_player_and_image_decode():
+    with App(LIB_PATH, "Media QA", 960, 600, "dark") as app:
+        vp = VideoPlayer(app, "Kirana Engine Demo Stream", 120, 220)
+        img = Image(app, "", "width: 100%; height: 220px; border-radius: 10px;")
+        app.mount(Column(app, [Grid(app, 2, [vp, img], "gap: 16px;")], "padding: 20px; background: var(--bg);"))
+
+        d = TestDriver(app)
+        d.render()
+        d.screenshot("zig-out/qa_video_frame0.png")
+
+        # Click Play -> advances frame & toggles Playing state
+        d.click("video-play-btn")
+        assert_true(vp.playing.get())
+        assert_eq(vp.position.get(), 5)
+        d.assert_text("video-time-lbl", "00:05 / 02:00")
+
+        # Cycle playback speed 1.0x -> 1.5x
+        d.click("video-speed-btn")
+        assert_eq(vp.speed_idx.get(), 1)
+
+        # Load the PNG we just encoded right back into the Image widget via stb_image!
+        loaded = img.load_file("zig-out/qa_video_frame0.png")
+        assert_true(loaded)
+        d.render()
+        d.screenshot("zig-out/qa_media_roundtrip.png")
+
+suite = TestSuite("KiranaUI Phase 5 Native Image & VideoPlayer")
+suite.test("VideoPlayer frame upload, playback controls & stb_image PNG decode", test_video_player_and_image_decode)
+suite.finish()

@@ -264,6 +264,78 @@ pub const Surface = struct {
             }
         }
     }
+
+    /// Anti-aliased polar pie/donut wedge from start_deg to end_deg (0 = 12 o'clock, clockwise).
+    pub fn drawArcWedge(self: *Surface, cx_in: f32, cy_in: f32, r_out_in: f32, r_in_in: f32, start_deg: f32, end_deg: f32, col: Color, clip_in: Rect) void {
+        if (col.a == 0 or end_deg <= start_deg) return;
+        const s = self.scale;
+        const cx = cx_in * s;
+        const cy = cy_in * s;
+        const r_out = r_out_in * s;
+        const r_in = r_in_in * s;
+        const clip = self.scaleRect(clip_in);
+        const pad = r_out + 1.5;
+        const bounds = Rect.intersect(.{ .x = cx - pad, .y = cy - pad, .w = pad * 2.0, .h = pad * 2.0 }, clip);
+        if (bounds.w <= 0 or bounds.h <= 0) return;
+        const ix0: i32 = @intFromFloat(@floor(bounds.x));
+        const iy0: i32 = @intFromFloat(@floor(bounds.y));
+        const ix1: i32 = @intFromFloat(@ceil(bounds.x + bounds.w));
+        const iy1: i32 = @intFromFloat(@ceil(bounds.y + bounds.h));
+        var py: i32 = iy0;
+        while (py < iy1) : (py += 1) {
+            const dy = (@as(f32, @floatFromInt(py)) + 0.5) - cy;
+            var px: i32 = ix0;
+            while (px < ix1) : (px += 1) {
+                const dx = (@as(f32, @floatFromInt(px)) + 0.5) - cx;
+                const dist = @sqrt(dx * dx + dy * dy);
+                if (dist > r_out + 1.0 or dist < r_in - 1.0) continue;
+                var ang = std.math.atan2(dx, -dy) * (180.0 / std.math.pi);
+                if (ang < 0.0) ang += 360.0;
+                if (ang < start_deg or ang > end_deg) continue;
+                const outer_cov = std.math.clamp(r_out + 0.5 - dist, 0.0, 1.0);
+                const inner_cov = if (r_in > 0.5) std.math.clamp(dist - r_in + 0.5, 0.0, 1.0) else 1.0;
+                const cov = outer_cov * inner_cov;
+                if (cov > 0.0) self.blendPixel(px, py, col.withOpacity(cov));
+            }
+        }
+    }
+
+    /// Vertical gradient-filled trapezoid under a line segment (for AreaChart & Sparklines).
+    pub fn drawAreaSegment(self: *Surface, x0_in: f32, y0_in: f32, x1_in: f32, y1_in: f32, base_y_in: f32, col: Color, top_opacity: f32, clip_in: Rect) void {
+        if (col.a == 0 or top_opacity <= 0.0) return;
+        const s = self.scale;
+        const x0 = x0_in * s;
+        const y0 = y0_in * s;
+        const x1 = x1_in * s;
+        const y1 = y1_in * s;
+        const base_y = base_y_in * s;
+        const clip = self.scaleRect(clip_in);
+        const min_x = @min(x0, x1);
+        const max_x = @max(x0, x1);
+        const min_y = @min(y0, y1);
+        if (base_y <= min_y or max_x <= min_x) return;
+        const bounds = Rect.intersect(.{ .x = min_x, .y = min_y, .w = max_x - min_x, .h = base_y - min_y }, clip);
+        if (bounds.w <= 0 or bounds.h <= 0) return;
+        const ix0: i32 = @intFromFloat(@floor(bounds.x));
+        const ix1: i32 = @intFromFloat(@ceil(bounds.x + bounds.w));
+        const iy1: i32 = @intFromFloat(@ceil(bounds.y + bounds.h));
+        const span_x = @max(0.001, x1 - x0);
+        var px: i32 = ix0;
+        while (px < ix1) : (px += 1) {
+            const fx = @as(f32, @floatFromInt(px)) + 0.5;
+            const tx = std.math.clamp((fx - x0) / span_x, 0.0, 1.0);
+            const top_y = y0 + (y1 - y0) * tx;
+            const iy0: i32 = @max(@as(i32, @intFromFloat(@floor(bounds.y))), @as(i32, @intFromFloat(@floor(top_y))));
+            const col_h = @max(1.0, base_y - top_y);
+            var py: i32 = iy0;
+            while (py < iy1) : (py += 1) {
+                const fy = @as(f32, @floatFromInt(py)) + 0.5;
+                if (fy < top_y or fy > base_y) continue;
+                const fade = 1.0 - std.math.clamp((fy - top_y) / col_h, 0.0, 1.0);
+                self.blendPixel(px, py, col.withOpacity(top_opacity * fade));
+            }
+        }
+    }
 };
 
 fn roundedRectSdf(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) f32 {

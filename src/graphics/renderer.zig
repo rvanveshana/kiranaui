@@ -10,6 +10,7 @@ const Surface = surf_mod.Surface;
 const Rect = surf_mod.Rect;
 const FontEngine = @import("font.zig").FontEngine;
 const widgets = @import("widgets.zig");
+const canvas = @import("canvas.zig");
 
 pub fn renderTree(tree: *const Tree, fonts: *FontEngine, surf: *Surface) void {
     const bg = if (tree.getConst(tree.root)) |r|
@@ -78,6 +79,18 @@ fn renderNode(tree: *const Tree, fonts: *FontEngine, id: NodeId, surf: *Surface,
         },
         .svg => {
             widgets.renderSvgNode(node, surf, child_clip);
+            return;
+        },
+        .canvas => {
+            surf.drawSoftShadow(node.rect, st.border_radius, st.shadow.offset_x, st.shadow.offset_y, st.shadow.blur, st.shadow.color, st.opacity, clip);
+            surf.drawRoundedBox(node.rect, st.border_radius, st.background, st.gradient_end, st.border_width, st.border_color, st.opacity, clip);
+            const inner = Rect{
+                .x = node.rect.x + st.padding.left + st.border_width,
+                .y = node.rect.y + st.padding.top + st.border_width,
+                .w = @max(0.0, node.rect.w - st.padding.left - st.padding.right - st.border_width * 2.0),
+                .h = @max(0.0, node.rect.h - st.padding.top - st.padding.bottom - st.border_width * 2.0),
+            };
+            canvas.renderCanvas(surf, fonts, node.svg_data.items, inner, st.accent_color, st.opacity, Rect.intersect(child_clip, inner));
             return;
         },
         else => {},

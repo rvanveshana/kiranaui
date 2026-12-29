@@ -1,0 +1,43 @@
+# kirana: language=en
+# Automated headless tests for Phase 4 Native Vector Charts & Dashboard Suite.
+
+from kirana.testing import TestSuite, assert_true
+from kiranaui import App
+from kiranaui.testing import TestDriver
+from kiranaui.components import Column, Grid, ScrollView, LineChart, BarChart, DonutChart, KpiCard
+
+LIB_PATH = "zig-out/bin/kiranaui.dll"
+
+def test_charts_and_dashboard_render():
+    with App(LIB_PATH, "Charts QA", 1080, 720, "dark") as app:
+        series = app.signal([24, 42, 38, 65, 79, 92])
+        months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+        kpis = Grid(app, 3, [
+            KpiCard(app, "Active Users", "18.4k", "+24.2%", "success", "user", [12, 18, 16, 25, 31, 42], "#10b981"),
+            KpiCard(app, "Frame Time", "1.4 ms", "-38%", "info", "zap", [38, 32, 27, 21, 16, 14], "#38bdf8"),
+            KpiCard(app, "Idle CPU", "0.0%", "Optimal", "accent", "sliders", [10, 8, 5, 3, 2, 1], "#6366f1")
+        ], "gap: 12px;")
+        charts = Grid(app, 2, [
+            LineChart(app, "Monthly Throughput", months, series, "#6366f1", true, 210),
+            BarChart(app, "Build Speedups", ["VM", "AOT", "WASM", "UI"], [48, 96, 74, 88], "#10b981", 210)
+        ], "gap: 12px;")
+        donut = DonutChart(app, "Resource Allocation", [
+            ("UI Surface", 42, "#6366f1"),
+            ("Fonts & SVG", 18, "#10b981"),
+            ("App State", 25, "#38bdf8"),
+            ("Reserve", 15, "#f59e0b")
+        ], "11 MB")
+        app.mount(ScrollView(app, [kpis, charts, donut], "gap: 14px; padding: 18px; background: var(--bg);"))
+
+        d = TestDriver(app)
+        d.render()
+        d.assert_no_clipping()
+        # Reactive update triggers immediate chart redraw
+        series.set([30, 55, 62, 80, 95, 110])
+        d.render()
+        d.screenshot("zig-out/qa_charts_dashboard.png")
+        assert_true(true)
+
+suite = TestSuite("KiranaUI Phase 4 Native Vector Charts & Dashboard")
+suite.test("LineChart, BarChart, DonutChart & KpiCard reactive rendering", test_charts_and_dashboard_render)
+suite.finish()

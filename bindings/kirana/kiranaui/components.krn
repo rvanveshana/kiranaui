@@ -6,6 +6,7 @@ from kiranaui.chrome import WindowHeader as _WindowHeader
 from kiranaui.menus import IconButton as _IconButton, Tooltip as _Tooltip, MenuBar as _MenuBar, ContextMenu as _ContextMenu
 from kiranaui.color_picker import ColorPicker as _ColorPicker
 from kiranaui.table import DataTable as _DataTable
+from kiranaui.charts import LineChart as _LineChart, BarChart as _BarChart, DonutChart as _DonutChart, Sparkline as _Sparkline, KpiCard as _KpiCard
 from kiranaui.layout import Column as _Column, Row as _Row, Grid as _Grid, Card as _Card, ScrollView as _ScrollView, Divider as _Divider, Spacer as _Spacer, Sidebar as _Sidebar
 from kiranaui.inputs import Button as _Button, Input as _Input, TextArea as _TextArea, NumberInput as _NumberInput, Checkbox as _Checkbox, Toggle as _Toggle, RadioGroup as _RadioGroup, Slider as _Slider, Select as _Select
 from kiranaui.feedback import Text as _Text, Heading as _Heading, Icon as _Icon, Badge as _Badge, Progress as _Progress, Alert as _Alert, Tabs as _Tabs, NavItem as _NavItem, Accordion as _Accordion, Table as _Table, Modal as _Modal, Toast as _Toast
@@ -118,6 +119,21 @@ def ColorPicker(app, color_sig, title: str = "Color Picker", on_change = none, c
 
 def DataTable(app, headers, rows_src, searchable: bool = true, css: str = ""):
     return _DataTable(app, headers, rows_src, searchable, css)
+
+def LineChart(app, title: str, labels_src, values_src, color: str = "#6366f1", filled: bool = true, height: int = 220, css: str = ""):
+    return _LineChart(app, title, labels_src, values_src, color, filled, height, css)
+
+def BarChart(app, title: str, labels_src, values_src, color: str = "#10b981", height: int = 220, css: str = ""):
+    return _BarChart(app, title, labels_src, values_src, color, height, css)
+
+def DonutChart(app, title: str, slices_src, center_label: str = "", size: int = 190, css: str = ""):
+    return _DonutChart(app, title, slices_src, center_label, size, css)
+
+def Sparkline(app, values_src, color: str = "#6366f1", height: int = 44, css: str = ""):
+    return _Sparkline(app, values_src, color, height, css)
+
+def KpiCard(app, title: str, value_src, delta_text: str, tone: str, icon_name: str, spark_values, color: str = "#6366f1"):
+    return _KpiCard(app, title, value_src, delta_text, tone, icon_name, spark_values, color)
 
 def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     return _Show(app, when_fn, render_fn, fallback_fn, css)

@@ -6,9 +6,12 @@ const Color = @import("color.zig").Color;
 
 pub const Display = enum { flex, grid, block, none };
 pub const FlexDirection = enum { row, column };
+pub const FlexWrap = enum { nowrap, wrap };
 pub const JustifyContent = enum { start, center, end, space_between, space_around };
 pub const AlignItems = enum { start, center, end, stretch };
+pub const AlignSelf = enum { auto, start, center, end, stretch };
 pub const TextAlign = enum { left, center, right };
+pub const Overflow = enum { visible, hidden, scroll };
 
 pub const Edges = struct {
     top: f32 = 0,
@@ -34,8 +37,11 @@ pub const BoxShadow = struct {
 pub const Style = struct {
     display: Display = .flex,
     flex_direction: FlexDirection = .column,
+    flex_wrap: FlexWrap = .nowrap,
     justify_content: JustifyContent = .start,
     align_items: AlignItems = .stretch,
+    align_self: AlignSelf = .auto,
+    overflow: Overflow = .visible,
     grid_columns: u16 = 0,
     gap: f32 = 0,
     padding: Edges = .{},
@@ -46,12 +52,19 @@ pub const Style = struct {
     height_pct: ?f32 = null,
     min_width: f32 = 0,
     min_height: f32 = 0,
+    max_width: ?f32 = null,
+    max_height: ?f32 = null,
     flex_grow: f32 = 0,
+    flex_shrink: f32 = 1,
     background: Color = Color.transparent,
     gradient_end: ?Color = null,
     color: Color = Color.rgba(244, 244, 245, 255),
+    accent_color: Color = Color.rgba(59, 130, 246, 255),
+    placeholder_color: Color = Color.rgba(148, 163, 184, 255),
     border_width: f32 = 0,
     border_color: Color = Color.transparent,
+    border_bottom_width: f32 = 0,
+    border_bottom_color: Color = Color.transparent,
     border_radius: f32 = 0,
     shadow: BoxShadow = .{},
     font_size: f32 = 16,
@@ -135,10 +148,16 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
         if (std.ascii.eqlIgnoreCase(val, "flex")) style.display = .flex else if (std.ascii.eqlIgnoreCase(val, "grid")) style.display = .grid else if (std.ascii.eqlIgnoreCase(val, "block")) style.display = .block else if (std.ascii.eqlIgnoreCase(val, "none")) style.display = .none;
     } else if (std.ascii.eqlIgnoreCase(prop, "flex-direction")) {
         if (std.ascii.eqlIgnoreCase(val, "row")) style.flex_direction = .row else if (std.ascii.eqlIgnoreCase(val, "column")) style.flex_direction = .column;
+    } else if (std.ascii.eqlIgnoreCase(prop, "flex-wrap")) {
+        if (std.ascii.eqlIgnoreCase(val, "wrap")) style.flex_wrap = .wrap else style.flex_wrap = .nowrap;
     } else if (std.ascii.eqlIgnoreCase(prop, "justify-content")) {
         if (std.ascii.eqlIgnoreCase(val, "center")) style.justify_content = .center else if (std.ascii.eqlIgnoreCase(val, "flex-end") or std.ascii.eqlIgnoreCase(val, "end")) style.justify_content = .end else if (std.ascii.eqlIgnoreCase(val, "space-between")) style.justify_content = .space_between else if (std.ascii.eqlIgnoreCase(val, "space-around")) style.justify_content = .space_around else style.justify_content = .start;
     } else if (std.ascii.eqlIgnoreCase(prop, "align-items")) {
         if (std.ascii.eqlIgnoreCase(val, "center")) style.align_items = .center else if (std.ascii.eqlIgnoreCase(val, "flex-end") or std.ascii.eqlIgnoreCase(val, "end")) style.align_items = .end else if (std.ascii.eqlIgnoreCase(val, "stretch")) style.align_items = .stretch else style.align_items = .start;
+    } else if (std.ascii.eqlIgnoreCase(prop, "align-self")) {
+        if (std.ascii.eqlIgnoreCase(val, "center")) style.align_self = .center else if (std.ascii.eqlIgnoreCase(val, "flex-end") or std.ascii.eqlIgnoreCase(val, "end")) style.align_self = .end else if (std.ascii.eqlIgnoreCase(val, "stretch")) style.align_self = .stretch else if (std.ascii.eqlIgnoreCase(val, "flex-start") or std.ascii.eqlIgnoreCase(val, "start")) style.align_self = .start else style.align_self = .auto;
+    } else if (std.ascii.eqlIgnoreCase(prop, "overflow") or std.ascii.eqlIgnoreCase(prop, "overflow-y")) {
+        if (std.ascii.eqlIgnoreCase(val, "scroll") or std.ascii.eqlIgnoreCase(val, "auto")) style.overflow = .scroll else if (std.ascii.eqlIgnoreCase(val, "hidden")) style.overflow = .hidden else style.overflow = .visible;
     } else if (std.ascii.eqlIgnoreCase(prop, "grid-template-columns") or std.ascii.eqlIgnoreCase(prop, "grid-columns")) {
         if (std.fmt.parseInt(u16, val, 10)) |cols| {
             style.grid_columns = cols;
@@ -152,8 +171,24 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
         if (parsePx(val)) |v| style.gap = v;
     } else if (std.ascii.eqlIgnoreCase(prop, "padding")) {
         if (parseEdges(val)) |e| style.padding = e;
+    } else if (std.ascii.eqlIgnoreCase(prop, "padding-top")) {
+        if (parsePx(val)) |v| style.padding.top = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "padding-right")) {
+        if (parsePx(val)) |v| style.padding.right = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "padding-bottom")) {
+        if (parsePx(val)) |v| style.padding.bottom = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "padding-left")) {
+        if (parsePx(val)) |v| style.padding.left = v;
     } else if (std.ascii.eqlIgnoreCase(prop, "margin")) {
         if (parseEdges(val)) |e| style.margin = e;
+    } else if (std.ascii.eqlIgnoreCase(prop, "margin-top")) {
+        if (parsePx(val)) |v| style.margin.top = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "margin-right")) {
+        if (parsePx(val)) |v| style.margin.right = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "margin-bottom")) {
+        if (parsePx(val)) |v| style.margin.bottom = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "margin-left")) {
+        if (parsePx(val)) |v| style.margin.left = v;
     } else if (std.ascii.eqlIgnoreCase(prop, "width")) {
         if (parsePct(val)) |p| {
             style.width_pct = p;
@@ -174,8 +209,14 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
         if (parsePx(val)) |v| style.min_width = v;
     } else if (std.ascii.eqlIgnoreCase(prop, "min-height")) {
         if (parsePx(val)) |v| style.min_height = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "max-width")) {
+        if (parsePx(val)) |v| style.max_width = v;
+    } else if (std.ascii.eqlIgnoreCase(prop, "max-height")) {
+        if (parsePx(val)) |v| style.max_height = v;
     } else if (std.ascii.eqlIgnoreCase(prop, "flex") or std.ascii.eqlIgnoreCase(prop, "flex-grow")) {
         if (std.fmt.parseFloat(f32, val)) |v| style.flex_grow = v else |_| {}
+    } else if (std.ascii.eqlIgnoreCase(prop, "flex-shrink")) {
+        if (std.fmt.parseFloat(f32, val)) |v| style.flex_shrink = v else |_| {}
     } else if (std.ascii.eqlIgnoreCase(prop, "background") or std.ascii.eqlIgnoreCase(prop, "background-color")) {
         if (std.mem.startsWith(u8, val, "linear-gradient(") and val[val.len - 1] == ')') {
             var it = std.mem.splitScalar(u8, val[16 .. val.len - 1], ',');
@@ -195,6 +236,10 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
         }
     } else if (std.ascii.eqlIgnoreCase(prop, "color")) {
         if (Color.parseCss(val)) |c| style.color = c;
+    } else if (std.ascii.eqlIgnoreCase(prop, "accent-color")) {
+        if (Color.parseCss(val)) |c| style.accent_color = c;
+    } else if (std.ascii.eqlIgnoreCase(prop, "placeholder-color")) {
+        if (Color.parseCss(val)) |c| style.placeholder_color = c;
     } else if (std.ascii.eqlIgnoreCase(prop, "border-radius")) {
         if (parsePx(val)) |v| style.border_radius = v;
     } else if (std.ascii.eqlIgnoreCase(prop, "border-width")) {
@@ -209,6 +254,16 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
                 style.border_color = c;
             } else if (parsePx(resolved)) |w| {
                 style.border_width = w;
+            }
+        }
+    } else if (std.ascii.eqlIgnoreCase(prop, "border-bottom")) {
+        var it = std.mem.tokenizeAny(u8, val, " \t");
+        while (it.next()) |tok| {
+            const resolved = resolveVar(tok, vars);
+            if (Color.parseCss(resolved)) |c| {
+                style.border_bottom_color = c;
+            } else if (parsePx(resolved)) |w| {
+                style.border_bottom_width = w;
             }
         }
     } else if (std.ascii.eqlIgnoreCase(prop, "box-shadow")) {

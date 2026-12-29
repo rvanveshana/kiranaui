@@ -1,0 +1,45 @@
+# kirana: language=en
+# KiranaUI Theme System — CSS design tokens for instant Dark / Light switching.
+
+def get_theme_tokens(mode: str = "dark") -> dict:
+    if mode == "light":
+        return {
+            "--bg": "#f8fafc",
+            "--surface": "#ffffff",
+            "--surface-2": "#f1f5f9",
+            "--surface-hover": "#e2e8f0",
+            "--border": "#cbd5e1",
+            "--text": "#0f172a",
+            "--text-muted": "#64748b",
+            "--accent": "#4f46e5",
+            "--accent-hover": "#6366f1",
+            "--accent-active": "#4338ca",
+            "--success": "#059669",
+            "--danger": "#dc2626",
+            "--danger-hover": "#ef4444",
+            "--warning": "#d97706",
+            "--input-bg": "#ffffff"
+        }
+    return {
+        "--bg": "#0b0f19",
+        "--surface": "#131a2a",
+        "--surface-2": "#1c2538",
+        "--surface-hover": "#243049",
+        "--border": "#26324a",
+        "--text": "#f1f5f9",
+        "--text-muted": "#94a3b8",
+        "--accent": "#6366f1",
+        "--accent-hover": "#818cf8",
+        "--accent-active": "#4f46e5",
+        "--success": "#10b981",
+        "--danger": "#ef4444",
+        "--danger-hover": "#f87171",
+        "--warning": "#f59e0b",
+        "--input-bg": "#0f1523"
+    }
+
+def apply_theme(app, mode: str = "dark"):
+    tokens = get_theme_tokens(mode)
+    for k in tokens.keys():
+        app.set_var(k, tokens[k])
+    return app

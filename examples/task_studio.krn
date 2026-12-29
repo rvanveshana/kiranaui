@@ -1,0 +1,195 @@
+# kirana: language=en
+# Kirana Task Studio — Production-Style Reactive Desktop Application in KiranaLang.
+# Showcases Reactive Store (Angular/SolidJS Signals + Computed + batch),
+# Tabs, Input+Enter submit, Checkboxes, Dark/Light Theme Toggle, Priority Slider,
+# Progress Bar, ScrollView, For, and Show.
+#
+# Launch native desktop window:
+#   kirana run examples/task_studio.krn
+# Run automated headless verification:
+#   kirana run examples/task_studio.krn -- zig-out/bin/kiranaui.dll --headless
+
+from kirana.sys import argv
+from kirana.buffers import get
+from kiranaui import App
+from kiranaui.components import (
+    Column, Row, Card, ScrollView,
+    Heading, Text, Badge, Button, Input, Checkbox, Toggle, Slider, Progress, Tabs, Show, For
+)
+
+class TaskStore:
+    def __init__(app):
+        self.app = app
+        self.dark_mode = app.signal(true)
+        self.active_tab = app.signal("all")
+        self.draft_text = app.signal("")
+        self.min_priority = app.signal(1)
+        self._next_id = 4
+        self.tasks = app.signal([
+            {"id": 1, "title": "Build reactive Signals engine", "done": true, "priority": 3},
+            {"id": 2, "title": "Implement Flexbox, Grid & Scroll", "done": true, "priority": 2},
+            {"id": 3, "title": "Ship Kirana Task Studio desktop app", "done": false, "priority": 3}
+        ])
+        self.total_count = app.computed(lambda: self.tasks.get().length())
+        self.done_count = app.computed(lambda: self.calc_done())
+        self.completion_pct = app.computed(lambda: self.calc_pct())
+        self.visible_tasks = app.computed(lambda: self.filter_tasks())
+        self.has_tasks = app.computed(lambda: self.visible_tasks.get().length() > 0)
+
+    def calc_done() -> int:
+        c = 0
+        for item in self.tasks.get():
+            if item["done"]:
+                c = c + 1
+        return c
+
+    def calc_pct() -> int:
+        tot = self.total_count.get()
+        if tot == 0:
+            return 0
+        return (self.done_count.get() * 100) // tot
+
+    def filter_tasks():
+        mode = self.active_tab.get()
+        min_p = self.min_priority.get()
+        out = []
+        for item in self.tasks.get():
+            if item["priority"] < min_p:
+                continue
+            if mode == "active" and item["done"]:
+                continue
+            if mode == "done" and not item["done"]:
+                continue
+            out.append(item)
+        return out
+
+    def _commit_add(title: str):
+        tid = self._next_id
+        self._next_id = tid + 1
+        copy = []
+        for t in self.tasks.get():
+            copy.append(t)
+        copy.append({"id": tid, "title": title, "done": false, "priority": self.min_priority.get()})
+        self.tasks.set(copy)
+        self.draft_text.set("")
+
+    def commit_add_public(title: str):
+        self._commit_add(title)
+
+    def add_task():
+        title = self.draft_text.get().strip()
+        if title == "":
+            return
+        self.app.batch(lambda: self.commit_add_public(title))
+
+    def toggle_task(task_id: int, is_done: bool):
+        updated = []
+        for t in self.tasks.get():
+            if t["id"] == task_id:
+                updated.append({"id": t["id"], "title": t["title"], "done": is_done, "priority": t["priority"]})
+            else:
+                updated.append(t)
+        self.tasks.set(updated)
+
+    def delete_task(task_id: int):
+        kept = []
+        for t in self.tasks.get():
+            if t["id"] != task_id:
+                kept.append(t)
+        self.tasks.set(kept)
+
+def render_task_row(app, store, item, idx: int):
+    tid = item["id"]
+    orig_done = item["done"]
+    row_checked = app.signal(orig_done)
+    app.effect(lambda: store.toggle_task(tid, row_checked.get()) if row_checked.get() != orig_done else none)
+    p_tone = "danger" if item["priority"] >= 3 else ("warning" if item["priority"] == 2 else "muted")
+    p_label = f"P{item['priority']}"
+    return Row(app, [
+        Checkbox(app, row_checked, item["title"], "flex: 1;"),
+        Badge(app, p_label, p_tone),
+        Button(app, "Remove", lambda: store.delete_task(tid), "ghost", "padding: 5px 10px; font-size: 12px;")
+    ], "gap: 10px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;")
+
+def render_empty(app):
+    return Card(app, [
+        Text(app, "No tasks match the current filter.", "color: var(--text-muted); text-align: center;")
+    ], "align-items: center; padding: 28px;")
+
+def main():
+    args = argv()
+    lib_path = "zig-out/bin/kiranaui.dll"
+    headless = false
+    if args.length() >= 1:
+        lib_path = args[0]
+    if args.length() >= 2 and args[1] == "--headless":
+        headless = true
+
+    with App(lib_path, "Kirana Task Studio", 860, 620, "dark") as app:
+        store = app.provide("tasks", TaskStore(app))
+        app.effect(lambda: app.set_theme("dark" if store.dark_mode.get() else "light"))
+
+        task_input = Input(app, store.draft_text, "Add a new task and press Enter...", lambda txt: store.add_task(), false, "flex: 1;")
+        add_btn = Button(app, "+ Add Task", lambda: store.add_task(), "primary", "width: 120px;")
+        theme_toggle = Toggle(app, store.dark_mode, "Dark Theme")
+        priority_slider = Slider(app, store.min_priority, 1, 3, "width: 130px;")
+
+        header = Row(app, [
+            Column(app, [
+                Heading(app, "Kirana Task Studio", 24),
+                Text(app, "Reactive Native Desktop App - Zero WebView - KiranaLang + KiranaUI", "font-size: 12px; color: var(--text-muted);")
+            ], "gap: 4px; flex: 1;"),
+            Badge(app, lambda: f"{store.done_count.get()} / {store.total_count.get()} Done ({store.completion_pct.get()}%)", "success"),
+            theme_toggle
+        ], "gap: 14px; padding: 18px 22px; background: var(--surface); border-bottom: 1px solid var(--border);")
+
+        toolbar = Row(app, [
+            Tabs(app, [("all", "All"), ("active", "Active"), ("done", "Completed")], store.active_tab),
+            Row(app, [
+                Text(app, lambda: f"Min Priority: P{store.min_priority.get()}", "font-size: 13px; color: var(--text-muted);"),
+                priority_slider
+            ], "gap: 10px; margin-left: 16px;")
+        ], "justify-content: space-between; gap: 12px;")
+
+        body = Column(app, [
+            Card(app, [
+                Row(app, [
+                    Text(app, "Overall Progress", "font-weight: bold;"),
+                    Text(app, lambda: f"{store.completion_pct.get()}%", "color: var(--accent); font-weight: bold;")
+                ], "justify-content: space-between;"),
+                Progress(app, store.completion_pct, 100)
+            ], "gap: 8px; padding: 14px 18px;"),
+            Row(app, [task_input, add_btn], "gap: 10px;"),
+            toolbar,
+            ScrollView(app, [
+                Show(app, store.has_tasks, lambda: For(app, store.visible_tasks, lambda item, idx: render_task_row(app, store, item, idx)), lambda: render_empty(app))
+            ], "flex: 1; padding: 4px;")
+        ], "flex: 1; gap: 14px; padding: 20px 22px;")
+
+        root = Column(app, [header, body], "background: var(--bg);")
+        app.mount(root)
+
+        if headless:
+            buf_dark = app.render_rgba()
+            dark_bg_r = get(buf_dark, 0)
+
+            # 1. Focus input, type "Ship v1", press Enter -> adds 4th task reactively
+            app.click_node(task_input)
+            for ch in [83, 104, 105, 112, 32, 118, 49]:
+                app.dispatch_key(ch)
+            app.press_enter()
+
+            # 2. Switch Dark -> Light theme via Toggle click
+            app.click_node(theme_toggle)
+            buf_light = app.render_rgba()
+            light_bg_r = get(buf_light, 0)
+
+            # 3. Filter to Active tasks only -> should show 2 active tasks
+            store.active_tab.set("active")
+            active_len = store.visible_tasks.get().length()
+
+            print(f"TaskStudio OK | v{app.version()} | total={store.total_count.get()} done={store.done_count.get()} pct={store.completion_pct.get()}% | active={active_len} | dark_r={dark_bg_r} light_r={light_bg_r}")
+        else:
+            app.run()
+
+main()

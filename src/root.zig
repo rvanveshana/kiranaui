@@ -9,4 +9,4 @@ pub const renderer = @import("renderer.zig");
 pub const platform = @import("platform.zig");
 pub const app = @import("app.zig");
 
-pub const version = "0.1.0";
+pub const version = "0.2.0";

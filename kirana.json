@@ -1,0 +1,8 @@
+{
+  "name": "kiranaui",
+  "version": "0.2.0",
+  "entry": "examples/task_studio.krn",
+  "paths": {
+    "src": "bindings/kirana"
+  }
+}

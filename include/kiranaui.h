@@ -9,20 +9,39 @@ extern "C" {
 #endif
 
 /* Node kinds */
-#define KUI_NODE_BOX    0
-#define KUI_NODE_TEXT   1
-#define KUI_NODE_BUTTON 2
-#define KUI_NODE_INPUT  3
+#define KUI_NODE_BOX      0
+#define KUI_NODE_TEXT     1
+#define KUI_NODE_BUTTON   2
+#define KUI_NODE_INPUT    3
+#define KUI_NODE_CHECKBOX 4
+#define KUI_NODE_SLIDER   5
+#define KUI_NODE_PROGRESS 6
+#define KUI_NODE_SCROLL   7
+#define KUI_NODE_TOGGLE   8
 
 /* Event kinds */
 #define KUI_EVENT_CLICK  1
 #define KUI_EVENT_HOVER  2
 #define KUI_EVENT_CHANGE 3
+#define KUI_EVENT_SUBMIT 4
+#define KUI_EVENT_FOCUS  5
+#define KUI_EVENT_BLUR   6
 
 /* Pointer actions */
 #define KUI_POINTER_MOVE 0
 #define KUI_POINTER_DOWN 1
 #define KUI_POINTER_UP   2
+
+/* Special keys */
+#define KUI_KEY_LEFT      1
+#define KUI_KEY_RIGHT     2
+#define KUI_KEY_HOME      3
+#define KUI_KEY_END       4
+#define KUI_KEY_DELETE    5
+#define KUI_KEY_TAB       6
+#define KUI_KEY_ENTER     7
+#define KUI_KEY_ESCAPE    8
+#define KUI_KEY_BACKSPACE 9
 
 typedef void (*kui_callback_fn)(int64_t cb_id, int64_t event_kind, int64_t node_id);
 
@@ -31,6 +50,7 @@ const char* kui_version(void);
 /* App lifecycle */
 void*   kui_app_create(const char* title, int64_t width, int64_t height);
 void    kui_app_destroy(void* app);
+int64_t kui_app_set_title(void* app, const char* title);
 int64_t kui_app_set_var(void* app, const char* name, const char* value);
 int64_t kui_app_set_callback(void* app, const void* cb_fn, int64_t user_tag);
 int64_t kui_app_mount(void* app, int64_t root_node);
@@ -40,12 +60,22 @@ int64_t kui_app_render_rgba(void* app, uint8_t* out_rgba, size_t byte_len);
 /* Scene graph & CSS styling */
 int64_t kui_node_create(void* app, int64_t kind);
 int64_t kui_node_append(void* app, int64_t parent, int64_t child);
+int64_t kui_node_remove(void* app, int64_t parent, int64_t child);
 int64_t kui_node_clear(void* app, int64_t parent);
+int64_t kui_node_destroy(void* app, int64_t node);
 int64_t kui_node_set_text(void* app, int64_t node, const char* text);
+int64_t kui_node_set_placeholder(void* app, int64_t node, const char* text);
 const char* kui_node_get_text(void* app, int64_t node);
 int64_t kui_node_set_style(void* app, int64_t node, const char* css);
 int64_t kui_node_set_hover_style(void* app, int64_t node, const char* css);
 int64_t kui_node_set_active_style(void* app, int64_t node, const char* css);
+int64_t kui_node_set_focus_style(void* app, int64_t node, const char* css);
+int64_t kui_node_set_value(void* app, int64_t node, int64_t value);
+int64_t kui_node_get_value(void* app, int64_t node);
+int64_t kui_node_set_range(void* app, int64_t node, int64_t min_val, int64_t max_val);
+int64_t kui_node_set_flags(void* app, int64_t node, int64_t disabled, int64_t password);
+int64_t kui_node_set_scroll(void* app, int64_t node, int64_t scroll_y);
+int64_t kui_node_get_scroll(void* app, int64_t node);
 int64_t kui_node_on_event(void* app, int64_t node, int64_t event_kind, int64_t cb_id);
 int64_t kui_node_get_x(void* app, int64_t node);
 int64_t kui_node_get_y(void* app, int64_t node);
@@ -54,7 +84,9 @@ int64_t kui_node_get_h(void* app, int64_t node);
 
 /* Input & native blank-surface window loop */
 int64_t kui_app_dispatch_pointer(void* app, int64_t x, int64_t y, int64_t action);
+int64_t kui_app_dispatch_wheel(void* app, int64_t x, int64_t y, int64_t delta);
 int64_t kui_app_dispatch_key(void* app, int64_t codepoint);
+int64_t kui_app_dispatch_special_key(void* app, int64_t key_code);
 int64_t kui_app_open_window(void* app);
 int64_t kui_app_step(void* app);
 int64_t kui_app_run(void* app);

@@ -1,0 +1,236 @@
+# kirana: language=en
+# KiranaUI Fine-Grained Reactive Runtime (SolidJS createRoot + Angular Signals model).
+# Zero Virtual DOM overhead, zero global mutable state, deterministic effect disposal.
+
+class ReactiveRoot:
+    def __init__():
+        self._observers = []
+        self._pending = []
+        self._batch_depth = 0
+        self._next_id = 1
+        self._effects = []
+        self._context = {}
+
+    def current_observer():
+        n = self._observers.length()
+        if n == 0:
+            return none
+        return self._observers[n - 1]
+
+    def push_observer(obs):
+        self._observers.append(obs)
+
+    def pop_observer():
+        self._observers.pop()
+
+    def alloc_id() -> int:
+        nid = self._next_id
+        self._next_id = nid + 1
+        return nid
+
+    def schedule(eff):
+        if eff.is_disposed():
+            return
+        if self._batch_depth > 0:
+            for existing in self._pending:
+                if existing.id == eff.id:
+                    return
+            self._pending.append(eff)
+            return
+        eff.run()
+
+    def _flush():
+        while self._pending.length() > 0:
+            queue = []
+            for eff in self._pending:
+                queue.append(eff)
+            self._pending.clear()
+            for eff in queue:
+                if not eff.is_disposed():
+                    eff.run()
+
+    def batch(fn):
+        self._batch_depth = self._batch_depth + 1
+        try:
+            fn()
+        finally:
+            self._batch_depth = self._batch_depth - 1
+            if self._batch_depth == 0:
+                self._flush()
+
+    def untrack(fn):
+        self.push_observer(none)
+        try:
+            return fn()
+        finally:
+            self.pop_observer()
+
+    def on_cleanup(fn):
+        obs = self.current_observer()
+        if obs is not none:
+            obs.add_cleanup(fn)
+
+    def provide(key: str, value):
+        self._context[key] = value
+        return value
+
+    def inject(key: str, default_val = none):
+        if key in self._context:
+            return self._context[key]
+        return default_val
+
+    def signal(initial):
+        return Signal(self, initial)
+
+    def effect(fn):
+        eff = Effect(self, fn)
+        self._effects.append(eff)
+        return eff
+
+    def computed(fn):
+        c = Computed(self, fn)
+        self._effects.append(c)
+        return c
+
+    def dispose():
+        for eff in self._effects:
+            eff.dispose()
+        self._effects.clear()
+        self._pending.clear()
+        self._observers.clear()
+
+class Signal:
+    def __init__(rt, initial):
+        self._rt = rt
+        self._value = initial
+        self._subscribers = []
+
+    def get():
+        obs = self._rt.current_observer()
+        if obs is not none:
+            self.subscribe(obs)
+        return self._value
+
+    def peek():
+        return self._value
+
+    def set(next_val):
+        if self._value == next_val:
+            return
+        self._value = next_val
+        self._notify()
+
+    def set_silent(next_val):
+        self._value = next_val
+
+    def update(updater):
+        self.set(updater(self._value))
+
+    def subscribe(eff):
+        for s in self._subscribers:
+            if s.id == eff.id:
+                return
+        self._subscribers.append(eff)
+        eff.add_source(self)
+
+    def unsubscribe(eff_id: int):
+        kept = []
+        for s in self._subscribers:
+            if s.id != eff_id:
+                kept.append(s)
+        self._subscribers = kept
+
+    def _notify():
+        snapshot = []
+        for s in self._subscribers:
+            snapshot.append(s)
+        for eff in snapshot:
+            self._rt.schedule(eff)
+
+    def __str__() -> str:
+        return f"Signal({self._value})"
+
+class Effect:
+    def __init__(rt, fn):
+        self._rt = rt
+        self.id = rt.alloc_id()
+        self._fn = fn
+        self._sources = []
+        self._cleanups = []
+        self._disposed = false
+        self.run()
+
+    def is_disposed() -> bool:
+        return self._disposed
+
+    def add_source(src):
+        self._sources.append(src)
+
+    def add_cleanup(cb):
+        self._cleanups.append(cb)
+
+    def _clear_deps():
+        for src in self._sources:
+            src.unsubscribe(self.id)
+        self._sources = []
+
+    def _run_cleanups():
+        for cb in self._cleanups:
+            cb()
+        self._cleanups = []
+
+    def run():
+        if self._disposed:
+            return
+        self._run_cleanups()
+        self._clear_deps()
+        self._rt.push_observer(self)
+        try:
+            self._fn()
+        finally:
+            self._rt.pop_observer()
+
+    def dispose():
+        if self._disposed:
+            return
+        self._disposed = true
+        self._run_cleanups()
+        self._clear_deps()
+
+class Computed:
+    def __init__(rt, compute_fn):
+        self._compute = compute_fn
+        self._signal = Signal(rt, none)
+        self._initialized = false
+        self._effect = Effect(rt, lambda: self.recompute())
+
+    def recompute():
+        next_val = self._compute()
+        if not self._initialized:
+            self._initialized = true
+            self._signal.set_silent(next_val)
+            return
+        self._signal.set(next_val)
+
+    def get():
+        return self._signal.get()
+
+    def peek():
+        return self._signal.peek()
+
+    def dispose():
+        self._effect.dispose()
+
+    def __str__() -> str:
+        return f"Computed({self._signal.peek()})"
+
+def create_root() -> ReactiveRoot:
+    return ReactiveRoot()
+
+def read_reactive(val):
+    t = type(val)
+    if t == "Signal" or t == "Computed":
+        return val.get()
+    if t == "function" or t == "closure":
+        return val()
+    return val

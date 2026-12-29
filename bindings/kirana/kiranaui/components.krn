@@ -1,0 +1,196 @@
+# kirana: language=en
+# KiranaUI Declarative Reactive Components (React + SolidJS + Flutter ergonomics).
+
+from kiranaui.reactive import read_reactive
+
+def _merge_css(base: str, extra: str) -> str:
+    if extra == "":
+        return base
+    if base == "":
+        return extra
+    return base + " " + extra
+
+def _append_children(node, children):
+    if children is none:
+        return node
+    for ch in children:
+        if ch is not none:
+            node.add(ch)
+    return node
+
+def Column(app, children = none, css: str = ""):
+    n = app.box(_merge_css("display: flex; flex-direction: column;", css))
+    return _append_children(n, children)
+
+def Row(app, children = none, css: str = ""):
+    n = app.box(_merge_css("display: flex; flex-direction: row; align-items: center;", css))
+    return _append_children(n, children)
+
+def Grid(app, cols: int, children = none, css: str = ""):
+    n = app.box(_merge_css(f"display: grid; grid-template-columns: {cols};", css))
+    return _append_children(n, children)
+
+def Card(app, children = none, css: str = ""):
+    base = "display: flex; flex-direction: column; gap: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;"
+    n = app.box(_merge_css(base, css))
+    return _append_children(n, children)
+
+def ScrollView(app, children = none, css: str = ""):
+    n = app.scroll(_merge_css("display: flex; flex-direction: column; gap: 8px; overflow: scroll;", css))
+    return _append_children(n, children)
+
+def Divider(app, css: str = ""):
+    return app.box(_merge_css("height: 1px; background: var(--border);", css))
+
+def Text(app, content, css: str = ""):
+    n = app.text("", _merge_css("font-size: 14px; color: var(--text);", css))
+    t = type(content)
+    if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
+        app.effect(lambda: n.text(str(read_reactive(content))))
+    else:
+        n.text(str(content))
+    return n
+
+def Heading(app, content, size: int = 22, css: str = ""):
+    return Text(app, content, _merge_css(f"font-size: {size}px; font-weight: bold; color: var(--text);", css))
+
+def Badge(app, content, tone: str = "accent", css: str = ""):
+    bg = "var(--accent)"
+    if tone == "success":
+        bg = "var(--success)"
+    elif tone == "danger":
+        bg = "var(--danger)"
+    elif tone == "warning":
+        bg = "var(--warning)"
+    elif tone == "muted":
+        bg = "var(--surface-2)"
+    col = "var(--text)" if tone == "muted" else "#ffffff"
+    base = f"padding: 4px 10px; border-radius: 99px; background: {bg}; color: {col}; font-size: 12px; font-weight: bold;"
+    return Text(app, content, _merge_css(base, css))
+
+def Button(app, label, on_click = none, variant: str = "primary", css: str = ""):
+    base = "padding: 9px 16px; border-radius: 8px; font-size: 14px; font-weight: bold;"
+    hover = ""
+    active = ""
+    if variant == "primary":
+        base = base + " background: var(--accent); color: #ffffff;"
+        hover = "background: var(--accent-hover);"
+        active = "background: var(--accent-active);"
+    elif variant == "danger":
+        base = base + " background: var(--danger); color: #ffffff;"
+        hover = "background: var(--danger-hover);"
+    elif variant == "ghost":
+        base = base + " background: transparent; color: var(--text-muted);"
+        hover = "background: var(--surface-hover); color: var(--text);"
+    else:
+        base = base + " background: var(--surface-2); color: var(--text); border: 1px solid var(--border);"
+        hover = "background: var(--surface-hover);"
+    n = app.button("", _merge_css(base, css))
+    if hover != "":
+        n.hover_style(hover)
+    if active != "":
+        n.active_style(active)
+    t = type(label)
+    if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
+        app.effect(lambda: n.text(str(read_reactive(label))))
+    else:
+        n.text(str(label))
+    if on_click is not none:
+        n.on_click(lambda ev, nid: on_click())
+    return n
+
+def Input(app, value_sig, placeholder: str = "", on_submit = none, password: bool = false, css: str = ""):
+    base = "height: 38px; padding: 8px 12px; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 14px;"
+    n = app.input(_merge_css(base, css))
+    if placeholder != "":
+        n.placeholder(placeholder)
+    if password:
+        n.flags(false, true)
+    app.effect(lambda: n.text(str(value_sig.get())))
+    n.on_change(lambda ev, nid: value_sig.set(n.get_text()))
+    if on_submit is not none:
+        n.on_submit(lambda ev, nid: on_submit(n.get_text()))
+    return n
+
+def Checkbox(app, checked_sig, label: str = "", css: str = ""):
+    n = app.checkbox(label, _merge_css("font-size: 14px; color: var(--text);", css))
+    app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
+    n.on_change(lambda ev, nid: checked_sig.set(n.get_value() != 0))
+    return n
+
+def Toggle(app, checked_sig, label: str = "", css: str = ""):
+    n = app.toggle(label, _merge_css("font-size: 14px; color: var(--text);", css))
+    app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
+    n.on_change(lambda ev, nid: checked_sig.set(n.get_value() != 0))
+    return n
+
+def Slider(app, value_sig, min_val: int = 0, max_val: int = 100, css: str = ""):
+    n = app.slider(min_val, max_val, _merge_css("height: 26px;", css))
+    app.effect(lambda: n.set_value(int(value_sig.get())))
+    n.on_change(lambda ev, nid: value_sig.set(n.get_value()))
+    return n
+
+def Progress(app, value_src, max_val: int = 100, css: str = ""):
+    n = app.progress(max_val, _merge_css("height: 10px; background: var(--surface-2); border-radius: 5px;", css))
+    t = type(value_src)
+    if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
+        app.effect(lambda: n.set_value(int(read_reactive(value_src))))
+    else:
+        n.set_value(int(value_src))
+    return n
+
+def _bind_tab(app, b, k, active_sig):
+    app.effect(lambda: b.style("padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: bold; background: var(--accent); color: #ffffff;" if active_sig.get() == k else "padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: bold; background: transparent; color: var(--text-muted);"))
+    b.on_click(lambda ev, nid: active_sig.set(k))
+
+def Tabs(app, items, active_sig, css: str = ""):
+    bar = Row(app, [], _merge_css("gap: 6px; padding: 4px; background: var(--surface-2); border-radius: 10px;", css))
+    for item in items:
+        key = item[0]
+        label = item[1]
+        btn = app.button(label, "padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: bold;")
+        _bind_tab(app, btn, key, active_sig)
+        bar.add(btn)
+    return bar
+
+def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
+    host = app.box(_merge_css("display: flex; flex-direction: column;", css))
+    mounted = [none]
+    def update():
+        prev = mounted[0]
+        if prev is not none:
+            host.clear()
+            prev.destroy()
+            mounted[0] = none
+        cond = read_reactive(when_fn)
+        if cond:
+            child = render_fn()
+            if child is not none:
+                host.add(child)
+                mounted[0] = child
+        elif fallback_fn is not none:
+            fb = fallback_fn()
+            if fb is not none:
+                host.add(fb)
+                mounted[0] = fb
+    app.effect(update)
+    return host
+
+def For(app, each_fn, render_fn, css: str = ""):
+    host = app.box(_merge_css("display: flex; flex-direction: column; gap: 8px;", css))
+    mounted = []
+    def update():
+        host.clear()
+        for old_node in mounted:
+            old_node.destroy()
+        mounted.clear()
+        items = read_reactive(each_fn)
+        idx = 0
+        for item in items:
+            child = render_fn(item, idx)
+            if child is not none:
+                host.add(child)
+                mounted.append(child)
+            idx = idx + 1
+    app.effect(update)
+    return host

@@ -46,6 +46,9 @@ def load_library(lib_path: str | None = None) -> ctypes.CDLL:
     lib.kui_app_destroy.restype = None
     lib.kui_app_destroy.argtypes = [ctypes.c_void_p]
 
+    lib.kui_app_set_title.restype = ctypes.c_int64
+    lib.kui_app_set_title.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+
     lib.kui_app_set_var.restype = ctypes.c_int64
     lib.kui_app_set_var.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
 
@@ -64,36 +67,37 @@ def load_library(lib_path: str | None = None) -> ctypes.CDLL:
     lib.kui_node_create.restype = ctypes.c_int64
     lib.kui_node_create.argtypes = [ctypes.c_void_p, ctypes.c_int64]
 
-    lib.kui_node_append.restype = ctypes.c_int64
-    lib.kui_node_append.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64]
-
-    lib.kui_node_clear.restype = ctypes.c_int64
-    lib.kui_node_clear.argtypes = [ctypes.c_void_p, ctypes.c_int64]
-
-    lib.kui_node_set_text.restype = ctypes.c_int64
-    lib.kui_node_set_text.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_char_p]
-
-    lib.kui_node_get_text.restype = ctypes.c_char_p
-    lib.kui_node_get_text.argtypes = [ctypes.c_void_p, ctypes.c_int64]
-
-    for fn_name in ("kui_node_set_style", "kui_node_set_hover_style", "kui_node_set_active_style"):
+    for fn_name in ("kui_node_append", "kui_node_remove", "kui_node_set_value", "kui_node_set_scroll"):
         fn = getattr(lib, fn_name)
         fn.restype = ctypes.c_int64
-        fn.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_char_p]
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64]
 
-    lib.kui_node_on_event.restype = ctypes.c_int64
-    lib.kui_node_on_event.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64]
-
-    for fn_name in ("kui_node_get_x", "kui_node_get_y", "kui_node_get_w", "kui_node_get_h"):
+    for fn_name in ("kui_node_clear", "kui_node_destroy", "kui_node_get_value", "kui_node_get_scroll",
+                    "kui_node_get_x", "kui_node_get_y", "kui_node_get_w", "kui_node_get_h"):
         fn = getattr(lib, fn_name)
         fn.restype = ctypes.c_int64
         fn.argtypes = [ctypes.c_void_p, ctypes.c_int64]
 
-    lib.kui_app_dispatch_pointer.restype = ctypes.c_int64
-    lib.kui_app_dispatch_pointer.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64]
+    for fn_name in ("kui_node_set_range", "kui_node_set_flags", "kui_node_on_event",
+                    "kui_app_dispatch_pointer", "kui_app_dispatch_wheel"):
+        fn = getattr(lib, fn_name)
+        fn.restype = ctypes.c_int64
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64]
 
-    lib.kui_app_dispatch_key.restype = ctypes.c_int64
-    lib.kui_app_dispatch_key.argtypes = [ctypes.c_void_p, ctypes.c_int64]
+    for fn_name in ("kui_node_set_text", "kui_node_set_placeholder",
+                    "kui_node_set_style", "kui_node_set_hover_style",
+                    "kui_node_set_active_style", "kui_node_set_focus_style"):
+        fn = getattr(lib, fn_name)
+        fn.restype = ctypes.c_int64
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_char_p]
+
+    lib.kui_node_get_text.restype = ctypes.c_char_p
+    lib.kui_node_get_text.argtypes = [ctypes.c_void_p, ctypes.c_int64]
+
+    for fn_name in ("kui_app_dispatch_key", "kui_app_dispatch_special_key"):
+        fn = getattr(lib, fn_name)
+        fn.restype = ctypes.c_int64
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_int64]
 
     for fn_name in ("kui_app_open_window", "kui_app_step", "kui_app_run"):
         fn = getattr(lib, fn_name)

@@ -1,0 +1,76 @@
+# kirana: language=en
+# Automated unit tests for KiranaUI's fine-grained Signals, Computed, Effect, batch, and DI Context.
+
+from kirana.testing import TestSuite, assert_eq, assert_true
+from kiranaui.reactive import create_root
+
+suite = TestSuite("KiranaUI Reactive Signals")
+
+def test_signal_and_computed():
+    rt = create_root()
+    a = rt.signal(2)
+    b = rt.signal(3)
+    sum_ab = rt.computed(lambda: a.get() + b.get())
+    doubled = rt.computed(lambda: sum_ab.get() * 2)
+
+    assert_eq(sum_ab.get(), 5)
+    assert_eq(doubled.get(), 10)
+
+    a.set(10)
+    assert_eq(sum_ab.get(), 13)
+    assert_eq(doubled.get(), 26)
+    rt.dispose()
+
+def test_batch_coalesces_effects():
+    rt = create_root()
+    x = rt.signal(1)
+    y = rt.signal(2)
+    runs = [0]
+    last = [0]
+
+    def track():
+        runs[0] = runs[0] + 1
+        last[0] = x.get() + y.get()
+
+    rt.effect(track)
+    assert_eq(runs[0], 1)
+    assert_eq(last[0], 3)
+
+    def update_both():
+        x.set(10)
+        y.set(20)
+
+    rt.batch(update_both)
+    assert_eq(runs[0], 2)
+    assert_eq(last[0], 30)
+    rt.dispose()
+
+def test_effect_cleanup_and_dispose():
+    rt = create_root()
+    s = rt.signal(0)
+    cleanups = [0]
+
+    def watch():
+        v = s.get()
+        rt.on_cleanup(lambda: cleanups.append(v))
+
+    eff = rt.effect(watch)
+    s.set(1)
+    s.set(2)
+    eff.dispose()
+    s.set(3)
+    assert_eq(cleanups.length(), 4)
+    rt.dispose()
+
+def test_provide_inject_context():
+    rt = create_root()
+    rt.provide("theme", "dark")
+    assert_eq(rt.inject("theme"), "dark")
+    assert_eq(rt.inject("missing", "fallback"), "fallback")
+    rt.dispose()
+
+suite.test("Signal & diamond Computed propagation", test_signal_and_computed)
+suite.test("batch() coalesces multiple writes into one effect flush", test_batch_coalesces_effects)
+suite.test("on_cleanup() and dispose() unsubscribe cleanly", test_effect_cleanup_and_dispose)
+suite.test("provide()/inject() dependency injection context", test_provide_inject_context)
+suite.finish()

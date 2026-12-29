@@ -1,4 +1,4 @@
-"""Official Python binding for KiranaUI — CSS-styled OS-independent native desktop UI."""
+"""Official Python binding for KiranaUI — Reactive CSS-styled OS-independent native desktop UI."""
 
 from __future__ import annotations
 
@@ -6,15 +6,24 @@ import ctypes
 from typing import Callable
 
 from ._ffi import CALLBACK_TYPE, load_library
+from .reactive import Computed, Effect, Signal, batch, computed, effect, signal
 
 NODE_BOX = 0
 NODE_TEXT = 1
 NODE_BUTTON = 2
 NODE_INPUT = 3
+NODE_CHECKBOX = 4
+NODE_SLIDER = 5
+NODE_PROGRESS = 6
+NODE_SCROLL = 7
+NODE_TOGGLE = 8
 
 EVENT_CLICK = 1
 EVENT_HOVER = 2
 EVENT_CHANGE = 3
+EVENT_SUBMIT = 4
+EVENT_FOCUS = 5
+EVENT_BLUR = 6
 
 POINTER_MOVE = 0
 POINTER_DOWN = 1
@@ -28,6 +37,10 @@ class Node:
 
     def text(self, value: str) -> Node:
         self._app._lib.kui_node_set_text(self._app._handle, self.id, value.encode("utf-8"))
+        return self
+
+    def placeholder(self, value: str) -> Node:
+        self._app._lib.kui_node_set_placeholder(self._app._handle, self.id, value.encode("utf-8"))
         return self
 
     def get_text(self) -> str:
@@ -46,10 +59,32 @@ class Node:
         self._app._lib.kui_node_set_active_style(self._app._handle, self.id, css.encode("utf-8"))
         return self
 
+    def focus_style(self, css: str) -> Node:
+        self._app._lib.kui_node_set_focus_style(self._app._handle, self.id, css.encode("utf-8"))
+        return self
+
+    def set_value(self, value: int) -> Node:
+        self._app._lib.kui_node_set_value(self._app._handle, self.id, int(value))
+        return self
+
+    def get_value(self) -> int:
+        return int(self._app._lib.kui_node_get_value(self._app._handle, self.id))
+
+    def set_range(self, min_val: int, max_val: int) -> Node:
+        self._app._lib.kui_node_set_range(self._app._handle, self.id, int(min_val), int(max_val))
+        return self
+
     def add(self, *children: Node) -> Node:
         for child in children:
             self._app._lib.kui_node_append(self._app._handle, self.id, child.id)
         return self
+
+    def clear(self) -> Node:
+        self._app._lib.kui_node_clear(self._app._handle, self.id)
+        return self
+
+    def destroy(self) -> None:
+        self._app._lib.kui_node_destroy(self._app._handle, self.id)
 
     def on_click(self, handler: Callable[[int, int], None]) -> Node:
         cid = self._app._register_handler(handler)
@@ -59,6 +94,11 @@ class Node:
     def on_change(self, handler: Callable[[int, int], None]) -> Node:
         cid = self._app._register_handler(handler)
         self._app._lib.kui_node_on_event(self._app._handle, self.id, EVENT_CHANGE, cid)
+        return self
+
+    def on_submit(self, handler: Callable[[int, int], None]) -> Node:
+        cid = self._app._register_handler(handler)
+        self._app._lib.kui_node_on_event(self._app._handle, self.id, EVENT_SUBMIT, cid)
         return self
 
     @property
@@ -104,21 +144,38 @@ class App:
         self._lib.kui_app_set_var(self._handle, name.encode("utf-8"), value.encode("utf-8"))
         return self
 
-    def box(self, css: str = "") -> Node:
-        n = Node(self, int(self._lib.kui_node_create(self._handle, NODE_BOX)))
+    def _create(self, kind: int, css: str = "") -> Node:
+        n = Node(self, int(self._lib.kui_node_create(self._handle, kind)))
         return n.style(css) if css else n
+
+    def box(self, css: str = "") -> Node:
+        return self._create(NODE_BOX, css)
+
+    def scroll(self, css: str = "") -> Node:
+        return self._create(NODE_SCROLL, css)
 
     def text(self, content: str, css: str = "") -> Node:
-        n = Node(self, int(self._lib.kui_node_create(self._handle, NODE_TEXT))).text(content)
-        return n.style(css) if css else n
+        return self._create(NODE_TEXT, css).text(content)
 
     def button(self, label: str, css: str = "") -> Node:
-        n = Node(self, int(self._lib.kui_node_create(self._handle, NODE_BUTTON))).text(label)
-        return n.style(css) if css else n
+        return self._create(NODE_BUTTON, css).text(label)
 
     def input(self, css: str = "") -> Node:
-        n = Node(self, int(self._lib.kui_node_create(self._handle, NODE_INPUT)))
-        return n.style(css) if css else n
+        return self._create(NODE_INPUT, css)
+
+    def checkbox(self, label: str = "", css: str = "") -> Node:
+        n = self._create(NODE_CHECKBOX, css)
+        return n.text(label) if label else n
+
+    def toggle(self, label: str = "", css: str = "") -> Node:
+        n = self._create(NODE_TOGGLE, css)
+        return n.text(label) if label else n
+
+    def slider(self, min_val: int = 0, max_val: int = 100, css: str = "") -> Node:
+        return self._create(NODE_SLIDER, css).set_range(min_val, max_val)
+
+    def progress(self, max_val: int = 100, css: str = "") -> Node:
+        return self._create(NODE_PROGRESS, css).set_range(0, max_val)
 
     def mount(self, root: Node) -> App:
         self._lib.kui_app_mount(self._handle, root.id)
@@ -137,8 +194,16 @@ class App:
     def dispatch_pointer(self, x: int, y: int, action: int) -> int:
         return int(self._lib.kui_app_dispatch_pointer(self._handle, x, y, action))
 
+    def dispatch_wheel(self, x: int, y: int, delta: int) -> App:
+        self._lib.kui_app_dispatch_wheel(self._handle, x, y, delta)
+        return self
+
     def dispatch_key(self, codepoint: int) -> App:
         self._lib.kui_app_dispatch_key(self._handle, codepoint)
+        return self
+
+    def dispatch_special_key(self, key_code: int) -> App:
+        self._lib.kui_app_dispatch_special_key(self._handle, key_code)
         return self
 
     def run(self) -> None:
@@ -154,3 +219,13 @@ class App:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+__all__ = [
+    "App", "Node", "Signal", "Computed", "Effect",
+    "signal", "computed", "effect", "batch",
+    "NODE_BOX", "NODE_TEXT", "NODE_BUTTON", "NODE_INPUT", "NODE_CHECKBOX",
+    "NODE_SLIDER", "NODE_PROGRESS", "NODE_SCROLL", "NODE_TOGGLE",
+    "EVENT_CLICK", "EVENT_HOVER", "EVENT_CHANGE", "EVENT_SUBMIT", "EVENT_FOCUS", "EVENT_BLUR",
+    "POINTER_MOVE", "POINTER_DOWN", "POINTER_UP",
+]

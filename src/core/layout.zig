@@ -90,18 +90,35 @@ fn intrinsicSize(tree: *const Tree, fonts: *FontEngine, id: NodeId, avail_w: f32
             content_w = @max(content_w, inner_avail_w);
             content_h = @max(content_h, total_grid_h);
         } else if (st.flex_direction == .row) {
-            var sum_w: f32 = 0;
+            var fixed_w: f32 = 0;
             var max_h: f32 = 0;
             var vis_count: usize = 0;
+            var grow_count: usize = 0;
             for (node.children.items) |cid| {
                 const c = tree.getConst(cid) orelse continue;
                 if (c.computed.display == .none or c.computed.position == .absolute) continue;
-                const cs = intrinsicSize(tree, fonts, cid, inner_avail_w, inner_avail_h);
-                sum_w += cs.w + c.computed.margin.left + c.computed.margin.right;
-                max_h = @max(max_h, cs.h + c.computed.margin.top + c.computed.margin.bottom);
                 vis_count += 1;
+                if (c.computed.flex_grow > 0) {
+                    grow_count += 1;
+                    continue;
+                }
+                const cs = intrinsicSize(tree, fonts, cid, inner_avail_w, inner_avail_h);
+                fixed_w += cs.w + c.computed.margin.left + c.computed.margin.right;
+                max_h = @max(max_h, cs.h + c.computed.margin.top + c.computed.margin.bottom);
             }
-            if (vis_count > 1) sum_w += st.gap * @as(f32, @floatFromInt(vis_count - 1));
+            const gap_total = if (vis_count > 1) st.gap * @as(f32, @floatFromInt(vis_count - 1)) else 0.0;
+            var sum_w = fixed_w;
+            if (grow_count > 0) {
+                const rem_w = @max(40.0, (inner_avail_w - fixed_w - gap_total) / @as(f32, @floatFromInt(grow_count)));
+                for (node.children.items) |cid| {
+                    const c = tree.getConst(cid) orelse continue;
+                    if (c.computed.display == .none or c.computed.position == .absolute or c.computed.flex_grow <= 0) continue;
+                    const cs = intrinsicSize(tree, fonts, cid, rem_w, inner_avail_h);
+                    sum_w += cs.w + c.computed.margin.left + c.computed.margin.right;
+                    max_h = @max(max_h, cs.h + c.computed.margin.top + c.computed.margin.bottom);
+                }
+            }
+            sum_w += gap_total;
             content_w = @max(content_w, sum_w);
             content_h = @max(content_h, max_h);
         } else {
@@ -325,6 +342,9 @@ fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f3
         };
 
         if (is_row) {
+            if (cw + 1.0 < (if (i < 128) base_w[i] else cw) and cst.height == null and cst.height_pct == null) {
+                ch = intrinsicSize(tree, fonts, cid, cw, inner_h).h;
+            }
             const avail_cross = @max(0.0, inner_h - cst.margin.top - cst.margin.bottom);
             if (effective_align == .stretch and cst.height == null and cst.height_pct == null) ch = avail_cross;
             const cy = inner_y + cst.margin.top + switch (effective_align) {

@@ -1,0 +1,107 @@
+# kirana: language=en
+# Automated Headless Desktop UI Test Suite for KiranaUI Widget Gallery.
+# Uses TestDriver (Playwright / Qt Test style): semantic JSON tree inspection,
+# zero-clipping assertions, pointer/keyboard interaction, and PNG screenshot export.
+#
+# Run:
+#   kirana test tests/gallery_headless_test.krn
+
+from kirana.testing import TestSuite, assert_eq, assert_true, assert_false
+from kiranaui import App
+from kiranaui.testing import TestDriver
+from gallery_sections import mount_gallery
+
+LIB_PATH = "zig-out/bin/kiranaui.dll"
+
+def test_overview_and_semantic_tree():
+    with App(LIB_PATH, "Gallery QA - Overview", 1080, 720, "dark") as app:
+        st = mount_gallery(app)
+        driver = TestDriver(app)
+        driver.render()
+        driver.assert_no_clipping()
+        driver.assert_text("topbar-title", "Overview & Design System")
+
+        tree = driver.dump_tree()
+        assert_eq(tree["rect"]["w"], 1080)
+        assert_eq(tree["rect"]["h"], 720)
+        assert_true(tree["visible"])
+
+        # Switch themes dynamically and verify zero clipping across presets
+        st.theme.set("light")
+        driver.render()
+        driver.assert_no_clipping()
+        st.theme.set("emerald")
+        driver.render()
+        driver.assert_no_clipping()
+
+def test_inputs_and_keyboard_typing():
+    with App(LIB_PATH, "Gallery QA - Inputs", 1080, 720, "dark") as app:
+        st = mount_gallery(app)
+        driver = TestDriver(app)
+        driver.click("nav-inputs")
+        driver.assert_text("topbar-title", "Inputs & Forms")
+        driver.assert_no_clipping()
+
+        # Type "!" (33) at end of full_name input and verify reactive echo updates
+        driver.type_codes("input-fullname", [33])
+        assert_eq(st.full_name.get(), "Aarav Rao!")
+        driver.assert_text("inputs-echo", "Live greeting: Hello, Aarav Rao! (architect, team of 6)")
+
+def test_selection_controls_and_reactive_progress():
+    with App(LIB_PATH, "Gallery QA - Selection", 1080, 720, "dark") as app:
+        st = mount_gallery(app)
+        driver = TestDriver(app)
+        driver.click("nav-selection")
+        driver.assert_text("topbar-title", "Selection & Sliders")
+        driver.assert_no_clipping()
+
+        assert_true(st.telemetry.get())
+        driver.click("chk-telemetry")
+        assert_false(st.telemetry.get())
+
+        assert_true(st.notifications.get())
+        driver.click("tog-notifications")
+        assert_false(st.notifications.get())
+
+        st.deploy_target.set("wasm")
+        st.perf_target.set(92)
+        driver.render()
+        driver.assert_text("selection-perf-badge", "Target: 92% (wasm)")
+
+def test_data_section_and_dynamic_list():
+    with App(LIB_PATH, "Gallery QA - Data", 1080, 720, "dark") as app:
+        st = mount_gallery(app)
+        driver = TestDriver(app)
+        driver.click("nav-data")
+        driver.assert_text("topbar-title", "Data & Layout")
+        driver.assert_no_clipping()
+
+        before = st.tags.get().length()
+        driver.click("btn-add-tag")
+        assert_eq(st.tags.get().length(), before + 1)
+
+def test_overlays_modal_toast_and_png_export():
+    with App(LIB_PATH, "Gallery QA - Overlays", 1080, 720, "dark") as app:
+        st = mount_gallery(app)
+        driver = TestDriver(app)
+        driver.click("nav-feedback")
+        driver.assert_text("topbar-title", "Overlays & Feedback")
+        driver.assert_no_clipping()
+
+        driver.click("feedback-toast-ok")
+        assert_eq(st.toast_msg.get(), "Changes saved to disk!")
+
+        driver.click("feedback-open-modal")
+        assert_true(st.modal_open.get())
+        driver.screenshot("zig-out/qa_modal_overlay.png")
+
+        driver.click("modal-confirm")
+        assert_false(st.modal_open.get())
+
+suite = TestSuite("KiranaUI Widget Gallery Headless QA")
+suite.test("Overview, semantic JSON tree & theme presets", test_overview_and_semantic_tree)
+suite.test("Inputs & Forms keyboard interaction", test_inputs_and_keyboard_typing)
+suite.test("Selection controls, toggles & reactive progress", test_selection_controls_and_reactive_progress)
+suite.test("Data Table, Accordion & reactive For/Show list", test_data_section_and_dynamic_list)
+suite.test("Modal dialog, Toast notifications & PNG snapshot", test_overlays_modal_toast_and_png_export)
+suite.finish()

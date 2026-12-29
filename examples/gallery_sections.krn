@@ -1,0 +1,346 @@
+# kirana: language=en
+# Modular section builders & reactive store for the KiranaUI All-Controls Widget Gallery.
+
+from kiranaui.components import (
+    Column, Row, Grid, Card, ScrollView, Divider, Sidebar,
+    Heading, Text, Icon, Badge, Button, Input, TextArea, NumberInput,
+    Checkbox, Toggle, RadioGroup, Slider, Select, Progress, Alert,
+    Tabs, NavItem, Accordion, Table, Modal, Toast, Show, For
+)
+
+class GalleryState:
+    def __init__(app):
+        self.app = app
+        self.section = app.signal("overview")
+        self.theme = app.signal("dark")
+        self.full_name = app.signal("Aarav Rao")
+        self.secret_key = app.signal("kirana-2026")
+        self.bio = app.signal("Building ultra-fast native desktop apps with KiranaLang + KiranaUI.")
+        self.role = app.signal("architect")
+        self.team_size = app.signal(6)
+        self.telemetry = app.signal(true)
+        self.auto_save = app.signal(true)
+        self.notifications = app.signal(true)
+        self.compact_mode = app.signal(false)
+        self.deploy_target = app.signal("desktop")
+        self.perf_target = app.signal(78)
+        self.data_tab = app.signal("controls")
+        self.tags = app.signal(["Signals", "Flexbox", "Grid", "TrueType", "SVG Icons", "Headless QA"])
+        self.modal_open = app.signal(false)
+        self.toast_msg = app.signal("")
+        self.toast_tone = app.signal("success")
+        self._tag_seq = 1
+        self.section_title = app.computed(lambda: self.resolve_title())
+        self.perf_badge = app.computed(lambda: f"Target: {self.perf_target.get()}% ({self.deploy_target.get()})")
+        self.has_tags = app.computed(lambda: self.tags.get().length() > 0)
+
+    def resolve_title() -> str:
+        s = self.section.get()
+        if s == "inputs":
+            return "Inputs & Forms"
+        if s == "selection":
+            return "Selection & Sliders"
+        if s == "data":
+            return "Data & Layout"
+        if s == "feedback":
+            return "Overlays & Feedback"
+        return "Overview & Design System"
+
+    def show_toast(msg: str, tone: str = "success"):
+        self.toast_tone.set(tone)
+        self.toast_msg.set(msg)
+
+    def add_tag():
+        seq = self._tag_seq
+        self._tag_seq = seq + 1
+        nxt = []
+        for t in self.tags.get():
+            nxt.append(t)
+        nxt.append(f"Module #{seq}")
+        self.tags.set(nxt)
+
+    def clear_tags():
+        self.tags.set([])
+
+def _stat_card(app, icon_name: str, accent: str, value: str, label: str):
+    return Card(app, [
+        Row(app, [
+            app.box(f"width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); display: flex; align-items: center; justify-content: center;").add(
+                Icon(app, icon_name, 18, accent)
+            ),
+            Column(app, [
+                Heading(app, value, 20),
+                Text(app, label, "font-size: 12px; color: var(--text-muted);")
+            ], "gap: 2px; flex: 1;")
+        ], "gap: 12px;")
+    ], "padding: 14px 16px;")
+
+def build_overview_section(app, st):
+    hero = Card(app, [
+        Row(app, [
+            Column(app, [
+                Row(app, [
+                    Heading(app, "KiranaUI Widget Gallery", 22),
+                    Badge(app, f"v{app.version()}", "accent")
+                ], "gap: 10px;"),
+                Text(app, "Native OS-independent reactive UI engine with embedded Noto Sans typography, vector SVG icons, CSS variables, and headless AI-agent testing.", "font-size: 13px; color: var(--text-muted); white-space: normal;")
+            ], "gap: 6px; flex: 1;"),
+            Column(app, [
+                Button(app, "Open Modal", lambda: st.modal_open.set(true), "primary", "", "layers").test_id("overview-open-modal"),
+                Button(app, "Show Toast", lambda: st.show_toast("KiranaUI rendered cleanly in < 2ms!", "success"), "outline", "", "bell").test_id("overview-show-toast")
+            ], "gap: 8px;")
+        ], "gap: 16px; align-items: start;")
+    ], "padding: 20px;")
+
+    stats = Grid(app, 3, [
+        _stat_card(app, "layers", "var(--accent)", "22+ Controls", "Reactive & Composable"),
+        _stat_card(app, "type", "var(--success)", "Noto Sans", "Embedded TTF + Custom Fonts"),
+        _stat_card(app, "zap", "var(--warning)", "0.0% Idle CPU", "Event-Driven Native Loop")
+    ], "gap: 12px;")
+
+    theme_card = Card(app, [
+        Row(app, [
+            Column(app, [
+                Heading(app, "Live Theme & Accent Customization", 16),
+                Text(app, "Switch presets or override CSS custom properties instantaneously.", "font-size: 12px; color: var(--text-muted);")
+            ], "gap: 2px; flex: 1;"),
+            Tabs(app, [("dark", "Dark"), ("light", "Light"), ("emerald", "Emerald")], st.theme)
+        ], "gap: 12px; justify-content: space-between;"),
+        Row(app, [
+            Text(app, "Quick Accent:", "font-size: 13px; color: var(--text-muted);"),
+            Button(app, "Indigo", lambda: app.customize_theme({"--accent": "#6366f1", "--accent-hover": "#4f46e5"}), "secondary", "padding: 6px 12px; font-size: 12px;"),
+            Button(app, "Cyan", lambda: app.customize_theme({"--accent": "#06b6d4", "--accent-hover": "#0891b2"}), "secondary", "padding: 6px 12px; font-size: 12px;"),
+            Button(app, "Rose", lambda: app.customize_theme({"--accent": "#f43f5e", "--accent-hover": "#e11d48"}), "secondary", "padding: 6px 12px; font-size: 12px;"),
+            Button(app, "Amber", lambda: app.customize_theme({"--accent": "#f59e0b", "--accent-hover": "#d97706"}), "secondary", "padding: 6px 12px; font-size: 12px;")
+        ], "gap: 8px;")
+    ], "padding: 16px 18px;")
+
+    icon_names = ["home", "sliders", "layers", "table", "bell", "star", "zap", "search", "sun", "moon", "check", "user"]
+    icon_tiles = []
+    for name in icon_names:
+        tile = Column(app, [
+            Icon(app, name, 20, "var(--accent)"),
+            Text(app, name, "font-size: 11px; color: var(--text-muted);")
+        ], "align-items: center; gap: 6px; padding: 10px 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;")
+        icon_tiles.append(tile)
+
+    icons_card = Card(app, [
+        Row(app, [
+            Heading(app, "Built-in Vector SVG Icon Set", 16),
+            Badge(app, "Pure-Zig Rasterizer", "info")
+        ], "gap: 10px;"),
+        Grid(app, 6, icon_tiles, "gap: 8px;")
+    ], "padding: 16px 18px;")
+
+    return Column(app, [hero, stats, theme_card, icons_card], "gap: 14px;")
+
+def build_inputs_section(app, st):
+    name_inp = Input(app, st.full_name, "Enter full name...", none, false, "flex: 1;")
+    name_inp.test_id("input-fullname")
+    pwd_inp = Input(app, st.secret_key, "API key...", none, true, "flex: 1;")
+    pwd_inp.test_id("input-password")
+    bio_area = TextArea(app, st.bio, "Write a short bio...", "width: 100%;")
+    bio_area.test_id("input-bio")
+
+    echo_lbl = Text(app, lambda: f"Live greeting: Hello, {st.full_name.get()} ({st.role.get()}, team of {st.team_size.get()})", "font-size: 13px; color: var(--accent); font-weight: bold;")
+    echo_lbl.test_id("inputs-echo")
+
+    text_card = Card(app, [
+        Heading(app, "Text Inputs & Multi-line TextArea", 16),
+        Grid(app, 2, [
+            Column(app, [Text(app, "Full Name", "font-size: 12px; color: var(--text-muted);"), name_inp], "gap: 5px;"),
+            Column(app, [Text(app, "Secret Token (Masked)", "font-size: 12px; color: var(--text-muted);"), pwd_inp], "gap: 5px;")
+        ], "gap: 12px;"),
+        Column(app, [Text(app, "Bio / Notes (Word-Wrapped)", "font-size: 12px; color: var(--text-muted);"), bio_area], "gap: 5px;"),
+        echo_lbl
+    ], "padding: 16px 18px;")
+
+    role_select = Select(app, [
+        ("architect", "Systems Architect"),
+        ("engineer", "UI Engineer"),
+        ("designer", "Product Designer"),
+        ("manager", "Engineering Manager")
+    ], st.role, "width: 240px;")
+    role_select.test_id("select-role")
+
+    pickers_card = Card(app, [
+        Heading(app, "Dropdown Select & Numeric Stepper", 16),
+        Row(app, [
+            Column(app, [Text(app, "Role", "font-size: 12px; color: var(--text-muted);"), role_select], "gap: 6px;"),
+            Column(app, [
+                Text(app, "Team Size", "font-size: 12px; color: var(--text-muted);"),
+                NumberInput(app, st.team_size, 1, 50, 1)
+            ], "gap: 6px;")
+        ], "gap: 24px; align-items: start;")
+    ], "padding: 16px 18px;")
+
+    buttons_card = Card(app, [
+        Heading(app, "Button Variants & Vector Icon Buttons", 16),
+        Row(app, [
+            Button(app, "Primary", lambda: st.show_toast("Primary action triggered", "success"), "primary"),
+            Button(app, "Secondary", lambda: st.show_toast("Secondary action triggered", "info"), "secondary"),
+            Button(app, "Success", lambda: st.show_toast("Saved successfully", "success"), "success"),
+            Button(app, "Danger", lambda: st.show_toast("Destructive action clicked", "danger"), "danger"),
+            Button(app, "Outline", lambda: st.show_toast("Outline clicked", "info"), "outline"),
+            Button(app, "Ghost", lambda: st.show_toast("Ghost clicked", "info"), "ghost")
+        ], "gap: 8px; flex-wrap: wrap;"),
+        Row(app, [
+            Button(app, "New Project", lambda: st.show_toast("Created new project", "success"), "primary", "", "plus"),
+            Button(app, "Deploy Now", lambda: st.show_toast("Deployment started", "success"), "success", "", "zap"),
+            Button(app, "Delete Cache", lambda: st.show_toast("Cache cleared", "danger"), "danger", "", "trash")
+        ], "gap: 10px;")
+    ], "padding: 16px 18px;")
+
+    return Column(app, [text_card, pickers_card, buttons_card], "gap: 14px;")
+
+def build_selection_section(app, st):
+    cb_tel = Checkbox(app, st.telemetry, "Enable local performance diagnostics")
+    cb_tel.test_id("chk-telemetry")
+    cb_save = Checkbox(app, st.auto_save, "Auto-save workspace every 30s")
+    tg_notif = Toggle(app, st.notifications, "Desktop notifications")
+    tg_notif.test_id("tog-notifications")
+    tg_comp = Toggle(app, st.compact_mode, "Compact density mode")
+
+    toggles_card = Card(app, [
+        Heading(app, "Checkboxes & Switch Toggles", 16),
+        Grid(app, 2, [
+            Column(app, [cb_tel, cb_save], "gap: 10px;"),
+            Column(app, [tg_notif, tg_comp], "gap: 10px;")
+        ], "gap: 16px;")
+    ], "padding: 16px 18px;")
+
+    perf_lbl = Badge(app, st.perf_badge, "accent")
+    perf_lbl.test_id("selection-perf-badge")
+
+    radio_card = Card(app, [
+        Row(app, [
+            Heading(app, "Radio Group, Slider & Reactive Progress", 16, "flex: 1;"),
+            perf_lbl
+        ], "gap: 12px;"),
+        RadioGroup(app, [
+            ("desktop", "Native Desktop (Win32 / macOS / Linux)"),
+            ("wasm", "WebAssembly Canvas"),
+            ("headless", "Headless CI & AI Agent Mode")
+        ], st.deploy_target, "column"),
+        Divider(app),
+        Row(app, [
+            Text(app, lambda: f"Optimization Budget: {st.perf_target.get()}%", "font-size: 13px; color: var(--text-muted); width: 200px;"),
+            Slider(app, st.perf_target, 0, 100, "flex: 1;")
+        ], "gap: 14px;"),
+        Progress(app, st.perf_target, 100)
+    ], "padding: 16px 18px;")
+
+    return Column(app, [toggles_card, radio_card], "gap: 14px;")
+
+def build_data_section(app, st):
+    tbl_card = Card(app, [
+        Row(app, [
+            Heading(app, "Structured Data Table & Tabs", 16, "flex: 1;"),
+            Tabs(app, [("controls", "Controls"), ("runtime", "Runtime")], st.data_tab)
+        ], "gap: 12px;"),
+        Table(app, ["Subsystem", "Implementation", "Dependencies", "Status"], [
+            ["Typography", "Noto Sans + stb_truetype", "Zero OS fonts", "Production"],
+            ["Vector Icons", "Pure-Zig SVG Path Rasterizer", "Zero external libs", "Production"],
+            ["Layout Solver", "Flexbox + Grid + Absolute", "Pure Zig", "Production"],
+            ["Headless QA", "Semantic JSON + PNG Snapshots", "Built-in", "Production"]
+        ])
+    ], "padding: 16px 18px;")
+
+    acc_card = Card(app, [
+        Heading(app, "Collapsible Accordions", 16),
+        Accordion(app, "How does KiranaUI achieve 0% idle CPU?", [
+            Text(app, "The Win32 backend blocks on MsgWaitForMultipleObjects and only re-renders when user input, resize, or reactive Signals invalidate the dirty flag.", "font-size: 13px; color: var(--text-muted); white-space: normal;")
+        ], true),
+        Accordion(app, "Can I load custom fonts or use Python bindings?", [
+            Text(app, "Yes! Call app.load_font('Brand', 'path/to/font.ttf') and app.set_default_font('Brand'). The exact same C-ABI DLL powers KiranaLang, Python, Rust, and C.", "font-size: 13px; color: var(--text-muted); white-space: normal;")
+        ], false)
+    ], "padding: 16px 18px;")
+
+    tags_card = Card(app, [
+        Row(app, [
+            Heading(app, "Reactive For / Show Dynamic List", 16, "flex: 1;"),
+            Button(app, "Add Tag", lambda: st.add_tag(), "primary", "padding: 6px 12px; font-size: 12px;", "plus").test_id("btn-add-tag"),
+            Button(app, "Clear", lambda: st.clear_tags(), "ghost", "padding: 6px 12px; font-size: 12px;")
+        ], "gap: 8px;"),
+        Show(app, st.has_tags,
+            lambda: For(app, st.tags, lambda item, idx: Badge(app, item, "muted"), "flex-direction: row; flex-wrap: wrap; gap: 8px;"),
+            lambda: Text(app, "All tags cleared. Click 'Add Tag' to add items back.", "font-size: 13px; color: var(--text-muted);"))
+    ], "padding: 16px 18px;")
+
+    return Column(app, [tbl_card, acc_card, tags_card], "gap: 14px;")
+
+def build_feedback_section(app, st):
+    alerts_card = Card(app, [
+        Heading(app, "Semantic Alerts", 16),
+        Alert(app, "Information", "KiranaUI compiles to a single 1.4 MB native library with embedded Noto Sans.", "info"),
+        Alert(app, "Success", "All 22+ desktop components passed headless layout and zero-clipping verification.", "success"),
+        Alert(app, "Warning", "Custom font files must be readable UTF-8 paths in .ttf or .otf format.", "warning"),
+        Alert(app, "Error", "Sample destructive alert banner with crisp border and icon contrast.", "danger")
+    ], "padding: 16px 18px;")
+
+    overlays_card = Card(app, [
+        Heading(app, "Interactive Modal Dialog & Toast Notifications", 16),
+        Text(app, "Absolute-positioned overlays render in sorted z-index order on top of scrolling content.", "font-size: 13px; color: var(--text-muted); white-space: normal;"),
+        Row(app, [
+            Button(app, "Open Modal Dialog", lambda: st.modal_open.set(true), "primary", "", "layers").test_id("feedback-open-modal"),
+            Button(app, "Success Toast", lambda: st.show_toast("Changes saved to disk!", "success"), "success", "", "check").test_id("feedback-toast-ok"),
+            Button(app, "Danger Toast", lambda: st.show_toast("Connection timed out.", "danger"), "danger", "", "alert"),
+            Button(app, "Dismiss Toast", lambda: st.toast_msg.set(""), "outline")
+        ], "gap: 10px; flex-wrap: wrap;")
+    ], "padding: 16px 18px;")
+
+    return Column(app, [alerts_card, overlays_card], "gap: 14px;")
+
+def mount_gallery(app):
+    st = app.provide("gallery", GalleryState(app))
+    app.effect(lambda: app.set_theme(st.theme.get()))
+
+    brand = Row(app, [
+        app.box("width: 32px; height: 32px; border-radius: 9px; background: var(--accent); display: flex; align-items: center; justify-content: center;").add(
+            Icon(app, "zap", 18, "#ffffff")
+        ),
+        Column(app, [
+            Heading(app, "KiranaUI", 16),
+            Text(app, "Studio Gallery", "font-size: 11px; color: var(--text-muted);")
+        ], "gap: 1px;")
+    ], "gap: 10px; padding: 6px 8px 14px 8px;")
+
+    sidebar = Sidebar(app, [
+        brand,
+        Divider(app),
+        NavItem(app, "overview", "Overview", "home", st.section, "nav-overview"),
+        NavItem(app, "inputs", "Inputs & Forms", "type", st.section, "nav-inputs"),
+        NavItem(app, "selection", "Selection", "sliders", st.section, "nav-selection"),
+        NavItem(app, "data", "Data & Layout", "table", st.section, "nav-data"),
+        NavItem(app, "feedback", "Overlays & Alerts", "bell", st.section, "nav-feedback")
+    ], 224)
+
+    topbar = Row(app, [
+        Heading(app, st.section_title, 20, "flex: 1;").test_id("topbar-title"),
+        Tabs(app, [("dark", "Dark"), ("light", "Light"), ("emerald", "Emerald")], st.theme)
+    ], "gap: 12px; padding: 14px 22px; background: var(--surface); border-bottom: 1px solid var(--border);")
+
+    content_area = ScrollView(app, [
+        Show(app, lambda: st.section.get() == "overview", lambda: build_overview_section(app, st)),
+        Show(app, lambda: st.section.get() == "inputs", lambda: build_inputs_section(app, st)),
+        Show(app, lambda: st.section.get() == "selection", lambda: build_selection_section(app, st)),
+        Show(app, lambda: st.section.get() == "data", lambda: build_data_section(app, st)),
+        Show(app, lambda: st.section.get() == "feedback", lambda: build_feedback_section(app, st))
+    ], "flex: 1; padding: 20px 22px;")
+
+    main_col = Column(app, [topbar, content_area], "flex: 1; height: 100%;")
+    shell = Row(app, [sidebar, main_col], "flex: 1; align-items: stretch;")
+
+    modal = Modal(app, st.modal_open, "KiranaUI Modal Dialog", [
+        Text(app, "This dialog is rendered on a sorted z-index overlay layer with drop shadow and backdrop dimming.", "font-size: 13px; color: var(--text-muted); white-space: normal;"),
+        Alert(app, "Zero WebView", "Rendered natively with pure Zig software rasterization and TrueType fonts.", "info")
+    ], [
+        Button(app, "Cancel", lambda: st.modal_open.set(false), "outline").test_id("modal-cancel"),
+        Button(app, "Confirm", lambda: st.modal_open.set(false), "primary", "", "check").test_id("modal-confirm")
+    ], "gallery-modal")
+
+    toast = Toast(app, st.toast_msg, "success", "gallery-toast")
+
+    root = Column(app, [shell, modal, toast], "background: var(--bg);")
+    app.mount(root)
+    return st

@@ -271,7 +271,7 @@ pub const FontEngine = struct {
             font_size * 0.8;
 
         const measured = self.measureText(text, font_size, bold, family, if (wrap) rect.w else null);
-        var pen_y = if (measured.h < rect.h) rect.y + (rect.h - measured.h) * 0.5 else rect.y;
+        var pen_y = if (!wrap and measured.h < rect.h) rect.y + (rect.h - measured.h) * 0.5 else rect.y;
 
         var raw_lines = std.mem.splitScalar(u8, text, '\n');
         while (raw_lines.next()) |raw_line| {

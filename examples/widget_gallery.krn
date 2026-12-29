@@ -1,0 +1,43 @@
+# kirana: language=en
+# KiranaUI All-Controls Modern Widget Gallery — Native Desktop Showcase App.
+#
+# Launch native desktop window:
+#   kirana run examples/widget_gallery.krn
+# Run quick headless smoke check:
+#   kirana run examples/widget_gallery.krn -- zig-out/bin/kiranaui.dll --headless
+
+from kirana.sys import argv
+from kiranaui import App
+from kiranaui.testing import TestDriver
+from gallery_sections import mount_gallery
+
+def main():
+    args = argv()
+    lib_path = "zig-out/bin/kiranaui.dll"
+    headless = false
+    if args.length() >= 1:
+        lib_path = args[0]
+    if args.length() >= 2 and args[1] == "--headless":
+        headless = true
+
+    with App(lib_path, "KiranaUI Widget Gallery", 1080, 720, "dark") as app:
+        st = mount_gallery(app)
+        if headless:
+            driver = TestDriver(app)
+            driver.render()
+            driver.assert_no_clipping()
+            driver.click("nav-inputs")
+            driver.assert_text("topbar-title", "Inputs & Forms")
+            driver.click("nav-selection")
+            driver.assert_text("topbar-title", "Selection & Sliders")
+            driver.click("nav-data")
+            driver.assert_text("topbar-title", "Data & Layout")
+            driver.click("nav-feedback")
+            driver.assert_text("topbar-title", "Overlays & Feedback")
+            driver.click("feedback-open-modal")
+            driver.click("modal-confirm")
+            print(f"WidgetGallery OK | v{app.version()} | section={st.section.get()} | modal={st.modal_open.get()}")
+        else:
+            app.run()
+
+main()

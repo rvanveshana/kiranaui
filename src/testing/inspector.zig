@@ -23,7 +23,7 @@ pub fn dumpTreeJson(allocator: std.mem.Allocator, tree: *const Tree, viewport_w:
         try out.appendSlice(allocator, "{}");
         return out.toOwnedSlice(allocator);
     }
-    try writeNodeJson(&out, allocator, tree, tree.root, @floatFromInt(viewport_w), @floatFromInt(viewport_h));
+    try writeNodeJson(&out, allocator, tree, tree.root, @floatFromInt(viewport_w), @floatFromInt(viewport_h), false);
     return out.toOwnedSlice(allocator);
 }
 
@@ -44,13 +44,16 @@ fn appendFmt(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, com
     try out.appendSlice(allocator, tmp);
 }
 
-fn writeNodeJson(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, tree: *const Tree, id: NodeId, vw: f32, vh: f32) !void {
+fn writeNodeJson(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, tree: *const Tree, id: NodeId, vw: f32, vh: f32, in_scroll: bool) !void {
     const n = tree.getConst(id) orelse {
         try out.appendSlice(allocator, "null");
         return;
     };
     const visible = n.computed.display != .none and n.computed.opacity > 0.0;
-    const clipped_out = visible and (n.rect.x + n.rect.w > vw + 1.0 or n.rect.y + n.rect.h > vh + 1.0);
+    const h_clip = n.rect.x + n.rect.w > vw + 1.0;
+    const v_clip = !in_scroll and (n.rect.y + n.rect.h > vh + 1.0);
+    const clipped_out = visible and (h_clip or v_clip);
+    const child_in_scroll = in_scroll or n.kind == .scroll or n.computed.overflow == .scroll;
     try appendFmt(out, allocator, "{{\"id\":{d},\"kind\":\"{s}\",\"test_id\":\"", .{ n.id, @tagName(n.kind) });
     try appendEscaped(out, allocator, n.test_id.items);
     try out.appendSlice(allocator, "\",\"text\":\"");
@@ -71,7 +74,7 @@ fn writeNodeJson(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator,
     });
     for (n.children.items, 0..) |cid, idx| {
         if (idx > 0) try out.append(allocator, ',');
-        try writeNodeJson(out, allocator, tree, cid, vw, vh);
+        try writeNodeJson(out, allocator, tree, cid, vw, vh, child_in_scroll);
     }
     try out.appendSlice(allocator, "]}");
 }

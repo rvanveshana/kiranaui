@@ -15,7 +15,6 @@ pub const Win32Window = struct {
     dpi_scale: f32 = 1.0,
     is_open: bool = false,
     cursor: CursorKind = .arrow,
-    bgra_scratch: std.ArrayListUnmanaged(u8) = .empty,
 
     const WNDCLASSEXW = extern struct {
         cbSize: u32 = @sizeOf(WNDCLASSEXW),
@@ -66,6 +65,7 @@ pub const Win32Window = struct {
     extern "kernel32" fn GlobalUnlock(mem: ?*anyopaque) callconv(.winapi) i32;
     extern "user32" fn SetProcessDPIAware() callconv(.winapi) i32;
     extern "user32" fn GetDpiForWindow(hwnd: ?*anyopaque) callconv(.winapi) u32;
+    extern "user32" fn GetDpiForSystem() callconv(.winapi) u32;
     extern "user32" fn LoadCursorW(inst: ?*anyopaque, name: usize) callconv(.winapi) ?*anyopaque;
     extern "user32" fn SetCursor(cursor: ?*anyopaque) callconv(.winapi) ?*anyopaque;
     extern "user32" fn GetKeyState(vk: i32) callconv(.winapi) i16;
@@ -170,6 +170,9 @@ pub const Win32Window = struct {
                         'C' => .ctrl_c,
                         'V' => .ctrl_v,
                         'X' => .ctrl_x,
+                        0xBB, 0x6B => .zoom_in,
+                        0xBD, 0x6D => .zoom_out,
+                        0x30, 0x60 => .zoom_reset,
                         else => .none,
                     };
                     if (csk != .none) {
@@ -235,14 +238,18 @@ pub const Win32Window = struct {
         var title_w: [256:0]u16 = undefined;
         const tlen = std.unicode.utf8ToUtf16Le(&title_w, title[0..@min(title.len, 250)]) catch 0;
         title_w[tlen] = 0;
+        const sys_dpi = GetDpiForSystem();
+        const init_scale: f32 = if (sys_dpi >= 96) @as(f32, @floatFromInt(sys_dpi)) / 96.0 else 1.0;
+        const phys_w: u32 = @max(1, @as(u32, @intFromFloat(@round(@as(f32, @floatFromInt(w)) * init_scale))));
+        const phys_h: u32 = @max(1, @as(u32, @intFromFloat(@round(@as(f32, @floatFromInt(h)) * init_scale))));
         const ws_overlapped_window: u32 = 0x00CF0000;
-        var rect = RECT{ .left = 0, .top = 0, .right = @intCast(w), .bottom = @intCast(h) };
+        var rect = RECT{ .left = 0, .top = 0, .right = @intCast(phys_w), .bottom = @intCast(phys_h) };
         _ = AdjustWindowRectEx(&rect, ws_overlapped_window, 0, 0);
-        const hwnd = CreateWindowExW(0, cls_name, title_w[0..tlen :0], ws_overlapped_window, 80, 60, rect.right - rect.left, rect.bottom - rect.top, null, null, inst, null) orelse return error.WindowCreateFailed;
+        const hwnd = CreateWindowExW(0, cls_name, title_w[0..tlen :0], ws_overlapped_window, 60, 40, rect.right - rect.left, rect.bottom - rect.top, null, null, inst, null) orelse return error.WindowCreateFailed;
         _ = ShowWindow(hwnd, 5);
         const dpi = GetDpiForWindow(hwnd);
-        const scale: f32 = if (dpi >= 96) @as(f32, @floatFromInt(dpi)) / 96.0 else 1.0;
-        return .{ .hwnd = hwnd, .width = w, .height = h, .dpi_scale = scale, .is_open = true };
+        const scale: f32 = if (dpi >= 96) @as(f32, @floatFromInt(dpi)) / 96.0 else init_scale;
+        return .{ .hwnd = hwnd, .width = phys_w, .height = phys_h, .dpi_scale = scale, .is_open = true };
     }
 
     pub fn setTitle(self: *Win32Window, title: []const u8) void {
@@ -292,7 +299,6 @@ pub const Win32Window = struct {
             _ = DestroyWindow(h);
             self.hwnd = null;
         }
-        self.bgra_scratch.deinit(std.heap.smp_allocator);
         self.is_open = false;
     }
 
@@ -319,21 +325,14 @@ pub const Win32Window = struct {
         _ = MsgWaitForMultipleObjects(0, null, 0, timeout_ms, 0x04FF); // QS_ALLINPUT
     }
 
-    pub fn presentRgba(self: *Win32Window, rgba: []const u8, w: u32, h: u32) void {
+    /// Zero-copy BGRA presentation: blits the engine's native BGRA8 framebuffer directly to Win32 GDI.
+    pub fn presentBgra(self: *Win32Window, bgra: []const u8, w: u32, h: u32) void {
         const hwnd = self.hwnd orelse return;
         const hdc = GetDC(hwnd) orelse return;
         defer _ = ReleaseDC(hwnd, hdc);
-        self.bgra_scratch.resize(std.heap.smp_allocator, rgba.len) catch return;
-        var i: usize = 0;
-        while (i + 3 < rgba.len) : (i += 4) {
-            self.bgra_scratch.items[i + 0] = rgba[i + 2];
-            self.bgra_scratch.items[i + 1] = rgba[i + 1];
-            self.bgra_scratch.items[i + 2] = rgba[i + 0];
-            self.bgra_scratch.items[i + 3] = rgba[i + 3];
-        }
         var bmi = BITMAPINFO{
             .bmiHeader = .{ .biWidth = @intCast(w), .biHeight = -@as(i32, @intCast(h)) },
         };
-        _ = StretchDIBits(hdc, 0, 0, @intCast(w), @intCast(h), 0, 0, @intCast(w), @intCast(h), self.bgra_scratch.items.ptr, &bmi, 0, 0x00CC0020);
+        _ = StretchDIBits(hdc, 0, 0, @intCast(w), @intCast(h), 0, 0, @intCast(w), @intCast(h), bgra.ptr, &bmi, 0, 0x00CC0020);
     }
 };

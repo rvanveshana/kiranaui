@@ -162,12 +162,21 @@ pub const FontEngine = struct {
         return primary;
     }
 
+    fn clearGlyphCache(self: *FontEngine) void {
+        var it = self.cache.valueIterator();
+        while (it.next()) |g| {
+            if (g.bitmap.len > 0) self.allocator.free(g.bitmap);
+        }
+        self.cache.clearRetainingCapacity();
+    }
+
     fn getGlyph(self: *FontEngine, font_idx: u16, cp: u21, px_size: u16) CachedGlyph {
         if (!use_ttf or font_idx >= self.faces.items.len) {
             return .{ .advance = @as(f32, @floatFromInt(px_size)) * 0.55 };
         }
         const key = GlyphKey{ .font_idx = font_idx, .codepoint = cp, .px_size = px_size };
         if (self.cache.get(key)) |hit| return hit;
+        if (self.cache.count() >= 512) self.clearGlyphCache();
 
         const face = &self.faces.items[font_idx];
         var w: c_int = 0;
@@ -249,8 +258,8 @@ pub const FontEngine = struct {
         self: *FontEngine,
         surf: *Surface,
         text: []const u8,
-        rect: Rect,
-        font_size: f32,
+        rect_in: Rect,
+        font_size_in: f32,
         bold: bool,
         family: []const u8,
         col: Color,
@@ -258,11 +267,15 @@ pub const FontEngine = struct {
         wrap: bool,
         ellipsis: bool,
         opacity: f32,
-        clip: Rect,
+        clip_in: Rect,
         masked: bool,
     ) void {
         if (text.len == 0 or col.a == 0) return;
-        const px: u16 = @intFromFloat(std.math.clamp(@round(font_size), 8.0, 128.0));
+        const s = surf.scale;
+        const font_size = font_size_in * s;
+        const rect = surf.scaleRect(rect_in);
+        const clip = surf.scaleRect(clip_in);
+        const px: u16 = @intFromFloat(std.math.clamp(@round(font_size), 8.0, 256.0));
         const primary = self.resolvePrimaryFont(family, bold);
         const lh = self.lineHeight(font_size);
         const ascent_px: f32 = if (use_ttf and primary < self.faces.items.len)

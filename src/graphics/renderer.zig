@@ -18,7 +18,8 @@ pub fn renderTree(tree: *const Tree, fonts: *FontEngine, surf: *Surface) void {
         Color.rgba(11, 15, 25, 255);
     surf.clear(bg);
     if (tree.root == tree_mod.invalid_node) return;
-    const viewport = Rect{ .x = 0, .y = 0, .w = @floatFromInt(surf.width), .h = @floatFromInt(surf.height) };
+    const s = if (surf.scale > 0.1) surf.scale else 1.0;
+    const viewport = Rect{ .x = 0, .y = 0, .w = @as(f32, @floatFromInt(surf.width)) / s, .h = @as(f32, @floatFromInt(surf.height)) / s };
 
     // Pass 1: normal z-index <= 0 scene tree
     renderNode(tree, fonts, tree.root, surf, viewport, false);

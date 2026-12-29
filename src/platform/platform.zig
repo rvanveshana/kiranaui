@@ -26,6 +26,9 @@ pub const SpecialKey = enum(i64) {
     ctrl_c = 13,
     ctrl_v = 14,
     ctrl_x = 15,
+    zoom_in = 16,
+    zoom_out = 17,
+    zoom_reset = 18,
 };
 
 pub const InputEvent = union(enum) {
@@ -65,5 +68,5 @@ pub const HeadlessWindow = struct {
         return null;
     }
     pub fn waitForEvents(_: *HeadlessWindow, _: u32) void {}
-    pub fn presentRgba(_: *HeadlessWindow, _: []const u8, _: u32, _: u32) void {}
+    pub fn presentBgra(_: *HeadlessWindow, _: []const u8, _: u32, _: u32) void {}
 };

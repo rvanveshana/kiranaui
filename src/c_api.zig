@@ -47,6 +47,17 @@ export fn kui_app_set_var(raw: ?*anyopaque, name: ?[*:0]const u8, value: ?[*:0]c
     return 1;
 }
 
+export fn kui_app_set_scale(raw: ?*anyopaque, percent: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.setUiScale(percent);
+    return 1;
+}
+
+export fn kui_app_get_scale(raw: ?*anyopaque) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 100;
+    return @intFromFloat(@round(a.effectiveScale() * 100.0));
+}
+
 export fn kui_app_load_font(raw: ?*anyopaque, name: ?[*:0]const u8, path: ?[*:0]const u8) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
     a.loadFont(cSpan(name), cSpan(path), false) catch return 0;

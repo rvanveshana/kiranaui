@@ -27,14 +27,36 @@ pub const Surface = struct {
     width: u32,
     height: u32,
     scale: f32 = 1.0,
+    is_bgra: bool = false,
     rgba: []u8,
+
+    inline fn writeOpaque(self: *Surface, idx: usize, col: Color) void {
+        if (self.is_bgra) {
+            self.rgba[idx + 0] = col.b;
+            self.rgba[idx + 1] = col.g;
+            self.rgba[idx + 2] = col.r;
+            self.rgba[idx + 3] = 255;
+        } else {
+            self.rgba[idx + 0] = col.r;
+            self.rgba[idx + 1] = col.g;
+            self.rgba[idx + 2] = col.b;
+            self.rgba[idx + 3] = 255;
+        }
+    }
+
+    pub fn scaleRect(self: *const Surface, r: Rect) Rect {
+        const s = self.scale;
+        return .{ .x = r.x * s, .y = r.y * s, .w = r.w * s, .h = r.h * s };
+    }
 
     pub fn clear(self: *Surface, col: Color) void {
         var i: usize = 0;
+        const c0 = if (self.is_bgra) col.b else col.r;
+        const c2 = if (self.is_bgra) col.r else col.b;
         while (i + 3 < self.rgba.len) : (i += 4) {
-            self.rgba[i + 0] = col.r;
+            self.rgba[i + 0] = c0;
             self.rgba[i + 1] = col.g;
-            self.rgba[i + 2] = col.b;
+            self.rgba[i + 2] = c2;
             self.rgba[i + 3] = col.a;
         }
     }
@@ -45,22 +67,31 @@ pub const Surface = struct {
         const idx = (@as(usize, @intCast(y)) * @as(usize, self.width) + @as(usize, @intCast(x))) * 4;
         if (idx + 3 >= self.rgba.len) return;
         if (col.a == 255) {
-            self.rgba[idx + 0] = col.r;
-            self.rgba[idx + 1] = col.g;
-            self.rgba[idx + 2] = col.b;
-            self.rgba[idx + 3] = 255;
+            self.writeOpaque(idx, col);
             return;
         }
-        const dst = Color.rgba(self.rgba[idx], self.rgba[idx + 1], self.rgba[idx + 2], self.rgba[idx + 3]);
+        const dst = if (self.is_bgra)
+            Color.rgba(self.rgba[idx + 2], self.rgba[idx + 1], self.rgba[idx + 0], self.rgba[idx + 3])
+        else
+            Color.rgba(self.rgba[idx + 0], self.rgba[idx + 1], self.rgba[idx + 2], self.rgba[idx + 3]);
         const out = col.blendOver(dst);
-        self.rgba[idx + 0] = out.r;
-        self.rgba[idx + 1] = out.g;
-        self.rgba[idx + 2] = out.b;
-        self.rgba[idx + 3] = out.a;
+        if (self.is_bgra) {
+            self.rgba[idx + 0] = out.b;
+            self.rgba[idx + 1] = out.g;
+            self.rgba[idx + 2] = out.r;
+            self.rgba[idx + 3] = out.a;
+        } else {
+            self.rgba[idx + 0] = out.r;
+            self.rgba[idx + 1] = out.g;
+            self.rgba[idx + 2] = out.b;
+            self.rgba[idx + 3] = out.a;
+        }
     }
 
-    pub fn fillSolidRect(self: *Surface, rect: Rect, col: Color, clip: Rect) void {
+    pub fn fillSolidRect(self: *Surface, rect_in: Rect, col: Color, clip_in: Rect) void {
         if (col.a == 0) return;
+        const rect = self.scaleRect(rect_in);
+        const clip = self.scaleRect(clip_in);
         const bounds = Rect.intersect(rect, clip);
         if (bounds.w <= 0 or bounds.h <= 0) return;
         const x0: i32 = @max(0, @as(i32, @intFromFloat(@floor(bounds.x))));
@@ -74,10 +105,7 @@ pub const Surface = struct {
                 var px: i32 = x0;
                 while (px < x1) : (px += 1) {
                     const idx = (row_base + @as(usize, @intCast(px))) * 4;
-                    self.rgba[idx + 0] = col.r;
-                    self.rgba[idx + 1] = col.g;
-                    self.rgba[idx + 2] = col.b;
-                    self.rgba[idx + 3] = 255;
+                    self.writeOpaque(idx, col);
                 }
             } else {
                 var px: i32 = x0;
@@ -86,16 +114,20 @@ pub const Surface = struct {
         }
     }
 
-    pub fn drawRoundedBox(self: *Surface, rect: Rect, radius: f32, fill: Color, grad_end: ?Color, border_w: f32, border_col: Color, opacity: f32, clip: Rect) void {
-        if (rect.w <= 0 or rect.h <= 0) return;
-        if (fill.a == 0 and (border_w <= 0 or border_col.a == 0)) return;
-        const bounds = Rect.intersect(rect, clip);
-        if (bounds.w <= 0 or bounds.h <= 0) return;
-        if (radius <= 0.0 and grad_end == null and (border_w <= 0.0 or border_col.a == 0)) {
-            self.fillSolidRect(rect, fill.withOpacity(opacity), clip);
+    pub fn drawRoundedBox(self: *Surface, rect_in: Rect, radius_in: f32, fill: Color, grad_end: ?Color, border_w_in: f32, border_col: Color, opacity: f32, clip_in: Rect) void {
+        if (rect_in.w <= 0 or rect_in.h <= 0) return;
+        if (fill.a == 0 and (border_w_in <= 0 or border_col.a == 0)) return;
+        if (radius_in <= 0.0 and grad_end == null and (border_w_in <= 0.0 or border_col.a == 0)) {
+            self.fillSolidRect(rect_in, fill.withOpacity(opacity), clip_in);
             return;
         }
-        const r = @min(radius, @min(rect.w, rect.h) * 0.5);
+        const s = self.scale;
+        const rect = self.scaleRect(rect_in);
+        const clip = self.scaleRect(clip_in);
+        const bounds = Rect.intersect(rect, clip);
+        if (bounds.w <= 0 or bounds.h <= 0) return;
+        const border_w = border_w_in * s;
+        const r = @min(radius_in * s, @min(rect.w, rect.h) * 0.5);
         const cx = rect.x + rect.w * 0.5;
         const cy = rect.y + rect.h * 0.5;
         const hx = rect.w * 0.5;
@@ -125,12 +157,18 @@ pub const Surface = struct {
         }
     }
 
-    pub fn drawSoftShadow(self: *Surface, rect: Rect, radius: f32, ox: f32, oy: f32, blur: f32, col: Color, opacity: f32, clip: Rect) void {
-        if (col.a == 0 or blur <= 0) return;
+    pub fn drawSoftShadow(self: *Surface, rect_in: Rect, radius_in: f32, ox_in: f32, oy_in: f32, blur_in: f32, col: Color, opacity: f32, clip_in: Rect) void {
+        if (col.a == 0 or blur_in <= 0) return;
+        const s = self.scale;
+        const rect = self.scaleRect(rect_in);
+        const clip = self.scaleRect(clip_in);
+        const ox = ox_in * s;
+        const oy = oy_in * s;
+        const blur = blur_in * s;
         const sr = Rect{ .x = rect.x + ox - blur, .y = rect.y + oy - blur, .w = rect.w + blur * 2.0, .h = rect.h + blur * 2.0 };
         const bounds = Rect.intersect(sr, clip);
         if (bounds.w <= 0 or bounds.h <= 0) return;
-        const r = @min(radius, @min(rect.w, rect.h) * 0.5);
+        const r = @min(radius_in * s, @min(rect.w, rect.h) * 0.5);
         const cx = rect.x + ox + rect.w * 0.5;
         const cy = rect.y + oy + rect.h * 0.5;
         const hx = rect.w * 0.5;
@@ -153,8 +191,15 @@ pub const Surface = struct {
         }
     }
 
-    pub fn drawLine(self: *Surface, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, col: Color, clip: Rect) void {
+    pub fn drawLine(self: *Surface, x0_in: f32, y0_in: f32, x1_in: f32, y1_in: f32, thickness_in: f32, col: Color, clip_in: Rect) void {
         if (col.a == 0) return;
+        const s = self.scale;
+        const x0 = x0_in * s;
+        const y0 = y0_in * s;
+        const x1 = x1_in * s;
+        const y1 = y1_in * s;
+        const thickness = @max(1.0, thickness_in * s);
+        const clip = self.scaleRect(clip_in);
         const pad = thickness + 1.5;
         const min_x = @min(x0, x1) - pad;
         const max_x = @max(x0, x1) + pad;
@@ -186,7 +231,13 @@ pub const Surface = struct {
         }
     }
 
-    pub fn drawCircle(self: *Surface, cx: f32, cy: f32, radius: f32, fill: Color, stroke_w: f32, stroke_col: Color, clip: Rect) void {
+    pub fn drawCircle(self: *Surface, cx_in: f32, cy_in: f32, radius_in: f32, fill: Color, stroke_w_in: f32, stroke_col: Color, clip_in: Rect) void {
+        const s = self.scale;
+        const cx = cx_in * s;
+        const cy = cy_in * s;
+        const radius = radius_in * s;
+        const stroke_w = stroke_w_in * s;
+        const clip = self.scaleRect(clip_in);
         const pad = radius + stroke_w + 1.5;
         const bounds = Rect.intersect(.{ .x = cx - pad, .y = cy - pad, .w = pad * 2.0, .h = pad * 2.0 }, clip);
         if (bounds.w <= 0 or bounds.h <= 0) return;

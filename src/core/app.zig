@@ -20,6 +20,8 @@ pub const App = struct {
     title: []u8,
     width: u32,
     height: u32,
+    dpi_scale: f32 = 1.0,
+    ui_scale: f32 = 1.0,
     tree: tree_mod.Tree,
     fonts: FontEngine,
     css_vars: std.StringHashMapUnmanaged([]u8) = .empty,
@@ -115,30 +117,61 @@ pub const App = struct {
         return .{ .ctx = self, .getFn = varLookupFn };
     }
 
+    pub fn effectiveScale(self: *const App) f32 {
+        return std.math.clamp(self.dpi_scale * self.ui_scale, 0.5, 4.0);
+    }
+
+    pub fn logicalWidth(self: *const App) f32 {
+        return @as(f32, @floatFromInt(self.width)) / self.effectiveScale();
+    }
+
+    pub fn logicalHeight(self: *const App) f32 {
+        return @as(f32, @floatFromInt(self.height)) / self.effectiveScale();
+    }
+
+    pub fn setUiScale(self: *App, percent: i64) void {
+        const clamped = std.math.clamp(@as(f32, @floatFromInt(percent)) / 100.0, 0.5, 3.0);
+        if (clamped != self.ui_scale) {
+            self.ui_scale = clamped;
+            self.tree.dirty = true;
+            self.needs_present = true;
+        }
+    }
+
     pub fn ensureLayout(self: *App) void {
         self.tree.recomputeAllStyles(self.varLookup());
-        layout.computeLayout(&self.tree, &self.fonts, @floatFromInt(self.width), @floatFromInt(self.height));
+        layout.computeLayout(&self.tree, &self.fonts, self.logicalWidth(), self.logicalHeight());
         self.tree.dirty = false;
     }
 
-    pub fn renderFrame(self: *App) ![]const u8 {
+    pub fn renderFrameWithFormat(self: *App, is_bgra: bool) ![]const u8 {
         const needed = @as(usize, self.width) * @as(usize, self.height) * 4;
         if (self.framebuffer.items.len != needed) try self.framebuffer.resize(self.allocator, needed);
         self.ensureLayout();
-        var surf = Surface{ .width = self.width, .height = self.height, .rgba = self.framebuffer.items };
+        var surf = Surface{
+            .width = self.width,
+            .height = self.height,
+            .scale = self.effectiveScale(),
+            .is_bgra = is_bgra,
+            .rgba = self.framebuffer.items,
+        };
         renderer.renderTree(&self.tree, &self.fonts, &surf);
         self.needs_present = false;
         return self.framebuffer.items;
     }
 
+    pub fn renderFrame(self: *App) ![]const u8 {
+        return self.renderFrameWithFormat(false);
+    }
+
     pub fn savePng(self: *App, path: []const u8) !void {
-        const rgba = try self.renderFrame();
+        const rgba = try self.renderFrameWithFormat(false);
         try png.saveRgbaPngFile(self.allocator, path, self.width, self.height, rgba);
     }
 
     pub fn dumpTreeJson(self: *App) ![]u8 {
         if (self.tree.dirty) self.ensureLayout();
-        return inspector.dumpTreeJson(self.allocator, &self.tree, self.width, self.height);
+        return inspector.dumpTreeJson(self.allocator, &self.tree, @intFromFloat(@round(self.logicalWidth())), @intFromFloat(@round(self.logicalHeight())));
     }
 
     pub fn fireEvent(self: *App, cb_id: i64, ev_kind: tree_mod.EventKind, node_id: tree_mod.NodeId) void {
@@ -164,7 +197,11 @@ pub const App = struct {
 
     pub fn openWindow(self: *App) !void {
         if (self.window != null) return;
-        self.window = try platform.Window.open(self.title, self.width, self.height);
+        const win = try platform.Window.open(self.title, self.width, self.height);
+        self.width = win.width;
+        self.height = win.height;
+        self.dpi_scale = win.dpi_scale;
+        self.window = win;
         self.tree.dirty = true;
         self.needs_present = true;
     }
@@ -175,20 +212,27 @@ pub const App = struct {
         var had_event = false;
         while (win.pollEvent()) |ev| {
             had_event = true;
+            const s = self.effectiveScale();
             switch (ev) {
-                .pointer_move => |p| _ = self.dispatchPointer(p.x, p.y, 0),
-                .pointer_down => |p| _ = self.dispatchPointer(p.x, p.y, 1),
-                .pointer_up => |p| _ = self.dispatchPointer(p.x, p.y, 2),
-                .pointer_wheel => |w| self.dispatchWheel(w.x, w.y, w.delta),
+                .pointer_move => |p| _ = self.dispatchPointer(@intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s), 0),
+                .pointer_down => |p| _ = self.dispatchPointer(@intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s), 1),
+                .pointer_up => |p| _ = self.dispatchPointer(@intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s), 2),
+                .pointer_wheel => |w| self.dispatchWheel(@intFromFloat(@as(f32, @floatFromInt(w.x)) / s), @intFromFloat(@as(f32, @floatFromInt(w.y)) / s), w.delta),
                 .char_input => |cp| self.dispatchKey(cp),
-                .special_key => |sk| self.dispatchSpecialKey(sk),
+                .special_key => |sk| switch (sk) {
+                    .zoom_in => self.setUiScale(@as(i64, @intFromFloat(@round(self.ui_scale * 100.0))) + 10),
+                    .zoom_out => self.setUiScale(@as(i64, @intFromFloat(@round(self.ui_scale * 100.0))) - 10),
+                    .zoom_reset => self.setUiScale(100),
+                    else => self.dispatchSpecialKey(sk),
+                },
                 .resized => |sz| {
                     self.width = sz.w;
                     self.height = sz.h;
                     self.tree.dirty = true;
                     self.needs_present = true;
                 },
-                .dpi_changed => {
+                .dpi_changed => |new_scale| {
+                    self.dpi_scale = new_scale;
                     self.tree.dirty = true;
                     self.needs_present = true;
                 },
@@ -198,8 +242,8 @@ pub const App = struct {
         }
         if (!win.is_open) return false;
         if (self.tree.dirty or self.needs_present) {
-            const rgba = self.renderFrame() catch return false;
-            win.presentRgba(rgba, self.width, self.height);
+            const bgra = self.renderFrameWithFormat(true) catch return false;
+            win.presentBgra(bgra, self.width, self.height);
         } else if (!had_event) {
             win.waitForEvents(50);
         }

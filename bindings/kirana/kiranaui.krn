@@ -49,6 +49,25 @@ class Node:
     def __init__(app_ctx, node_id: int):
         self.app = app_ctx
         self.id = node_id
+        self._cb_ids = []
+        self._children = []
+        self._cleanups = []
+
+    def on_dispose(fn):
+        self._cleanups.append(fn)
+        return self
+
+    def release_handles():
+        for ch in self._children:
+            ch.release_handles()
+        self._children.clear()
+        for fn in self._cleanups:
+            fn()
+        self._cleanups.clear()
+        for cid in self._cb_ids:
+            if self.app.registry.handlers.contains(cid):
+                self.app.registry.handlers.remove(cid)
+        self._cb_ids.clear()
 
     def text(value: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_text", self.app.handle, self.id, value)
@@ -103,32 +122,46 @@ class Node:
         return self
 
     def add(child):
-        call_ptr_i64_i64(self.app.lib, "kui_node_append", self.app.handle, self.id, child.id)
+        target = child.node() if type(child) != "Node" else child
+        self._children.append(target)
+        call_ptr_i64_i64(self.app.lib, "kui_node_append", self.app.handle, self.id, target.id)
         return self
 
     def remove(child):
-        call_ptr_i64_i64(self.app.lib, "kui_node_remove", self.app.handle, self.id, child.id)
+        target = child.node() if type(child) != "Node" else child
+        call_ptr_i64_i64(self.app.lib, "kui_node_remove", self.app.handle, self.id, target.id)
         return self
 
     def clear():
+        self._children.clear()
         call_ptr_i64_i64(self.app.lib, "kui_node_clear", self.app.handle, self.id, 0)
         return self
 
     def destroy():
+        self.release_handles()
         call_ptr_i64_i64(self.app.lib, "kui_node_destroy", self.app.handle, self.id, 0)
 
     def on_click(handler):
         cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 1, cid)
+        return self
+
+    def on_hover(handler):
+        cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 2, cid)
         return self
 
     def on_change(handler):
         cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 3, cid)
         return self
 
     def on_submit(handler):
         cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 4, cid)
         return self
 
@@ -198,6 +231,13 @@ class App:
         apply_theme(self, mode)
         return self
 
+    def set_ui_scale(percent: int):
+        call_ptr_i64_i64(self.lib, "kui_app_set_scale", self.handle, percent, 0)
+        return self
+
+    def get_ui_scale() -> int:
+        return call_ptr_i64(self.lib, "kui_app_get_scale", self.handle)
+
     def customize_theme(overrides: dict):
         apply_custom_theme(self, overrides)
         return self
@@ -265,7 +305,8 @@ class App:
         return self._create(11, css).svg(xml)
 
     def mount(root_node):
-        call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, root_node.id, 0)
+        target = root_node.node() if type(root_node) != "Node" else root_node
+        call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, target.id, 0)
         return self
 
     def layout():

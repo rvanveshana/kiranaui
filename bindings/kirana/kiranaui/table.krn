@@ -1,0 +1,126 @@
+# kirana: language=en
+# Dashboard-grade Sortable & Filterable DataTable inheriting from Element.
+
+from kiranaui.element import Element
+from kiranaui.layout import Column, Row, merge_css
+from kiranaui.inputs import Input
+from kiranaui.feedback import Text, Icon, Badge
+from kiranaui.control_flow import For
+
+def _str_cmp(a: str, b: str) -> int:
+    la = a.length()
+    lb = b.length()
+    n = la if la < lb else lb
+    i = 0
+    while i < n:
+        ca = a[i]
+        cb = b[i]
+        if ca < cb:
+            return -1
+        if ca > cb:
+            return 1
+        i = i + 1
+    if la < lb:
+        return -1
+    if la > lb:
+        return 1
+    return 0
+
+def _sort_rows(rows, col_idx: int, asc: bool):
+    out = []
+    for r in rows:
+        out.append(r)
+    n = out.length()
+    i = 1
+    while i < n:
+        key = out[i]
+        kv = str(key[col_idx]).lower()
+        j = i - 1
+        while j >= 0:
+            jv = str(out[j][col_idx]).lower()
+            cmp_v = _str_cmp(jv, kv)
+            cond = (cmp_v > 0) if asc else (cmp_v < 0)
+            if not cond:
+                break
+            out[j + 1] = out[j]
+            j = j - 1
+        out[j + 1] = key
+        i = i + 1
+    return out
+
+def _filter_and_sort(rows, query: str, sort_col: int, sort_asc: bool):
+    q = query.strip().lower()
+    matched = []
+    for r in rows:
+        if q == "":
+            matched.append(r)
+        else:
+            hit = false
+            for cell in r:
+                if str(cell).lower().find(q) >= 0:
+                    hit = true
+                    break
+            if hit:
+                matched.append(r)
+    if sort_col >= 0:
+        return _sort_rows(matched, sort_col, sort_asc)
+    return matched
+
+def _bind_header_sort(app, hdr_btn, col_idx: int, sort_col_sig, sort_asc_sig):
+    def click_col():
+        if sort_col_sig.get() == col_idx:
+            sort_asc_sig.set(not sort_asc_sig.get())
+        else:
+            sort_col_sig.set(col_idx)
+            sort_asc_sig.set(true)
+    hdr_btn.on_click(lambda ev, nid: click_col())
+
+def _render_data_row(app, cols: int, rdata, idx: int):
+    bg = "var(--surface)" if idx % 2 == 0 else "var(--surface-2)"
+    row_box = app.box(f"display: grid; grid-template-columns: {cols}; background: {bg}; border-bottom: 1px solid var(--border);")
+    row_box.hover_style("background: var(--surface-hover);")
+    for cell in rdata:
+        row_box.add(Text(app, str(cell), "font-size: 13px; color: var(--text); padding: 10px 12px; text-overflow: ellipsis;"))
+    return row_box
+
+class DataTable(Element):
+    def __init__(app, headers, rows_src, searchable: bool = true, css: str = ""):
+        self.headers = headers
+        self.rows_src = rows_src
+        self.query = app.signal("")
+        self.sort_col = app.signal(-1)
+        self.sort_asc = app.signal(true)
+        self.filtered_rows = app.computed(lambda: self.compute_rows())
+
+        wrap = Column(app, [], merge_css("gap: 10px;", css))
+        super.__init__(app, wrap)
+
+        if searchable:
+            search_inp = Input(app, self.query, "Filter table rows...", none, false, "flex: 1;")
+            search_inp.test_id("datatable-search")
+            count_badge = Badge(app, lambda: f"{self.filtered_rows.get().length()} rows", "muted")
+            count_badge.test_id("datatable-count")
+            self.add(Row(app, [Icon(app, "search", 16, "var(--text-muted)"), search_inp, count_badge], "gap: 10px;"))
+
+        cols = headers.length()
+        hdr_row = app.box(f"display: grid; grid-template-columns: {cols}; background: var(--surface-2); border-bottom: 1px solid var(--border);")
+        ci = 0
+        for h in headers:
+            hc = Row(app, [
+                Text(app, str(h), "font-size: 13px; font-weight: bold; color: var(--text-muted);"),
+                Icon(app, "sort", 13, "var(--text-muted)")
+            ], "gap: 6px; padding: 10px 12px; background: transparent;")
+            hc.hover_style("background: var(--surface-hover);")
+            hc.test_id(f"datatable-col-{ci}")
+            _bind_header_sort(app, hc, ci, self.sort_col, self.sort_asc)
+            hdr_row.add(hc)
+            ci = ci + 1
+
+        body = For(app, self.filtered_rows, lambda rdata, idx: _render_data_row(app, cols, rdata, idx), "gap: 0px;")
+        frame = Column(app, [hdr_row, body], "border: 1px solid var(--border); border-radius: 10px; overflow: hidden;")
+        self.add(frame)
+
+    def compute_rows():
+        t = type(self.rows_src)
+        raw = self.rows_src.get() if (t == "Signal" or t == "Computed") else self.rows_src
+        return _filter_and_sort(raw, self.query.get(), self.sort_col.get(), self.sort_asc.get())

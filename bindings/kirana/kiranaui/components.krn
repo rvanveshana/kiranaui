@@ -3,6 +3,9 @@
 
 from kiranaui.element import Element as _Element, OverlayElement as _OverlayElement
 from kiranaui.chrome import WindowHeader as _WindowHeader
+from kiranaui.menus import IconButton as _IconButton, Tooltip as _Tooltip, MenuBar as _MenuBar, ContextMenu as _ContextMenu
+from kiranaui.color_picker import ColorPicker as _ColorPicker
+from kiranaui.table import DataTable as _DataTable
 from kiranaui.layout import Column as _Column, Row as _Row, Grid as _Grid, Card as _Card, ScrollView as _ScrollView, Divider as _Divider, Spacer as _Spacer, Sidebar as _Sidebar
 from kiranaui.inputs import Button as _Button, Input as _Input, TextArea as _TextArea, NumberInput as _NumberInput, Checkbox as _Checkbox, Toggle as _Toggle, RadioGroup as _RadioGroup, Slider as _Slider, Select as _Select
 from kiranaui.feedback import Text as _Text, Heading as _Heading, Icon as _Icon, Badge as _Badge, Progress as _Progress, Alert as _Alert, Tabs as _Tabs, NavItem as _NavItem, Accordion as _Accordion, Table as _Table, Modal as _Modal, Toast as _Toast
@@ -97,6 +100,24 @@ def Toast(app, message_sig, tone: str = "success", test_id: str = "toast"):
 
 def WindowHeader(app, title: str = "", left_children = none, center_children = none, right_children = none, height: int = 42, show_controls: bool = true):
     return _WindowHeader(app, title, left_children, center_children, right_children, height, show_controls)
+
+def IconButton(app, icon_name: str, on_click = none, size: int = 34, icon_size: int = 16, tone: str = "ghost", css: str = ""):
+    return _IconButton(app, icon_name, on_click, size, icon_size, tone, css)
+
+def Tooltip(app, child, tip_text: str):
+    return _Tooltip(app, child, tip_text)
+
+def MenuBar(app, menus):
+    return _MenuBar(app, menus)
+
+def ContextMenu(app, items, test_id: str = "context-menu"):
+    return _ContextMenu(app, items, test_id)
+
+def ColorPicker(app, color_sig, title: str = "Color Picker", on_change = none, css: str = ""):
+    return _ColorPicker(app, color_sig, title, on_change, css)
+
+def DataTable(app, headers, rows_src, searchable: bool = true, css: str = ""):
+    return _DataTable(app, headers, rows_src, searchable, css)
 
 def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     return _Show(app, when_fn, render_fn, fallback_fn, css)

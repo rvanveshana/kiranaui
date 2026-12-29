@@ -1,0 +1,91 @@
+# kirana: language=en
+# Automated headless tests for Phase 3 rich OOP controls:
+# MenuBar, ContextMenu, ColorPicker, IconButton, Tooltip, and sortable/filterable DataTable.
+
+from kirana.testing import TestSuite, assert_eq, assert_true, assert_false
+from kiranaui import App
+from kiranaui.testing import TestDriver
+from kiranaui.components import Column, MenuBar, ContextMenu, ColorPicker, IconButton, DataTable
+
+LIB_PATH = "zig-out/bin/kiranaui.dll"
+
+def test_color_picker_rgb_and_presets():
+    with App(LIB_PATH, "ColorPicker QA", 700, 500, "dark") as app:
+        col = app.signal("#6366f1")
+        picked = [""]
+        cp = ColorPicker(app, col, "Accent", lambda h: picked.append(h))
+        app.mount(Column(app, [cp], "background: var(--bg);"))
+        assert_eq(cp.r.get(), 99)
+        assert_eq(cp.g.get(), 102)
+        assert_eq(cp.b.get(), 241)
+
+        cp.pick_hex("#10b981")
+        assert_eq(col.get(), "#10b981")
+        assert_eq(cp.r.get(), 16)
+        assert_eq(cp.g.get(), 185)
+        assert_eq(cp.b.get(), 129)
+
+        cp.r.set(255)
+        cp.g.set(0)
+        cp.b.set(128)
+        assert_eq(col.get(), "#ff0080")
+
+def test_menubar_and_context_menu():
+    with App(LIB_PATH, "Menus QA", 800, 500, "dark") as app:
+        hits = []
+        mb = MenuBar(app, [
+            {"label": "File", "items": [
+                {"label": "New", "shortcut": "Ctrl+N", "test_id": "mi-new", "on_click": lambda: hits.append("new")}
+            ]},
+            {"label": "View", "items": [
+                {"label": "Zoom In", "shortcut": "Ctrl++", "on_click": lambda: hits.append("zoom")}
+            ]}
+        ])
+        cm = ContextMenu(app, [
+            {"label": "Inspect", "test_id": "cm-inspect", "on_click": lambda: hits.append("inspect")}
+        ])
+        root = Column(app, [mb, mb.overlay_host(), cm], "background: var(--bg);")
+        app.mount(root)
+
+        d = TestDriver(app)
+        d.click("menubar-file")
+        assert_eq(mb.active_idx.get(), 0)
+        d.click("mi-new")
+        assert_eq(mb.active_idx.get(), -1)
+        assert_eq(hits[0], "new")
+
+        cm.open_at(80, 90)
+        assert_true(cm.is_open())
+        d.click("cm-inspect")
+        assert_false(cm.is_open())
+        assert_eq(hits[1], "inspect")
+
+def test_sortable_filterable_datatable():
+    with App(LIB_PATH, "DataTable QA", 800, 500, "dark") as app:
+        rows = [
+            ["Zeta", "Engine", "Active"],
+            ["Alpha", "Charts", "Ready"],
+            ["Beta", "Media", "Ready"]
+        ]
+        dt = DataTable(app, ["Name", "Module", "Status"], rows)
+        app.mount(Column(app, [dt], "background: var(--bg); padding: 16px;"))
+        d = TestDriver(app)
+        d.render()
+        assert_eq(dt.filtered_rows.get().length(), 3)
+
+        # Click column 0 header -> sort ascending: Alpha, Beta, Zeta
+        d.click("datatable-col-0")
+        sorted_r = dt.filtered_rows.get()
+        assert_eq(sorted_r[0][0], "Alpha")
+        assert_eq(sorted_r[2][0], "Zeta")
+
+        # Filter by "ready" -> 2 rows
+        dt.query.set("ready")
+        d.render()
+        assert_eq(dt.filtered_rows.get().length(), 2)
+
+suite = TestSuite("KiranaUI Phase 3 Rich Controls")
+suite.test("ColorPicker RGB <-> Hex sync & palette presets", test_color_picker_rgb_and_presets)
+suite.test("MenuBar dropdown & ContextMenu overlay actions", test_menubar_and_context_menu)
+suite.test("DataTable live search & column sorting", test_sortable_filterable_datatable)
+suite.finish()

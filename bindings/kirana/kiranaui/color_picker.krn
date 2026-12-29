@@ -1,0 +1,111 @@
+# kirana: language=en
+# Interactive ColorPicker inheriting from Element:
+# Live swatch preview, RGB channel sliders, Hex sync, and curated palette presets.
+
+from kiranaui.element import Element
+from kiranaui.layout import Column, Row, Grid, Card, merge_css
+from kiranaui.inputs import Slider, Input
+from kiranaui.feedback import Text, Heading
+
+def _hex_digit_code(code: int) -> int:
+    if code >= 48 and code <= 57:
+        return code - 48
+    if code >= 97 and code <= 102:
+        return code - 87
+    if code >= 65 and code <= 70:
+        return code - 55
+    return 0
+
+def _byte_to_hex(v: int) -> str:
+    lut = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+    c = 0 if v < 0 else (255 if v > 255 else v)
+    return lut[c // 16] + lut[c % 16]
+
+def rgb_to_hex(r: int, g: int, b: int) -> str:
+    return "#" + _byte_to_hex(r) + _byte_to_hex(g) + _byte_to_hex(b)
+
+def hex_to_rgb(h: str):
+    s = h.strip()
+    off = 1 if (s.length() > 0 and s[0] == 35) else 0
+    if s.length() - off < 6:
+        return [99, 102, 241]
+    r = _hex_digit_code(s[off + 0]) * 16 + _hex_digit_code(s[off + 1])
+    g = _hex_digit_code(s[off + 2]) * 16 + _hex_digit_code(s[off + 3])
+    b = _hex_digit_code(s[off + 4]) * 16 + _hex_digit_code(s[off + 5])
+    return [r, g, b]
+
+def _make_preset_swatch(app, hex_col: str, on_pick):
+    sw = app.box(f"width: 28px; height: 28px; border-radius: 7px; background: {hex_col}; border: 2px solid var(--border);")
+    sw.hover_style("border: 2px solid #ffffff;")
+    sw.on_click(lambda ev, nid: on_pick(hex_col))
+    return sw
+
+class ColorPicker(Element):
+    def __init__(app, color_sig, title: str = "Color Picker", on_change = none, css: str = ""):
+        self.color_sig = color_sig
+        self._on_change = on_change
+        init_rgb = hex_to_rgb(str(color_sig.get()))
+        self.r = app.signal(init_rgb[0])
+        self.g = app.signal(init_rgb[1])
+        self.b = app.signal(init_rgb[2])
+        self._syncing = [false]
+
+        root_card = Card(app, [], merge_css("gap: 12px; padding: 16px;", css))
+        super.__init__(app, root_card)
+
+        self._swatch = app.box(f"width: 44px; height: 44px; border-radius: 10px; background: {color_sig.get()}; border: 2px solid var(--border);")
+        hex_input = Input(app, color_sig, "#6366f1", none, false, "width: 120px;")
+        hex_input.test_id("color-picker-hex")
+
+        header = Row(app, [
+            self._swatch,
+            Column(app, [
+                Heading(app, title, 15),
+                Text(app, lambda: f"RGB({self.r.get()}, {self.g.get()}, {self.b.get()})", "font-size: 12px; color: var(--text-muted);")
+            ], "gap: 2px; flex: 1;"),
+            hex_input
+        ], "gap: 12px;")
+        self.add(header)
+
+        sliders = Column(app, [
+            Row(app, [Text(app, lambda: f"R: {self.r.get()}", "width: 54px; font-size: 12px; color: #f87171; font-weight: bold;"), Slider(app, self.r, 0, 255, "flex: 1;")], "gap: 10px;"),
+            Row(app, [Text(app, lambda: f"G: {self.g.get()}", "width: 54px; font-size: 12px; color: #34d399; font-weight: bold;"), Slider(app, self.g, 0, 255, "flex: 1;")], "gap: 10px;"),
+            Row(app, [Text(app, lambda: f"B: {self.b.get()}", "width: 54px; font-size: 12px; color: #60a5fa; font-weight: bold;"), Slider(app, self.b, 0, 255, "flex: 1;")], "gap: 10px;")
+        ], "gap: 6px;")
+        self.add(sliders)
+
+        presets = ["#6366f1", "#8b5cf6", "#3b82f6", "#06b6d4", "#10b981", "#22c55e", "#eab308", "#f97316", "#ef4444", "#ec4899", "#f43f5e", "#64748b"]
+        swatches = []
+        for p in presets:
+            swatches.append(_make_preset_swatch(app, p, lambda h: self.pick_hex(h)))
+        self.add(Grid(app, 12, swatches, "gap: 6px;"))
+
+        self.track_effect(lambda: self.sync_from_rgb())
+        self.track_effect(lambda: self.sync_swatch())
+
+    def pick_hex(hex_col: str):
+        rgb = hex_to_rgb(hex_col)
+        self._syncing[0] = true
+        self.r.set(rgb[0])
+        self.g.set(rgb[1])
+        self.b.set(rgb[2])
+        self._syncing[0] = false
+        self.color_sig.set(hex_col)
+        if self._on_change is not none:
+            self._on_change(hex_col)
+
+    def sync_from_rgb():
+        rv = self.r.get()
+        gv = self.g.get()
+        bv = self.b.get()
+        if self._syncing[0]:
+            return
+        nxt = rgb_to_hex(rv, gv, bv)
+        if str(self.color_sig.peek()) != nxt:
+            self.color_sig.set(nxt)
+            if self._on_change is not none:
+                self._on_change(nxt)
+
+    def sync_swatch():
+        col = str(self.color_sig.get())
+        self._swatch.style(f"width: 44px; height: 44px; border-radius: 10px; background: {col}; border: 2px solid var(--border);")

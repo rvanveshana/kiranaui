@@ -1,0 +1,137 @@
+# kirana: language=en
+# Modern OOP Base Element Hierarchy & Deterministic Lifecycle for KiranaUI.
+# Every rich widget/overlay inherits from `Element` or `OverlayElement`, guaranteeing:
+#   - Uniform lifecycle hooks: on_init(), on_mount(), on_update(), on_unmount()
+#   - Automatic effect disposal & callback cleanup when unmounted (zero leaks)
+#   - Seamless composition inside Node.add(), Column(), Row(), Card(), and App.mount()
+
+class Element:
+    def __init__(app, root_node):
+        self.app = app
+        self.root = root_node
+        self.mounted = false
+        self._effects = []
+        self._sub_elements = []
+        self.root.on_dispose(lambda: self.unmount_lifecycle())
+        self.on_init()
+
+    def on_init():
+        pass
+
+    def on_mount():
+        pass
+
+    def on_update():
+        pass
+
+    def on_unmount():
+        pass
+
+    def node():
+        return self.root
+
+    def track_effect(fn):
+        eff = self.app.effect(fn)
+        self._effects.append(eff)
+        return eff
+
+    def add(child):
+        if type(child) != "Node":
+            self._sub_elements.append(child)
+        self.root.add(child)
+        if self.mounted and type(child) != "Node":
+            child.mount_lifecycle()
+        return self
+
+    def style(css: str):
+        self.root.style(css)
+        return self
+
+    def hover_style(css: str):
+        self.root.hover_style(css)
+        return self
+
+    def active_style(css: str):
+        self.root.active_style(css)
+        return self
+
+    def focus_style(css: str):
+        self.root.focus_style(css)
+        return self
+
+    def test_id(tid: str):
+        self.root.test_id(tid)
+        return self
+
+    def drag_region(enabled: bool = true):
+        self.root.drag_region(enabled)
+        return self
+
+    def on_click(handler):
+        self.root.on_click(handler)
+        return self
+
+    def on_hover(handler):
+        self.root.on_hover(handler)
+        return self
+
+    def on_context_menu(handler):
+        self.root.on_context_menu(handler)
+        return self
+
+    def mount_lifecycle():
+        if self.mounted:
+            return self
+        self.mounted = true
+        self.on_mount()
+        for sub in self._sub_elements:
+            sub.mount_lifecycle()
+        return self
+
+    def unmount_lifecycle():
+        if not self.mounted and self._effects.length() == 0:
+            return
+        for sub in self._sub_elements:
+            sub.unmount_lifecycle()
+        self._sub_elements.clear()
+        for eff in self._effects:
+            eff.dispose()
+        self._effects.clear()
+        self.mounted = false
+        self.on_unmount()
+
+    def dispose():
+        self.root.destroy()
+
+class OverlayElement(Element):
+    def __init__(app, root_node, open_sig = none, visible_css: str = ""):
+        self.open_sig = open_sig if open_sig is not none else app.signal(false)
+        self._visible_css = visible_css
+        super.__init__(app, root_node)
+        if visible_css != "":
+            self.track_effect(lambda: self.sync_visibility())
+
+    def sync_visibility():
+        if self.open_sig.get():
+            self.root.style(self._visible_css)
+            self.on_update()
+        else:
+            self.root.style("display: none;")
+
+    def is_open() -> bool:
+        return self.open_sig.get()
+
+    def show():
+        self.open_sig.set(true)
+        return self
+
+    def hide():
+        self.open_sig.set(false)
+        return self
+
+    def toggle_open():
+        if self.open_sig.get():
+            self.hide()
+        else:
+            self.show()
+        return self

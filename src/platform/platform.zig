@@ -1,4 +1,4 @@
-//! OS-agnostic platform surface, cursor, clipboard, and input event abstraction.
+//! OS-agnostic platform surface, cursor, clipboard, frameless chrome, and input event abstraction.
 
 const builtin = @import("builtin");
 
@@ -35,6 +35,7 @@ pub const InputEvent = union(enum) {
     pointer_move: struct { x: i32, y: i32 },
     pointer_down: struct { x: i32, y: i32 },
     pointer_up: struct { x: i32, y: i32 },
+    pointer_right_up: struct { x: i32, y: i32 },
     pointer_wheel: struct { x: i32, y: i32, delta: i32 },
     char_input: u32,
     special_key: SpecialKey,
@@ -44,22 +45,34 @@ pub const InputEvent = union(enum) {
     close_requested,
 };
 
+pub const DragQueryFn = *const fn (?*anyopaque, i32, i32) bool;
+
 pub const Window = if (builtin.os.tag == .windows) @import("win32.zig").Win32Window else HeadlessWindow;
 
 pub const HeadlessWindow = struct {
     width: u32 = 800,
     height: u32 = 600,
     dpi_scale: f32 = 1.0,
+    frameless: bool = false,
+    maximized: bool = false,
     is_open: bool = false,
 
-    pub fn open(_: []const u8, w: u32, h: u32) !HeadlessWindow {
-        return .{ .width = w, .height = h, .is_open = true };
+    pub fn open(_: []const u8, w: u32, h: u32, frameless: bool) !HeadlessWindow {
+        return .{ .width = w, .height = h, .frameless = frameless, .is_open = true };
     }
     pub fn close(self: *HeadlessWindow) void {
         self.is_open = false;
     }
     pub fn setTitle(_: *HeadlessWindow, _: []const u8) void {}
     pub fn setCursor(_: *HeadlessWindow, _: CursorKind) void {}
+    pub fn setDragQuery(_: *HeadlessWindow, _: ?*anyopaque, _: ?DragQueryFn) void {}
+    pub fn minimize(_: *HeadlessWindow) void {}
+    pub fn toggleMaximize(self: *HeadlessWindow) void {
+        self.maximized = !self.maximized;
+    }
+    pub fn isMaximized(self: *const HeadlessWindow) bool {
+        return self.maximized;
+    }
     pub fn getClipboard(_: *HeadlessWindow, _: []u8) usize {
         return 0;
     }

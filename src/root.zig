@@ -5,6 +5,7 @@ pub const style = @import("core/style.zig");
 pub const css_parser = @import("core/css_parser.zig");
 pub const tree = @import("core/tree.zig");
 pub const layout = @import("core/layout.zig");
+pub const events = @import("core/events.zig");
 pub const app = @import("core/app.zig");
 
 pub const surface = @import("graphics/surface.zig");

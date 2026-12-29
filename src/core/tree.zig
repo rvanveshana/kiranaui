@@ -1,239 +1,16 @@
-//! Retained scene graph (`Tree`, `Node`) with node slot recycling, test_id, SVG vector data,
-//! z-index aware hit-testing, scroll containers, focus traversal, and interactive pseudo-states.
+//! Retained scene graph (`Tree`) with node slot recycling, z-index aware hit-testing,
+//! window drag-region queries, scroll containers, and focus traversal.
 
 const std = @import("std");
 const style_mod = @import("style.zig");
-const Style = style_mod.Style;
 const VarLookup = style_mod.VarLookup;
-const Color = @import("color.zig").Color;
-const Rect = @import("../graphics/surface.zig").Rect;
-const CursorKind = @import("../platform/platform.zig").CursorKind;
-
-pub const NodeId = u32;
-pub const invalid_node: NodeId = 0;
-
-pub const NodeKind = enum(i64) {
-    box = 0,
-    text = 1,
-    button = 2,
-    input = 3,
-    checkbox = 4,
-    slider = 5,
-    progress = 6,
-    scroll = 7,
-    toggle = 8,
-    textarea = 9,
-    radio = 10,
-    svg = 11,
-
-    pub fn fromInt(v: i64) NodeKind {
-        return switch (v) {
-            1 => .text,
-            2 => .button,
-            3 => .input,
-            4 => .checkbox,
-            5 => .slider,
-            6 => .progress,
-            7 => .scroll,
-            8 => .toggle,
-            9 => .textarea,
-            10 => .radio,
-            11 => .svg,
-            else => .box,
-        };
-    }
-
-    pub fn isFocusable(self: NodeKind) bool {
-        return switch (self) {
-            .button, .input, .textarea, .checkbox, .radio, .slider, .toggle => true,
-            else => false,
-        };
-    }
-
-    pub fn cursorFor(self: NodeKind, has_click: bool) CursorKind {
-        return switch (self) {
-            .input, .textarea => .ibeam,
-            .slider => .size_we,
-            .button, .checkbox, .toggle, .radio => .hand,
-            else => if (has_click) .hand else .arrow,
-        };
-    }
-};
-
-pub const EventKind = enum(i64) {
-    click = 1,
-    hover = 2,
-    change = 3,
-    submit = 4,
-    focus = 5,
-    blur = 6,
-    scroll = 7,
-};
-
-pub const StyleSlot = enum { base, hover, active, focus };
-
-pub const Node = struct {
-    id: NodeId,
-    alive: bool = true,
-    kind: NodeKind,
-    parent: NodeId = invalid_node,
-    children: std.ArrayListUnmanaged(NodeId) = .empty,
-    text: std.ArrayListUnmanaged(u8) = .empty,
-    placeholder: std.ArrayListUnmanaged(u8) = .empty,
-    test_id: std.ArrayListUnmanaged(u8) = .empty,
-    svg_data: std.ArrayListUnmanaged(u8) = .empty,
-    base_css: std.ArrayListUnmanaged(u8) = .empty,
-    hover_css: std.ArrayListUnmanaged(u8) = .empty,
-    active_css: std.ArrayListUnmanaged(u8) = .empty,
-    focus_css: std.ArrayListUnmanaged(u8) = .empty,
-    computed: Style = .{},
-    rect: Rect = .{},
-    hovered: bool = false,
-    active: bool = false,
-    focused: bool = false,
-    disabled: bool = false,
-    password: bool = false,
-    cursor_pos: usize = 0,
-    value: i64 = 0,
-    min_value: i64 = 0,
-    max_value: i64 = 100,
-    scroll_y: f32 = 0,
-    content_h: f32 = 0,
-    on_click_cb: i64 = 0,
-    on_hover_cb: i64 = 0,
-    on_change_cb: i64 = 0,
-    on_submit_cb: i64 = 0,
-    on_focus_cb: i64 = 0,
-    on_blur_cb: i64 = 0,
-
-    pub fn reset(self: *Node, id: NodeId, kind: NodeKind) void {
-        self.id = id;
-        self.alive = true;
-        self.kind = kind;
-        self.parent = invalid_node;
-        self.children.clearRetainingCapacity();
-        self.text.clearRetainingCapacity();
-        self.placeholder.clearRetainingCapacity();
-        self.test_id.clearRetainingCapacity();
-        self.svg_data.clearRetainingCapacity();
-        self.base_css.clearRetainingCapacity();
-        self.hover_css.clearRetainingCapacity();
-        self.active_css.clearRetainingCapacity();
-        self.focus_css.clearRetainingCapacity();
-        self.computed = .{};
-        self.rect = .{};
-        self.hovered = false;
-        self.active = false;
-        self.focused = false;
-        self.disabled = false;
-        self.password = false;
-        self.cursor_pos = 0;
-        self.value = 0;
-        self.min_value = 0;
-        self.max_value = 100;
-        self.scroll_y = 0;
-        self.content_h = 0;
-        self.on_click_cb = 0;
-        self.on_hover_cb = 0;
-        self.on_change_cb = 0;
-        self.on_submit_cb = 0;
-        self.on_focus_cb = 0;
-        self.on_blur_cb = 0;
-    }
-
-    pub fn deinit(self: *Node, allocator: std.mem.Allocator) void {
-        self.children.deinit(allocator);
-        self.text.deinit(allocator);
-        self.placeholder.deinit(allocator);
-        self.test_id.deinit(allocator);
-        self.svg_data.deinit(allocator);
-        self.base_css.deinit(allocator);
-        self.hover_css.deinit(allocator);
-        self.active_css.deinit(allocator);
-        self.focus_css.deinit(allocator);
-    }
-
-    pub fn recomputeStyle(self: *Node, vars: ?VarLookup) void {
-        if (!self.alive) return;
-        var st = Style{};
-        if (vars) |v| {
-            if (v.get("--text")) |t| if (Color.parseCss(t)) |c| {
-                st.color = c;
-            };
-            if (v.get("--accent")) |a| if (Color.parseCss(a)) |c| {
-                st.accent_color = c;
-            };
-            if (v.get("--text-muted")) |m| if (Color.parseCss(m)) |c| {
-                st.placeholder_color = c;
-            };
-        }
-        switch (self.kind) {
-            .button => {
-                st.justify_content = .center;
-                st.align_items = .center;
-                st.text_align = .center;
-                st.padding = style_mod.Edges.symmetric(9, 16);
-                st.border_radius = 8;
-            },
-            .input => {
-                st.padding = style_mod.Edges.symmetric(8, 12);
-                st.border_radius = 8;
-                st.border_width = 1;
-                st.border_color = Color.rgba(63, 63, 70, 255);
-                st.min_height = 38;
-            },
-            .textarea => {
-                st.padding = style_mod.Edges.all(10);
-                st.border_radius = 8;
-                st.border_width = 1;
-                st.border_color = Color.rgba(63, 63, 70, 255);
-                st.min_height = 88;
-                st.white_space = .normal;
-            },
-            .checkbox, .radio => {
-                st.min_height = 24;
-                st.border_radius = 6;
-                st.align_items = .center;
-            },
-            .toggle => {
-                st.min_height = 26;
-                st.border_radius = 13;
-                st.align_items = .center;
-            },
-            .slider => {
-                st.min_width = 140;
-                st.min_height = 26;
-                st.background = Color.rgba(63, 63, 70, 255);
-                st.border_radius = 4;
-            },
-            .progress => {
-                st.min_width = 120;
-                st.min_height = 10;
-                st.background = Color.rgba(39, 39, 42, 255);
-                st.border_radius = 5;
-            },
-            .scroll => st.overflow = .scroll,
-            .svg => {
-                st.width = 20;
-                st.height = 20;
-            },
-            else => {},
-        }
-        if (self.base_css.items.len > 0) style_mod.applyCss(&st, self.base_css.items, vars);
-        if (self.hovered and !self.disabled and self.hover_css.items.len > 0) style_mod.applyCss(&st, self.hover_css.items, vars);
-        if (self.focused and !self.disabled) {
-            if (self.focus_css.items.len > 0) {
-                style_mod.applyCss(&st, self.focus_css.items, vars);
-            } else if (self.kind == .input or self.kind == .textarea) {
-                st.border_color = st.accent_color;
-                st.border_width = @max(st.border_width, 2);
-            }
-        }
-        if (self.active and !self.disabled and self.active_css.items.len > 0) style_mod.applyCss(&st, self.active_css.items, vars);
-        if (self.disabled) st.opacity *= 0.45;
-        self.computed = st;
-    }
-};
+pub const node_mod = @import("node.zig");
+pub const NodeId = node_mod.NodeId;
+pub const invalid_node = node_mod.invalid_node;
+pub const NodeKind = node_mod.NodeKind;
+pub const EventKind = node_mod.EventKind;
+pub const StyleSlot = node_mod.StyleSlot;
+pub const Node = node_mod.Node;
 
 pub const Tree = struct {
     allocator: std.mem.Allocator,
@@ -381,7 +158,20 @@ pub const Tree = struct {
         for (self.nodes.items) |*n| n.recomputeStyle(vars);
     }
 
-    /// Z-index aware hit testing: checks high z-index overlays first, then normal flow deepest-first.
+    /// Returns true if the logical point sits over a frameless window drag region
+    /// and NOT over an interactive child control (button, input, menu, etc.).
+    pub fn isDragPoint(self: *const Tree, lx: f32, ly: f32) bool {
+        var cur = self.hitTest(lx, ly);
+        var depth: usize = 0;
+        while (cur != invalid_node and depth < 32) : (depth += 1) {
+            const n = self.getConst(cur) orelse break;
+            if (n.isInteractive()) return false;
+            if (n.window_drag) return true;
+            cur = n.parent;
+        }
+        return false;
+    }
+
     pub fn hitTest(self: *const Tree, px: f32, py: f32) NodeId {
         if (self.root == invalid_node) return invalid_node;
         var overlays: [32]NodeId = undefined;

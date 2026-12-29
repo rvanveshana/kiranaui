@@ -1,0 +1,76 @@
+# kirana: language=en
+# Automated unit tests for Element/OverlayElement inheritance, lifecycle hooks,
+# callback cleanup on unmount, HiDPI scaling, and frameless WindowHeader chrome.
+
+from kirana.testing import TestSuite, assert_eq, assert_true, assert_false
+from kiranaui import App
+from kiranaui.element import Element, OverlayElement
+from kiranaui.chrome import WindowHeader
+from kiranaui.components import Column, Show
+
+LIB_PATH = "zig-out/bin/kiranaui.dll"
+
+class LifecyclePanel(Element):
+    def __init__(app, log_list, counter_sig):
+        self.log = log_list
+        self.counter = counter_sig
+        super.__init__(app, app.box("padding: 12px;"))
+        self.lbl = app.text("", "font-size: 14px;")
+        self.add(self.lbl)
+        self.track_effect(lambda: self.lbl.text(f"Count={self.counter.get()}"))
+
+    def on_init():
+        self.log.append("init")
+
+    def on_mount():
+        self.log.append("mount")
+
+    def on_unmount():
+        self.log.append("unmount")
+
+def test_element_lifecycle_and_cleanup():
+    with App(LIB_PATH, "Lifecycle Test", 800, 500, "dark") as app:
+        events = []
+        visible = app.signal(true)
+        count = app.signal(1)
+        root = Column(app, [
+            Show(app, visible, lambda: LifecyclePanel(app, events, count))
+        ])
+        app.mount(root)
+        assert_eq(events.length(), 2)
+        assert_eq(events[0], "init")
+        assert_eq(events[1], "mount")
+        count.set(2)
+        visible.set(false)
+        assert_eq(events.length(), 3)
+        assert_eq(events[2], "unmount")
+        # Effect disposed on unmount -> updating signal after unmount is safe & does not touch dead node
+        count.set(99)
+
+def test_overlay_element_inheritance():
+    with App(LIB_PATH, "Overlay Test", 800, 500, "dark") as app:
+        ov = OverlayElement(app, app.box(""), none, "display: flex; z-index: 90;")
+        assert_false(ov.is_open())
+        ov.show()
+        assert_true(ov.is_open())
+        ov.toggle_open()
+        assert_false(ov.is_open())
+
+def test_frameless_window_header_and_hidpi_scale():
+    with App(LIB_PATH, "Chrome Test", 960, 640, "dark") as app:
+        hdr = WindowHeader(app, "Kirana Browser")
+        root = Column(app, [hdr], "background: var(--bg);")
+        app.mount(root)
+        app.set_ui_scale(150)
+        assert_eq(app.get_ui_scale(), 150)
+        app.render_rgba()
+        min_btn = app.find_by_test_id("win-btn-min")
+        close_btn = app.find_by_test_id("win-btn-close")
+        assert_true(min_btn is not none)
+        assert_true(close_btn is not none)
+
+suite = TestSuite("KiranaUI OOP Element Lifecycle & Frameless Chrome")
+suite.test("Element init -> mount -> unmount & effect disposal", test_element_lifecycle_and_cleanup)
+suite.test("OverlayElement inheritance & visibility toggle", test_overlay_element_inheritance)
+suite.test("Frameless WindowHeader & HiDPI 150% scaling", test_frameless_window_header_and_hidpi_scale)
+suite.finish()

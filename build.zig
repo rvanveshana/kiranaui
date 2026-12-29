@@ -18,6 +18,7 @@ pub fn build(b: *std.Build) void {
         core_mod.linkSystemLibrary("user32", .{});
         core_mod.linkSystemLibrary("gdi32", .{});
         core_mod.linkSystemLibrary("kernel32", .{});
+        core_mod.linkSystemLibrary("dwmapi", .{});
     }
 
     const shared_mod = b.createModule(.{
@@ -31,6 +32,7 @@ pub fn build(b: *std.Build) void {
         shared_mod.linkSystemLibrary("user32", .{});
         shared_mod.linkSystemLibrary("gdi32", .{});
         shared_mod.linkSystemLibrary("kernel32", .{});
+        shared_mod.linkSystemLibrary("dwmapi", .{});
     }
     const shared_lib = b.addLibrary(.{
         .name = "kiranaui",

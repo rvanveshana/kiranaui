@@ -11,18 +11,25 @@ def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
         prev = mounted[0]
         if prev is not none:
             host.clear()
-            prev.destroy()
+            if type(prev) == "Node":
+                prev.destroy()
+            else:
+                prev.dispose()
             mounted[0] = none
         cond = read_reactive(when_fn)
         if cond:
             child = render_fn()
             if child is not none:
                 host.add(child)
+                if type(child) != "Node":
+                    child.mount_lifecycle()
                 mounted[0] = child
         elif fallback_fn is not none:
             fb = fallback_fn()
             if fb is not none:
                 host.add(fb)
+                if type(fb) != "Node":
+                    fb.mount_lifecycle()
                 mounted[0] = fb
     app.effect(update)
     return host
@@ -33,7 +40,10 @@ def For(app, each_fn, render_fn, css: str = ""):
     def update():
         host.clear()
         for old_node in mounted:
-            old_node.destroy()
+            if type(old_node) == "Node":
+                old_node.destroy()
+            else:
+                old_node.dispose()
         mounted.clear()
         items = read_reactive(each_fn)
         idx = 0
@@ -41,6 +51,8 @@ def For(app, each_fn, render_fn, css: str = ""):
             child = render_fn(item, idx)
             if child is not none:
                 host.add(child)
+                if type(child) != "Node":
+                    child.mount_lifecycle()
                 mounted.append(child)
             idx = idx + 1
     app.effect(update)

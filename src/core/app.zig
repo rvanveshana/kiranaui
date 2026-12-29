@@ -22,6 +22,9 @@ pub const App = struct {
     height: u32,
     dpi_scale: f32 = 1.0,
     ui_scale: f32 = 1.0,
+    frameless: bool = false,
+    last_pointer_x: i32 = 0,
+    last_pointer_y: i32 = 0,
     tree: tree_mod.Tree,
     fonts: FontEngine,
     css_vars: std.StringHashMapUnmanaged([]u8) = .empty,
@@ -195,15 +198,39 @@ pub const App = struct {
         events.dispatchKey(self, codepoint);
     }
 
+    fn dragQueryCallback(ctx: ?*anyopaque, phys_x: i32, phys_y: i32) bool {
+        const self: *const App = @ptrCast(@alignCast(ctx orelse return false));
+        const s = self.effectiveScale();
+        return self.tree.isDragPoint(@as(f32, @floatFromInt(phys_x)) / s, @as(f32, @floatFromInt(phys_y)) / s);
+    }
+
     pub fn openWindow(self: *App) !void {
         if (self.window != null) return;
-        const win = try platform.Window.open(self.title, self.width, self.height);
+        var win = try platform.Window.open(self.title, self.width, self.height, self.frameless);
+        win.setDragQuery(self, dragQueryCallback);
         self.width = win.width;
         self.height = win.height;
         self.dpi_scale = win.dpi_scale;
         self.window = win;
         self.tree.dirty = true;
         self.needs_present = true;
+    }
+
+    pub fn minimizeWindow(self: *App) void {
+        if (self.window) |*win| win.minimize();
+    }
+
+    pub fn toggleMaximizeWindow(self: *App) void {
+        if (self.window) |*win| win.toggleMaximize();
+    }
+
+    pub fn closeWindow(self: *App) void {
+        if (self.window) |*win| win.close();
+    }
+
+    pub fn isMaximized(self: *const App) bool {
+        if (self.window) |*win| return win.isMaximized();
+        return false;
     }
 
     pub fn step(self: *App) bool {
@@ -217,6 +244,7 @@ pub const App = struct {
                 .pointer_move => |p| _ = self.dispatchPointer(@intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s), 0),
                 .pointer_down => |p| _ = self.dispatchPointer(@intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s), 1),
                 .pointer_up => |p| _ = self.dispatchPointer(@intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s), 2),
+                .pointer_right_up => |p| _ = events.dispatchContextMenu(self, @intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s)),
                 .pointer_wheel => |w| self.dispatchWheel(@intFromFloat(@as(f32, @floatFromInt(w.x)) / s), @intFromFloat(@as(f32, @floatFromInt(w.y)) / s), w.delta),
                 .char_input => |cp| self.dispatchKey(cp),
                 .special_key => |sk| switch (sk) {

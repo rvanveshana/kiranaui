@@ -21,14 +21,18 @@ extern "C" {
 #define KUI_NODE_TEXTAREA 9
 #define KUI_NODE_RADIO    10
 #define KUI_NODE_SVG      11
+#define KUI_NODE_CANVAS   12
+#define KUI_NODE_IMAGE    13
+#define KUI_NODE_VIDEO    14
 
 /* Event kinds */
-#define KUI_EVENT_CLICK  1
-#define KUI_EVENT_HOVER  2
-#define KUI_EVENT_CHANGE 3
-#define KUI_EVENT_SUBMIT 4
-#define KUI_EVENT_FOCUS  5
-#define KUI_EVENT_BLUR   6
+#define KUI_EVENT_CLICK        1
+#define KUI_EVENT_HOVER        2
+#define KUI_EVENT_CHANGE       3
+#define KUI_EVENT_SUBMIT       4
+#define KUI_EVENT_FOCUS        5
+#define KUI_EVENT_BLUR         6
+#define KUI_EVENT_CONTEXT_MENU 8
 
 /* Pointer actions */
 #define KUI_POINTER_MOVE 0
@@ -63,6 +67,11 @@ int64_t kui_app_set_title(void* app, const char* title);
 int64_t kui_app_set_var(void* app, const char* name, const char* value);
 int64_t kui_app_set_scale(void* app, int64_t percent);
 int64_t kui_app_get_scale(void* app);
+int64_t kui_app_set_frameless(void* app, int64_t enabled);
+int64_t kui_window_action(void* app, int64_t action); /* 1=min 2=max_toggle 3=close 4=is_max */
+int64_t kui_app_pointer_x(void* app);
+int64_t kui_app_pointer_y(void* app);
+int64_t kui_node_set_drag_region(void* app, int64_t node, int64_t enabled);
 int64_t kui_app_load_font(void* app, const char* name, const char* path);
 int64_t kui_app_load_font_bold(void* app, const char* name, const char* path);
 int64_t kui_app_set_default_font(void* app, const char* name);

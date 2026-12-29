@@ -1,6 +1,8 @@
 # kirana: language=en
 # Convenience re-exports for KiranaUI components (delegates to modular layout/inputs/feedback/control_flow).
 
+from kiranaui.element import Element as _Element, OverlayElement as _OverlayElement
+from kiranaui.chrome import WindowHeader as _WindowHeader
 from kiranaui.layout import Column as _Column, Row as _Row, Grid as _Grid, Card as _Card, ScrollView as _ScrollView, Divider as _Divider, Spacer as _Spacer, Sidebar as _Sidebar
 from kiranaui.inputs import Button as _Button, Input as _Input, TextArea as _TextArea, NumberInput as _NumberInput, Checkbox as _Checkbox, Toggle as _Toggle, RadioGroup as _RadioGroup, Slider as _Slider, Select as _Select
 from kiranaui.feedback import Text as _Text, Heading as _Heading, Icon as _Icon, Badge as _Badge, Progress as _Progress, Alert as _Alert, Tabs as _Tabs, NavItem as _NavItem, Accordion as _Accordion, Table as _Table, Modal as _Modal, Toast as _Toast
@@ -92,6 +94,9 @@ def Modal(app, open_sig, title: str, body_children, footer_children = none, test
 
 def Toast(app, message_sig, tone: str = "success", test_id: str = "toast"):
     return _Toast(app, message_sig, tone, test_id)
+
+def WindowHeader(app, title: str = "", left_children = none, center_children = none, right_children = none, height: int = 42, show_controls: bool = true):
+    return _WindowHeader(app, title, left_children, center_children, right_children, height, show_controls)
 
 def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     return _Show(app, when_fn, render_fn, fallback_fn, css)

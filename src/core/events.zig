@@ -44,14 +44,33 @@ fn findInteractiveTarget(app: anytype, hit: tree_mod.NodeId) tree_mod.NodeId {
     var depth: usize = 0;
     while (cur != tree_mod.invalid_node and depth < 32) : (depth += 1) {
         const n = app.tree.getConst(cur) orelse break;
-        if (n.kind.isFocusable() or n.on_click_cb != 0 or n.on_hover_cb != 0) return cur;
+        if (n.isInteractive()) return cur;
         cur = n.parent;
     }
     return hit;
 }
 
+pub fn dispatchContextMenu(app: anytype, x: i32, y: i32) tree_mod.NodeId {
+    if (app.tree.dirty) app.ensureLayout();
+    app.last_pointer_x = x;
+    app.last_pointer_y = y;
+    var cur = app.tree.hitTest(@floatFromInt(x), @floatFromInt(y));
+    var depth: usize = 0;
+    while (cur != tree_mod.invalid_node and depth < 32) : (depth += 1) {
+        const n = app.tree.getConst(cur) orelse break;
+        if (n.on_context_cb != 0 and !n.disabled) {
+            app.fireEvent(n.on_context_cb, .context_menu, cur);
+            return cur;
+        }
+        cur = n.parent;
+    }
+    return tree_mod.invalid_node;
+}
+
 pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeId {
     if (app.tree.dirty) app.ensureLayout();
+    app.last_pointer_x = x;
+    app.last_pointer_y = y;
     const raw_hit = app.tree.hitTest(@floatFromInt(x), @floatFromInt(y));
     const hit = findInteractiveTarget(app, raw_hit);
 

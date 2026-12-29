@@ -58,6 +58,34 @@ export fn kui_app_get_scale(raw: ?*anyopaque) callconv(.c) i64 {
     return @intFromFloat(@round(a.effectiveScale() * 100.0));
 }
 
+export fn kui_app_set_frameless(raw: ?*anyopaque, enabled: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    a.frameless = enabled != 0;
+    return 1;
+}
+
+export fn kui_window_action(raw: ?*anyopaque, action: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    switch (action) {
+        1 => a.minimizeWindow(),
+        2 => a.toggleMaximizeWindow(),
+        3 => a.closeWindow(),
+        4 => return if (a.isMaximized()) 1 else 0,
+        else => return 0,
+    }
+    return 1;
+}
+
+export fn kui_app_pointer_x(raw: ?*anyopaque) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    return a.last_pointer_x;
+}
+
+export fn kui_app_pointer_y(raw: ?*anyopaque) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    return a.last_pointer_y;
+}
+
 export fn kui_app_load_font(raw: ?*anyopaque, name: ?[*:0]const u8, path: ?[*:0]const u8) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
     a.loadFont(cSpan(name), cSpan(path), false) catch return 0;
@@ -302,6 +330,14 @@ export fn kui_node_get_scroll(raw: ?*anyopaque, node_id: i64) callconv(.c) i64 {
     return @intFromFloat(n.scroll_y);
 }
 
+export fn kui_node_set_drag_region(raw: ?*anyopaque, node_id: i64, enabled: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const n = a.tree.get(@intCast(node_id)) orelse return 0;
+    n.window_drag = enabled != 0;
+    return 1;
+}
+
 export fn kui_node_on_event(raw: ?*anyopaque, node_id: i64, event_kind: i64, cb_id: i64) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
     if (node_id <= 0) return 0;
@@ -313,6 +349,7 @@ export fn kui_node_on_event(raw: ?*anyopaque, node_id: i64, event_kind: i64, cb_
         4 => n.on_submit_cb = cb_id,
         5 => n.on_focus_cb = cb_id,
         6 => n.on_blur_cb = cb_id,
+        8 => n.on_context_cb = cb_id,
         else => return 0,
     }
     return 1;
@@ -341,6 +378,7 @@ export fn kui_node_get_h(raw: ?*anyopaque, node_id: i64) callconv(.c) i64 {
 
 export fn kui_app_dispatch_pointer(raw: ?*anyopaque, x: i64, y: i64, action: i64) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
+    if (action == 3) return @intCast(core.events.dispatchContextMenu(a, @intCast(x), @intCast(y)));
     const hit: NodeId = a.dispatchPointer(@intCast(x), @intCast(y), action);
     return @intCast(hit);
 }

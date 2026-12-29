@@ -1,0 +1,55 @@
+# kirana: language=en
+# Cross-OS Customizable Frameless Window Chrome (Browser / VS Code / Figma Style).
+# Inherits from Element, enables native frameless Aero Snap + drag regions + theme-synced controls.
+
+from kiranaui.element import Element
+from kiranaui.layout import Row, append_children
+from kiranaui.feedback import Heading, Icon
+
+class WindowHeader(Element):
+    def __init__(app, title: str = "", left_children = none, center_children = none, right_children = none, height: int = 42, show_controls: bool = true):
+        self._title = title
+        self._height = height
+        app.set_frameless(true)
+        bar = app.box(f"display: flex; flex-direction: row; align-items: center; height: {height}px; padding: 0px 0px 0px 12px; background: var(--surface); border-bottom: 1px solid var(--border); gap: 8px;")
+        bar.drag_region(true)
+        super.__init__(app, bar)
+
+        # Left slot (app icon, title, MenuBar, or browser-style tabs)
+        left_slot = Row(app, [], "gap: 8px; height: 100%; align-items: center;")
+        left_slot.drag_region(true)
+        if left_children is not none:
+            append_children(left_slot, left_children)
+        elif title != "":
+            left_slot.add(Heading(app, title, 14))
+        self.add(left_slot)
+
+        # Center draggable spacer / custom command bar slot
+        center_slot = Row(app, [], "flex: 1; height: 100%; justify-content: center; align-items: center; gap: 8px;")
+        center_slot.drag_region(true)
+        if center_children is not none:
+            append_children(center_slot, center_children)
+        self.add(center_slot)
+
+        # Right custom actions slot
+        if right_children is not none:
+            right_slot = Row(app, [], "gap: 6px; padding-right: 6px; align-items: center;")
+            append_children(right_slot, right_children)
+            self.add(right_slot)
+
+        # Cross-OS window control buttons (Minimize, Maximize/Restore, Close)
+        if show_controls:
+            controls = Row(app, [
+                self._make_ctrl_btn("minimize", "win-btn-min", "var(--surface-hover)", lambda: app.minimize()),
+                self._make_ctrl_btn("maximize", "win-btn-max", "var(--surface-hover)", lambda: app.toggle_maximize()),
+                self._make_ctrl_btn("x", "win-btn-close", "#ef4444", lambda: app.close_window(), true)
+            ], "height: 100%; align-items: stretch;")
+            self.add(controls)
+
+    def _make_ctrl_btn(icon_name: str, tid: str, hover_bg: str, action_fn, is_close: bool = false):
+        btn = self.app.box("width: 44px; height: 100%; display: flex; align-items: center; justify-content: center; background: transparent;")
+        btn.hover_style(f"background: {hover_bg};" + (" color: #ffffff;" if is_close else ""))
+        btn.add(Icon(self.app, icon_name, 14, "var(--text)"))
+        btn.on_click(lambda ev, nid: action_fn())
+        btn.test_id(tid)
+        return btn

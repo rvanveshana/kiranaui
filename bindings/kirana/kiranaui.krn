@@ -23,6 +23,9 @@ NODE_TOGGLE = 8
 NODE_TEXTAREA = 9
 NODE_RADIO = 10
 NODE_SVG = 11
+NODE_CANVAS = 12
+NODE_IMAGE = 13
+NODE_VIDEO = 14
 
 EVENT_CLICK = 1
 EVENT_HOVER = 2
@@ -30,6 +33,7 @@ EVENT_CHANGE = 3
 EVENT_SUBMIT = 4
 EVENT_FOCUS = 5
 EVENT_BLUR = 6
+EVENT_CONTEXT_MENU = 8
 
 POINTER_MOVE = 0
 POINTER_DOWN = 1
@@ -159,6 +163,16 @@ class Node:
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 3, cid)
         return self
 
+    def drag_region(enabled: bool = true):
+        call_ptr_i64_i64(self.app.lib, "kui_node_set_drag_region", self.app.handle, self.id, 1 if enabled else 0)
+        return self
+
+    def on_context_menu(handler):
+        cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 8, cid)
+        return self
+
     def on_submit(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
@@ -238,6 +252,31 @@ class App:
     def get_ui_scale() -> int:
         return call_ptr_i64(self.lib, "kui_app_get_scale", self.handle)
 
+    def set_frameless(enabled: bool = true):
+        call_ptr_i64_i64(self.lib, "kui_app_set_frameless", self.handle, 1 if enabled else 0, 0)
+        return self
+
+    def minimize():
+        call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 1, 0)
+        return self
+
+    def toggle_maximize():
+        call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 2, 0)
+        return self
+
+    def close_window():
+        call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 3, 0)
+        return self
+
+    def is_maximized() -> bool:
+        return call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 4, 0) == 1
+
+    def pointer_x() -> int:
+        return call_ptr_i64(self.lib, "kui_app_pointer_x", self.handle)
+
+    def pointer_y() -> int:
+        return call_ptr_i64(self.lib, "kui_app_pointer_y", self.handle)
+
     def customize_theme(overrides: dict):
         apply_custom_theme(self, overrides)
         return self
@@ -304,9 +343,20 @@ class App:
     def svg(xml: str, css: str = "") -> Node:
         return self._create(11, css).svg(xml)
 
+    def canvas(css: str = "") -> Node:
+        return self._create(12, css)
+
+    def image(css: str = "") -> Node:
+        return self._create(13, css)
+
+    def video(css: str = "") -> Node:
+        return self._create(14, css)
+
     def mount(root_node):
         target = root_node.node() if type(root_node) != "Node" else root_node
         call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, target.id, 0)
+        if type(root_node) != "Node":
+            root_node.mount_lifecycle()
         return self
 
     def layout():

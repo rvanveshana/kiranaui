@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const platform = @import("platform.zig");
+const win32_icon = @import("win32_icon.zig");
 const InputEvent = platform.InputEvent;
 const SpecialKey = platform.SpecialKey;
 const CursorKind = platform.CursorKind;
@@ -18,6 +19,8 @@ pub const Win32Window = struct {
     frameless: bool = false,
     is_open: bool = false,
     cursor: CursorKind = .arrow,
+    icon_big: ?*anyopaque = null,
+    icon_small: ?*anyopaque = null,
 
     const WNDCLASSEXW = extern struct {
         cbSize: u32 = @sizeOf(WNDCLASSEXW),
@@ -313,10 +316,26 @@ pub const Win32Window = struct {
             const m = MARGINS{ .left = 0, .right = 0, .top = 0, .bottom = 1 };
             _ = DwmExtendFrameIntoClientArea(hwnd, &m);
         }
+        const icon_big = win32_icon.createDefaultIcon(32);
+        const icon_small = win32_icon.createDefaultIcon(16);
+        win32_icon.applyWindowIcons(hwnd, icon_big, icon_small);
         _ = ShowWindow(hwnd, 5);
         const dpi = GetDpiForWindow(hwnd);
         const scale: f32 = if (dpi >= 96) @as(f32, @floatFromInt(dpi)) / 96.0 else init_scale;
-        return .{ .hwnd = hwnd, .width = phys_w, .height = phys_h, .dpi_scale = scale, .frameless = frameless, .is_open = true };
+        return .{ .hwnd = hwnd, .width = phys_w, .height = phys_h, .dpi_scale = scale, .frameless = frameless, .is_open = true, .icon_big = icon_big, .icon_small = icon_small };
+    }
+
+    pub fn setIconRgba(self: *Win32Window, rgba: []const u8, w: u32, h: u32) void {
+        const nb = win32_icon.createFromRgba(rgba, w, h, 32) orelse return;
+        const ns = win32_icon.createFromRgba(rgba, w, h, 16) orelse {
+            win32_icon.destroyIcon(nb);
+            return;
+        };
+        win32_icon.applyWindowIcons(self.hwnd, nb, ns);
+        win32_icon.destroyIcon(self.icon_big);
+        win32_icon.destroyIcon(self.icon_small);
+        self.icon_big = nb;
+        self.icon_small = ns;
     }
 
     pub fn setDragQuery(_: *Win32Window, ctx: ?*anyopaque, qfn: ?DragQueryFn) void {
@@ -383,6 +402,10 @@ pub const Win32Window = struct {
             _ = DestroyWindow(h);
             self.hwnd = null;
         }
+        win32_icon.destroyIcon(self.icon_big);
+        win32_icon.destroyIcon(self.icon_small);
+        self.icon_big = null;
+        self.icon_small = null;
         drag_ctx = null;
         drag_query = null;
         self.is_open = false;

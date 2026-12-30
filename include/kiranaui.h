@@ -64,6 +64,7 @@ const char* kui_version(void);
 void*   kui_app_create(const char* title, int64_t width, int64_t height);
 void    kui_app_destroy(void* app);
 int64_t kui_app_set_title(void* app, const char* title);
+int64_t kui_app_set_icon(void* app, const char* path);
 int64_t kui_app_set_var(void* app, const char* name, const char* value);
 int64_t kui_app_set_scale(void* app, int64_t percent);
 int64_t kui_app_get_scale(void* app);

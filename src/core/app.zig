@@ -33,6 +33,9 @@ pub const App = struct {
     css_vars: std.StringHashMapUnmanaged([]u8) = .empty,
     framebuffer: std.ArrayListUnmanaged(u8) = .empty,
     clipboard_buf: std.ArrayListUnmanaged(u8) = .empty,
+    icon_rgba: std.ArrayListUnmanaged(u8) = .empty,
+    icon_w: u32 = 0,
+    icon_h: u32 = 0,
     callback: ?CallbackFn = null,
     window: ?platform.Window = null,
     needs_present: bool = true,
@@ -66,8 +69,18 @@ pub const App = struct {
         self.css_vars.deinit(self.allocator);
         self.framebuffer.deinit(self.allocator);
         self.clipboard_buf.deinit(self.allocator);
+        self.icon_rgba.deinit(self.allocator);
         self.allocator.free(self.title);
         self.allocator.destroy(self);
+    }
+
+    pub fn setIconRgba(self: *App, rgba: []const u8, w: u32, h: u32) !void {
+        if (w == 0 or h == 0 or rgba.len < @as(usize, w) * @as(usize, h) * 4) return;
+        try self.icon_rgba.resize(self.allocator, @as(usize, w) * @as(usize, h) * 4);
+        @memcpy(self.icon_rgba.items, rgba[0..self.icon_rgba.items.len]);
+        self.icon_w = w;
+        self.icon_h = h;
+        if (self.window) |*win| win.setIconRgba(self.icon_rgba.items, w, h);
     }
 
     pub fn setClipboardText(self: *App, text: []const u8) void {
@@ -229,6 +242,9 @@ pub const App = struct {
         if (self.window != null) return;
         var win = try platform.Window.open(self.title, self.width, self.height, self.frameless);
         win.setDragQuery(self, dragQueryCallback);
+        if (self.icon_rgba.items.len > 0 and self.icon_w > 0 and self.icon_h > 0) {
+            win.setIconRgba(self.icon_rgba.items, self.icon_w, self.icon_h);
+        }
         self.width = win.width;
         self.height = win.height;
         self.dpi_scale = win.dpi_scale;

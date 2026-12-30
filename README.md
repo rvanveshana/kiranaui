@@ -51,11 +51,15 @@ zig build test --summary all
 zig build wasm
 
 # 2. Launch the Modular Studio App (zero DLL path argument!)
-$env:KIRANA_STDLIB_DIR = 'D:\PROJECTS\ZIG\ravi\lib'
-$env:KIRANA_LIB_DIRS = 'D:\PROJECTS\kiranaLang\kiranaui\bindings\kirana'
-kirana run examples\studio_app\main.krn
+# PowerShell (Windows):
+$env:KIRANA_LIB_DIRS = "$PWD\bindings\kirana"
+kirana run examples/studio_app/main.krn
 
-# 3. Compile directly to a standalone native Windows .exe & launch with ZERO arguments!
-kirana build examples\studio_app\main.krn -o zig-out\bin\studio_app.exe
-.\zig-out\bin\studio_app.exe
+# Bash / zsh (Linux / macOS):
+# export KIRANA_LIB_DIRS="$PWD/bindings/kirana"
+# kirana run examples/studio_app/main.krn
+
+# 3. Compile directly to a standalone native executable & launch with ZERO arguments!
+kirana build examples/studio_app/main.krn -o zig-out/bin/studio_app.exe
+./zig-out/bin/studio_app.exe
 ```

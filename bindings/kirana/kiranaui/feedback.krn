@@ -72,7 +72,14 @@ def Alert(app, title: str, message: str, tone: str = "info", css: str = ""):
     ], merge_css(f"gap: 12px; padding: 12px 14px; background: {soft}; border: 1px solid {accent}; border-radius: 10px; align-items: start;", css))
 
 def _bind_tab(app, b, k, active_sig):
-    app.effect(lambda: b.style("padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: bold; background: var(--accent); color: #ffffff;" if active_sig.get() == k else "padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: bold; background: transparent; color: var(--text-muted);"))
+    def sync():
+        if active_sig.get() == k:
+            b.style("padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: bold; background: var(--accent); color: #ffffff;")
+            b.hover_style("background: var(--accent-hover); color: #ffffff;")
+        else:
+            b.style("padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: bold; background: transparent; color: var(--text-muted);")
+            b.hover_style("background: var(--surface-hover); color: var(--text);")
+    app.effect(sync)
     b.on_click(lambda ev, nid: active_sig.set(k))
 
 def Tabs(app, items, active_sig, css: str = ""):
@@ -93,6 +100,7 @@ def NavItem(app, key: str, label: str, icon_name: str, active_sig, test_id: str 
         is_act = active_sig.get() == key
         if is_act:
             row.style("display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--accent);")
+            row.hover_style("background: var(--accent-hover);")
             ico.style("width: 17px; height: 17px; color: #ffffff;")
             txt.style("font-size: 14px; font-weight: bold; color: #ffffff;")
         else:

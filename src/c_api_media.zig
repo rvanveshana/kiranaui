@@ -63,3 +63,11 @@ export fn kui_node_text_action(raw: ?*anyopaque, node_id: i64, action: i64) call
     if (node_id <= 0) return 0;
     return if (core.events.performTextAction(a, @intCast(node_id), action)) 1 else 0;
 }
+
+export fn kui_app_set_icon(raw: ?*anyopaque, path: ?[*:0]const u8) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    const img = (core.media.decodeImageFile(a.allocator, cSpan(path)) catch return 0) orelse return 0;
+    defer a.allocator.free(img.rgba);
+    a.setIconRgba(img.rgba, img.w, img.h) catch return 0;
+    return 1;
+}

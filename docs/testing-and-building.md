@@ -38,8 +38,11 @@ with App("Studio QA", 1140, 760, "dark") as app:
 zig build test --summary all
 
 # 2. KiranaUI reactive, OOP lifecycle, controls, 9 charts, media & full studio suites
-$env:KIRANA_STDLIB_DIR = 'D:\PROJECTS\ZIG\ravi\lib'
-$env:KIRANA_LIB_DIRS = 'D:\PROJECTS\kiranaLang\kiranaui\bindings\kirana;D:\PROJECTS\kiranaLang\kiranaui\examples\studio_app'
+# PowerShell (Windows):
+$env:KIRANA_LIB_DIRS = "$PWD\bindings\kirana;$PWD\examples\studio_app"
+# Bash / zsh (Linux / macOS):
+# export KIRANA_LIB_DIRS="$PWD/bindings/kirana:$PWD/examples/studio_app"
+
 kirana test tests/reactive_test.krn
 kirana test tests/lifecycle_test.krn
 kirana test tests/controls_test.krn
@@ -56,16 +59,15 @@ With KiranaLang's AOT `RtObject` backend and KiranaUI's automatic shared library
 # 1. Build the KiranaUI shared engine library (places kiranaui.dll in zig-out/bin/)
 zig build -Doptimize=ReleaseFast
 
-# 2. Compile the modular Studio App directly beside kiranaui.dll
-$env:KIRANA_STDLIB_DIR = 'D:\PROJECTS\ZIG\ravi\lib'
-$env:KIRANA_LIB_DIRS = 'D:\PROJECTS\kiranaLang\kiranaui\bindings\kirana'
-kirana build examples\studio_app\main.krn -o zig-out\bin\studio_app.exe
+# 2. Compile the modular Studio App directly beside the shared library
+$env:KIRANA_LIB_DIRS = "$PWD\bindings\kirana"
+kirana build examples/studio_app/main.krn -o zig-out/bin/studio_app.exe
 
 # 3. Launch native desktop app with ZERO arguments!
-.\zig-out\bin\studio_app.exe
+./zig-out/bin/studio_app.exe
 
 # Or run headlessly for automated CI verification
-.\zig-out\bin\studio_app.exe --headless
+./zig-out/bin/studio_app.exe --headless
 ```
 
 ## Cross-Language Support (Python, C, Rust, WASM)

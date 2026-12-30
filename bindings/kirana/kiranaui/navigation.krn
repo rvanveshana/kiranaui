@@ -13,21 +13,25 @@ def _bind_tab_item(app, btn, txt, ico, key, active_sig, variant: str):
         act = active_sig.get() == key
         if variant == "underline":
             btn.style("display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 9px 14px; background: transparent; border-bottom: 2px solid var(--accent);" if act else "display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 9px 14px; background: transparent; border-bottom: 2px solid transparent;")
+            btn.hover_style("background: var(--surface-2);" if act else "background: var(--surface-hover);")
             txt.style("font-size: 13px; font-weight: bold; color: var(--accent);" if act else "font-size: 13px; color: var(--text-muted);")
             if ico is not none:
                 ico.style("width: 15px; height: 15px; color: var(--accent);" if act else "width: 15px; height: 15px; color: var(--text-muted);")
         elif variant == "boxed":
             btn.style("display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--accent);" if act else "display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border);")
+            btn.hover_style("background: var(--surface);" if act else "background: var(--surface-hover);")
             txt.style("font-size: 13px; font-weight: bold; color: var(--text);" if act else "font-size: 13px; color: var(--text-muted);")
             if ico is not none:
                 ico.style("width: 15px; height: 15px; color: var(--accent);" if act else "width: 15px; height: 15px; color: var(--text-muted);")
         elif variant == "vertical":
             btn.style("display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--accent);" if act else "display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; background: transparent;")
+            btn.hover_style("background: var(--surface-2);" if act else "background: var(--surface-hover);")
             txt.style("font-size: 13px; font-weight: bold; color: var(--text);" if act else "font-size: 13px; color: var(--text-muted);")
             if ico is not none:
                 ico.style("width: 15px; height: 15px; color: var(--accent);" if act else "width: 15px; height: 15px; color: var(--text-muted);")
         else:
             btn.style("display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 8px; background: var(--accent);" if act else "display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 8px; background: transparent;")
+            btn.hover_style("background: var(--accent-hover);" if act else "background: var(--surface-hover);")
             txt.style("font-size: 13px; font-weight: bold; color: #ffffff;" if act else "font-size: 13px; font-weight: bold; color: var(--text-muted);")
             if ico is not none:
                 ico.style("width: 15px; height: 15px; color: #ffffff;" if act else "width: 15px; height: 15px; color: var(--text-muted);")

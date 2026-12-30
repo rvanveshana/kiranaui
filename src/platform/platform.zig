@@ -68,6 +68,7 @@ pub const HeadlessWindow = struct {
         self.is_open = false;
     }
     pub fn setTitle(_: *HeadlessWindow, _: []const u8) void {}
+    pub fn setIconRgba(_: *HeadlessWindow, _: []const u8, _: u32, _: u32) void {}
     pub fn setCursor(_: *HeadlessWindow, _: CursorKind) void {}
     pub fn setDragQuery(_: *HeadlessWindow, _: ?*anyopaque, _: ?DragQueryFn) void {}
     pub fn minimize(_: *HeadlessWindow) void {}

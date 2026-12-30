@@ -110,6 +110,9 @@ class App:
         call_ptr_cstr_i64(self.lib, "kui_app_set_title", self.handle, title)
         return self
 
+    def set_icon(path: str) -> bool:
+        return call_ptr_cstr_i64(self.lib, "kui_app_set_icon", self.handle, path) == 1
+
     def set_var(name: str, value: str):
         call_ptr_cstr_cstr_i64(self.lib, "kui_app_set_var", self.handle, name, value)
         return self

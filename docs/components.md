@@ -5,7 +5,7 @@ All components are re-exported from `kiranaui.components` and adapt automaticall
 ## 1. Cross-OS Frameless Chrome, Cascading Menus & Context Menus
 
 - **`WindowHeader(app, title, left_children, center_children, right_children, height=42, show_controls=true)`**
-  - Frameless cross-OS title bar with draggable regions, double-click maximize/restore, Aero Snap, 8-way resize, and SVG Minimize / Maximize / Close buttons.
+  - Frameless cross-OS title bar with draggable regions, double-click maximize/restore, Aero Snap, 8-way resize, built-in taskbar/Alt-Tab brand icon (customizable via `app.set_icon("path/to/logo.png")`), and SVG Minimize / Maximize / Close buttons.
 - **`MenuBar(app, menus)`**
   - Horizontal menu bar with dropdown panels (`menubar.overlay_host()`), icons, shortcut hints (`Ctrl+S`), dividers (`{"sep": true}`), and **cascading submenus** via `"submenu": [...]`.
 - **`ContextMenu(app, items, test_id="context-menu")`**

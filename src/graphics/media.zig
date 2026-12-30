@@ -14,21 +14,35 @@ const has_stbi = builtin.os.tag != .freestanding;
 extern "c" fn kui_img_load(path: [*:0]const u8, out_w: *c_int, out_h: *c_int) ?[*]u8;
 extern "c" fn kui_img_free(pixels: ?[*]u8) void;
 
-pub fn loadImageFile(allocator: std.mem.Allocator, node: *Node, path: []const u8) !bool {
-    if (!has_stbi or path.len == 0 or path.len >= 1023) return false;
+pub const DecodedImage = struct {
+    rgba: []u8,
+    w: u32,
+    h: u32,
+};
+
+pub fn decodeImageFile(allocator: std.mem.Allocator, path: []const u8) !?DecodedImage {
+    if (!has_stbi or path.len == 0 or path.len >= 1023) return null;
     var pbuf: [1024]u8 = undefined;
     @memcpy(pbuf[0..path.len], path);
     pbuf[path.len] = 0;
     var w: c_int = 0;
     var h: c_int = 0;
-    const raw = kui_img_load(pbuf[0..path.len :0].ptr, &w, &h) orelse return false;
+    const raw = kui_img_load(pbuf[0..path.len :0].ptr, &w, &h) orelse return null;
     defer kui_img_free(raw);
-    if (w <= 0 or h <= 0) return false;
+    if (w <= 0 or h <= 0) return null;
     const nbytes: usize = @intCast(w * h * 4);
-    try node.media_rgba.resize(allocator, nbytes);
-    @memcpy(node.media_rgba.items, raw[0..nbytes]);
-    node.media_w = @intCast(w);
-    node.media_h = @intCast(h);
+    const copy = try allocator.alloc(u8, nbytes);
+    @memcpy(copy, raw[0..nbytes]);
+    return .{ .rgba = copy, .w = @intCast(w), .h = @intCast(h) };
+}
+
+pub fn loadImageFile(allocator: std.mem.Allocator, node: *Node, path: []const u8) !bool {
+    const img = (try decodeImageFile(allocator, path)) orelse return false;
+    defer allocator.free(img.rgba);
+    try node.media_rgba.resize(allocator, img.rgba.len);
+    @memcpy(node.media_rgba.items, img.rgba);
+    node.media_w = img.w;
+    node.media_h = img.h;
     return true;
 }
 

@@ -10,16 +10,36 @@ def _key_code_to_name(code: int) -> str:
         return "left"
     if code == -2:
         return "right"
+    if code == -5:
+        return "delete"
     if code == -7:
         return "enter"
     if code == -8 or code == 27:
         return "esc"
+    if code == -9 or code == 8:
+        return "backspace"
     if code == -10:
         return "up"
     if code == -11:
         return "down"
+    if code == -12 or code == 1:
+        return "ctrl+a"
+    if code == 2:
+        return "ctrl+b"
     if code == 11:
         return "ctrl+k"
+    if code == 25:
+        return "ctrl+y"
+    if code == 26:
+        return "ctrl+z"
+    if code == 32:
+        return "space"
+    if code == 43:
+        return "+"
+    if code == 45:
+        return "-"
+    if code == 61:
+        return "="
     if code == 92:
         return "\\"
     c = code

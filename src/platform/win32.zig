@@ -254,6 +254,7 @@ pub const Win32Window = struct {
                     0x24 => if (shift_down) .shift_home else .home,
                     0x23 => if (shift_down) .shift_end else .end,
                     0x2E => .delete,
+                    0x08 => .backspace,
                     0x09 => .tab,
                     0x0D => .enter,
                     0x1B => .escape,

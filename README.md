@@ -1,8 +1,12 @@
 # KiranaUI
 
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-14b8a6.svg)](https://rvanveshana.github.io/kiranaui/) [![Sponsor: RV Anveshana](https://img.shields.io/badge/sponsor-RV%20Anveshana-8b5cf6.svg)](https://rvanveshana.com)
+
+**Author:** Ravikirana Byadarahalli · **Sponsor:** [RV Anveshana](https://rvanveshana.com) · **[Documentation & API Reference](https://rvanveshana.github.io/kiranaui/)**
+
 > **Reactive, CSS-styled, OS-independent native desktop UI engine** built from scratch in pure Zig — zero Electron, zero WebView, zero Qt/GTK/WinUI widget dependencies.
 
-## Highlights (v0.5.0)
+## Highlights
 
 - **Zero-Arg Native Launch & Auto Library Loader**: `App("My App", 1140, 760, "dark")` automatically discovers `kiranaui.dll` / `libkiranaui.so` / `libkiranaui.dylib` next to the `.exe` or in `zig-out/bin/` — run `.\studio_app.exe` with **zero CLI arguments**.
 - **Zero-Bloat Lazy `PageRouter` for Huge Apps**: Enterprise apps with 50+ pages mount **only the active page's UI tree** while keeping all user state alive in lightweight `Signals` (~1 KB). Switching pages destroys hidden UI subtrees, recycles Zig node slots, and cleans up FFI callbacks — keeping RAM flat (`~11 MB`) and idle CPU at `0.0%`.
@@ -66,3 +70,12 @@ kirana run examples/studio_app/main.krn
 kirana build examples/studio_app/main.krn -o zig-out/bin/studio_app.exe
 ./zig-out/bin/studio_app.exe
 ```
+
+---
+
+## Documentation, Author & Sponsor
+
+- **Documentation & API Reference**: [https://rvanveshana.github.io/kiranaui/](https://rvanveshana.github.io/kiranaui/)
+- **Author**: Ravikirana Byadarahalli
+- **Sponsored by**: **[RV Anveshana](https://rvanveshana.com)** ([https://rvanveshana.com](https://rvanveshana.com))
+- **License**: MIT

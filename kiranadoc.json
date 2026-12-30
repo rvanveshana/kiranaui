@@ -1,14 +1,19 @@
-﻿{
-  "name": "KiranaUI",
-  "version": "v0.5.0",
-  "versions": ["v0.5.0", "latest"],
-  "description": "Native Cross-OS Reactive Desktop UI Framework for KiranaLang.",
-  "repoUrl": "https://github.com/rvanveshana/kiranaui",
-  "baseUrl": "https://rvanveshana.github.io/kiranaui",
-  "docsDir": "docs",
-  "sources": ["lib"],
-  "outDir": "site",
-  "accent": "#14b8a6",
-  "customCssPath": "",
-  "customFooterHtml": "KiranaUI · Built with KiranaDoc"
+{
+    "name":  "KiranaUI",
+    "version":  "v0.1",
+    "versions":  [
+                     "latest",
+                     "v0.1"
+                 ],
+    "versionGranularity":  "minor",
+    "description":  "Zero-WebView, reactive CSS-styled native desktop UI engine for KiranaLang.",
+    "repoUrl":  "https://github.com/rvanveshana/kiranaui",
+    "baseUrl":  "https://rvanveshana.github.io/kiranaui",
+    "docsDir":  "docs",
+    "sources":  [
+                    "lib"
+                ],
+    "outDir":  "site",
+    "accent":  "#14b8a6",
+    "customFooterHtml":  "Built with KiranaDoc \u0026middot; Author: Ravikirana Byadarahalli \u0026middot; Sponsored by \u003ca href=\"https://rvanveshana.com\" target=\"_blank\" rel=\"noopener\"\u003eRV Anveshana\u003c/a\u003e"
 }

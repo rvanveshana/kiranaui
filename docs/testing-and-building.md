@@ -39,9 +39,9 @@ zig build test --summary all
 
 # 2. KiranaUI reactive, OOP lifecycle, controls, 9 charts, media & full studio suites
 # PowerShell (Windows):
-$env:KIRANA_LIB_DIRS = "$PWD\bindings\kirana;$PWD\examples\studio_app"
+$env:KIRANA_LIB_DIRS = "$PWD\lib;$PWD\examples\studio_app"
 # Bash / zsh (Linux / macOS):
-# export KIRANA_LIB_DIRS="$PWD/bindings/kirana:$PWD/examples/studio_app"
+# export KIRANA_LIB_DIRS="$PWD/lib:$PWD/examples/studio_app"
 
 kirana test tests/reactive_test.krn
 kirana test tests/lifecycle_test.krn
@@ -60,7 +60,7 @@ With KiranaLang's AOT `RtObject` backend and KiranaUI's automatic shared library
 zig build -Doptimize=ReleaseFast
 
 # 2. Compile the modular Studio App directly beside the shared library
-$env:KIRANA_LIB_DIRS = "$PWD\bindings\kirana"
+$env:KIRANA_LIB_DIRS = "$PWD\lib"
 kirana build examples/studio_app/main.krn -o zig-out/bin/studio_app.exe
 
 # 3. Launch native desktop app with ZERO arguments!

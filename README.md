@@ -55,11 +55,11 @@ zig build wasm
 
 # 2. Launch the Modular Studio App (zero DLL path argument!)
 # PowerShell (Windows):
-$env:KIRANA_LIB_DIRS = "$PWD\bindings\kirana"
+$env:KIRANA_LIB_DIRS = "$PWD\lib"
 kirana run examples/studio_app/main.krn
 
 # Bash / zsh (Linux / macOS):
-# export KIRANA_LIB_DIRS="$PWD/bindings/kirana"
+# export KIRANA_LIB_DIRS="$PWD/lib"
 # kirana run examples/studio_app/main.krn
 
 # 3. Compile directly to a standalone native executable & launch with ZERO arguments!

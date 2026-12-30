@@ -4,7 +4,7 @@
   "entry": "examples/studio_app/main.krn",
   "language": "en",
   "paths": {
-    "src": "bindings/kirana",
+    "src": "lib",
     "deps": ".kirana/deps",
     "devDeps": ".kirana/dev_deps",
     "tests": "tests",

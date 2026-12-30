@@ -21,7 +21,7 @@ class WindowControls(Element):
             _make_win_ctrl(app, "maximize", "win-btn-max", "var(--surface-hover)", lambda: app.toggle_maximize()),
             _make_win_ctrl(app, "x", "win-btn-close", "#e81123", lambda: app.close_window(), true)
         ], "height: 100%; align-items: stretch;")
-        super.__init__(app, controls.node())
+        super.__init__(app, controls)
 
 class WindowHeader(Element):
     def __init__(app, title: str = "", left_children = none, center_children = none, right_children = none, height: int = 42, show_controls: bool = true):

@@ -1,0 +1,62 @@
+# kirana: language=en
+# cli/template_engine.krn — Pure-Kirana Template Loader & Identifier Case Converter (VM & Native AOT).
+
+def _is_sep(ch: str) -> bool:
+    return ch == "_" or ch == "-" or ch == " " or ch == "."
+
+def to_snake(raw: str) -> str:
+    s = raw.strip()
+    out = ""
+    i = 0
+    while i < s.length():
+        ch = s[i:i + 1]
+        if _is_sep(ch):
+            if out.length() > 0 and out[out.length() - 1:out.length()] != "_":
+                out = out + "_"
+        else:
+            low = ch.lower()
+            if ch != low and out.length() > 0 and out[out.length() - 1:out.length()] != "_":
+                out = out + "_" + low
+            else:
+                out = out + low
+        i = i + 1
+    return out if out != "" else "app"
+
+def to_pascal(raw: str) -> str:
+    sn = to_snake(raw)
+    out = ""
+    cap = true
+    i = 0
+    while i < sn.length():
+        ch = sn[i:i + 1]
+        if ch == "_":
+            cap = true
+        else:
+            out = out + (ch.upper() if cap else ch)
+            cap = false
+        i = i + 1
+    return out if out != "" else "App"
+
+def render_template(tmpl: str, vars: dict) -> str:
+    out = tmpl
+    for k in vars.keys():
+        token = "{{" + str(k) + "}}"
+        out = out.replace(token, str(vars[k]))
+    return out
+
+def ensure_dir(path: str):
+    if path == "" or path == "." or __kirana_file_exists(path):
+        return none
+    parent = __kirana_dirname(path)
+    if parent != "" and parent != path and not __kirana_file_exists(parent):
+        ensure_dir(parent)
+    if not __kirana_file_exists(path):
+        __kirana_file_mkdir(path)
+
+def write_rendered(templates_root: str, tmpl_rel: str, dst_path: str, vars: dict):
+    src_path = __kirana_path_join(templates_root, tmpl_rel)
+    raw = __kirana_read_text(src_path)
+    rendered = render_template(raw, vars)
+    parent = __kirana_dirname(dst_path)
+    ensure_dir(parent)
+    __kirana_write_text(dst_path, rendered)

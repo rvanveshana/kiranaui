@@ -1,0 +1,50 @@
+# kirana: language=en
+# tests/scaffolder_test.krn — End-to-End Verification for KiranaUI CLI Scaffolder (VM & AOT).
+
+from commands.new_cmd import run_new_project
+from commands.generate_cmd import run_generate
+
+def _assert_contains(path: str, needle: str):
+    if not __kirana_file_exists(path):
+        raise "Expected generated file missing: " + path
+    body = __kirana_read_text(path)
+    if body.find(needle) < 0:
+        raise "Expected '" + needle + "' in " + path
+
+def main():
+    base = ".kirana/artifacts/scaffolder_test"
+    tpl = "cli/templates"
+
+    # 1. Test Tier 1 minimal template
+    min_root = run_new_project(tpl, "quick-tool", "minimal", base)
+    _assert_contains(__kirana_path_join(min_root, "kirana.json"), "QuickTool")
+    _assert_contains(__kirana_path_join(min_root, "main.krn"), "App(\"QuickTool\"")
+
+    # 2. Test Tier 2 standard app + all 5 Angular-style schematics
+    app_root = run_new_project(tpl, "photo-desk", "app", base)
+    _assert_contains(__kirana_path_join(app_root, "src/main.krn"), "from views.shell import mount_shell")
+    _assert_contains(__kirana_path_join(app_root, "src/views/home_view.krn"), "PhotoDesk")
+
+    run_generate(tpl, "view", "analytics", app_root)
+    run_generate(tpl, "component", "metric-card", app_root)
+    run_generate(tpl, "service", "export", app_root)
+    run_generate(tpl, "store", "filters", app_root)
+    run_generate(tpl, "model", "album", app_root)
+
+    _assert_contains(__kirana_path_join(app_root, "src/views/analytics_view.krn"), "build_analytics_view")
+    _assert_contains(__kirana_path_join(app_root, "src/components/metric_card.krn"), "class MetricCard")
+    _assert_contains(__kirana_path_join(app_root, "src/services/export_service.krn"), "class ExportService")
+    _assert_contains(__kirana_path_join(app_root, "tests/export_service_test.krn"), "ExportService")
+    _assert_contains(__kirana_path_join(app_root, "src/stores/filters_store.krn"), "class FiltersStore")
+    _assert_contains(__kirana_path_join(app_root, "src/models/album.krn"), "album_model")
+
+    # 3. Verify custom non-restrictive kirana.json schematics paths are honored!
+    custom_root = run_new_project(tpl, "custom-layout", "studio", base)
+    custom_manifest = "{\"name\":\"custom\",\"paths\":{\"src\":\"app\"},\"schematics\":{\"views\":\"app/pages\"}}"
+    __kirana_write_text(__kirana_path_join(custom_root, "kirana.json"), custom_manifest)
+    run_generate(tpl, "view", "billing", custom_root)
+    _assert_contains(__kirana_path_join(custom_root, "app/pages/billing_view.krn"), "build_billing_view")
+
+    print("KiranaUI Scaffolder OK | minimal + app + studio + 5 schematics + custom kirana.json paths PASS")
+
+main()

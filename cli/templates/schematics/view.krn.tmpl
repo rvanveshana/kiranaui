@@ -1,0 +1,9 @@
+# kirana: language=en
+# src/views/{{snake_name}}_view.krn — {{PascalName}} View
+
+from kiranaui.element import Element
+
+def build_{{snake_name}}_view(app, store):
+    root = app.box("flex: 1; flex-direction: column; padding: 20; gap: 14; background: var(--bg);")
+    root.add(app.text("{{PascalName}}", "font-size: 18; font-weight: bold; color: var(--text);"))
+    return Element(app, root)

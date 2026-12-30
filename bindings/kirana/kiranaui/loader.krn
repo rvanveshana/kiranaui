@@ -19,13 +19,19 @@ def open_kiranaui_library(explicit_path: str = "") -> int:
     if explicit_path != "":
         candidates.append(explicit_path)
     candidates.append("kiranaui.dll")
+    candidates.append("dist/lib/kiranaui.dll")
+    candidates.append("dist/kiranaui.dll")
+    candidates.append(".kirana/deps/kiranaui.dll")
     candidates.append("zig-out/bin/kiranaui.dll")
+    candidates.append("../dist/lib/kiranaui.dll")
     candidates.append("../zig-out/bin/kiranaui.dll")
     candidates.append("../../zig-out/bin/kiranaui.dll")
     candidates.append("bin/kiranaui.dll")
     candidates.append("libkiranaui.so")
+    candidates.append("dist/lib/libkiranaui.so")
     candidates.append("zig-out/lib/libkiranaui.so")
     candidates.append("libkiranaui.dylib")
+    candidates.append("dist/lib/libkiranaui.dylib")
     candidates.append("zig-out/lib/libkiranaui.dylib")
 
     for path in candidates:

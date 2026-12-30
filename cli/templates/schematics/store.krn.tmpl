@@ -1,0 +1,13 @@
+# kirana: language=en
+# src/stores/{{snake_name}}_store.krn — Reactive Signals Store
+
+class {{PascalName}}Store:
+    def __init__(app):
+        self.app = app
+        self.loading = app.signal(false)
+        self.items = app.signal([])
+        self.error = app.signal("")
+
+    def set_items(next_items: list):
+        self.items.set(next_items)
+        self.loading.set(false)

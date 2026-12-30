@@ -1,0 +1,15 @@
+# kirana: language=en
+# tests/{{snake_name}}_service_test.krn — Unit Test for {{PascalName}}Service
+
+from services.{{snake_name}}_service import {{PascalName}}Service
+
+def main():
+    svc = {{PascalName}}Service()
+    if not svc.is_ready():
+        raise "{{PascalName}}Service not ready"
+    res = svc.process({"ping": 1})
+    if not res["ok"]:
+        raise "{{PascalName}}Service process failed"
+    print("{{PascalName}}Service test PASS")
+
+main()

@@ -10,8 +10,8 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .link_libc = true,
     });
-    core_mod.addIncludePath(b.path("third_party"));
-    core_mod.addCSourceFile(.{ .file = b.path("third_party/stb_impl.c"), .flags = &.{"-O2"} });
+    core_mod.addIncludePath(b.path("vendor"));
+    core_mod.addCSourceFile(.{ .file = b.path("vendor/stb_impl.c"), .flags = &.{"-O2"} });
     core_mod.addAnonymousImport("noto_regular", .{ .root_source_file = b.path("assets/fonts/NotoSans-Regular.ttf") });
     core_mod.addAnonymousImport("noto_bold", .{ .root_source_file = b.path("assets/fonts/NotoSans-Bold.ttf") });
     if (target.result.os.tag == .windows) {

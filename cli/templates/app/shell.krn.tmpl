@@ -1,0 +1,20 @@
+# kirana: language=en
+# src/views/shell.krn — Root App Shell & Zero-Bloat PageRouter
+
+from kiranaui.navigation import PageRouter
+from views.home_view import build_home_view
+
+def mount_shell(app, store):
+    root = app.box("width: 100%; height: 100%; flex-direction: column; background: var(--bg);")
+    header = app.box("width: 100%; height: 48; flex-direction: row; align-items: center; justify-content: space-between; padding: 0 16; background: var(--surface); border-bottom: 1px solid var(--border);")
+    header.add(app.text("{{PascalName}}", "font-size: 15; font-weight: bold; color: var(--text);"))
+    status_lbl = app.text("", "font-size: 12; color: var(--text-muted);")
+    app.effect(lambda: status_lbl.text(store.status_msg.get()))
+    header.add(status_lbl)
+
+    router = PageRouter(app, store.route, [
+        ["home", lambda: build_home_view(app, store)]
+    ])
+    root.add(header).add(router.node())
+    app.mount(root)
+    return router

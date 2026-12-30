@@ -1,0 +1,38 @@
+# kirana: language=en
+# cli/commands/new_cmd.krn — `kiranaui new <app_name> [--template minimal|app|studio] [--dir <base>]`
+
+from template_engine import to_snake, to_pascal, ensure_dir, write_rendered
+
+def run_new_project(templates_root: str, app_name: str, template: str = "app", base_dir: str = ".") -> str:
+    snake = to_snake(app_name)
+    pascal = to_pascal(app_name)
+    vars = {"snake_name": snake, "PascalName": pascal, "name": app_name}
+
+    root = __kirana_path_join(base_dir, snake)
+    ensure_dir(root)
+
+    if template == "minimal":
+        write_rendered(templates_root, "minimal/kirana.json.tmpl", __kirana_path_join(root, "kirana.json"), vars)
+        write_rendered(templates_root, "minimal/main.krn.tmpl", __kirana_path_join(root, "main.krn"), vars)
+        write_rendered(templates_root, "app/gitignore.tmpl", __kirana_path_join(root, ".gitignore"), vars)
+        return root
+
+    # Standard Tier 2 (`app`) or Tier 3 (`studio`) modular layout
+    for sub in ["assets", "docs", "tests", "src/config", "src/models", "src/services", "src/stores", "src/components", "src/views"]:
+        ensure_dir(__kirana_path_join(root, sub))
+
+    write_rendered(templates_root, "app/kirana.json.tmpl", __kirana_path_join(root, "kirana.json"), vars)
+    write_rendered(templates_root, "app/gitignore.tmpl", __kirana_path_join(root, ".gitignore"), vars)
+    write_rendered(templates_root, "app/main.krn.tmpl", __kirana_path_join(root, "src/main.krn"), vars)
+    write_rendered(templates_root, "app/settings.krn.tmpl", __kirana_path_join(root, "src/config/settings.krn"), vars)
+    write_rendered(templates_root, "app/app_store.krn.tmpl", __kirana_path_join(root, "src/stores/app_store.krn"), vars)
+
+    if template == "studio":
+        write_rendered(templates_root, "studio/shell.krn.tmpl", __kirana_path_join(root, "src/views/shell.krn"), vars)
+        wvars = {"snake_name": "workspace", "PascalName": "Workspace", "name": "workspace"}
+        write_rendered(templates_root, "schematics/view.krn.tmpl", __kirana_path_join(root, "src/views/workspace_view.krn"), wvars)
+    else:
+        write_rendered(templates_root, "app/shell.krn.tmpl", __kirana_path_join(root, "src/views/shell.krn"), vars)
+        write_rendered(templates_root, "app/home_view.krn.tmpl", __kirana_path_join(root, "src/views/home_view.krn"), vars)
+
+    return root

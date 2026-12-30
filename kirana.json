@@ -1,8 +1,16 @@
 {
   "name": "kiranaui",
-  "version": "0.2.0",
-  "entry": "examples/task_studio.krn",
+  "version": "0.5.0",
+  "entry": "examples/studio_app/main.krn",
+  "language": "en",
   "paths": {
-    "src": "bindings/kirana"
+    "src": "bindings/kirana",
+    "deps": ".kirana/deps",
+    "devDeps": ".kirana/dev_deps",
+    "tests": "tests",
+    "out": "dist"
+  },
+  "build": {
+    "binName": "studio_app"
   }
 }

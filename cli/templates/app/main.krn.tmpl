@@ -1,0 +1,15 @@
+# kirana: language=en
+# {{PascalName}} — Application Entrypoint (Thin Bootstrap)
+
+from kiranaui import App
+from config.settings import APP_TITLE, WINDOW_WIDTH, WINDOW_HEIGHT, DEFAULT_THEME
+from stores.app_store import AppStore
+from views.shell import mount_shell
+
+def main():
+    with App(APP_TITLE, WINDOW_WIDTH, WINDOW_HEIGHT, DEFAULT_THEME) as app:
+        store = AppStore(app)
+        mount_shell(app, store)
+        app.run()
+
+main()

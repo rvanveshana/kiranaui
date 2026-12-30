@@ -41,6 +41,7 @@ examples/
 | [Components & Media](docs/components.md) | Text selection & right-click menu, cascading submenus, 4 `TabBar` variants, `PageRouter`, 38+ controls |
 | [Charts & Dashboards](docs/charts-and-dashboards.md) | All 9 interactive Plotly-style charts, `Sparkline`, `KpiCard`, hover tooltips & `NODE_CANVAS` |
 | [Studio Widgets & Virtualization](docs/studio-and-virtualization.md) | `VirtualGrid` (10k+ items), synced `ImageViewport`, `HistogramView`, `CommandPalette`, `ShortcutManager`, OS dialogs |
+| [CLI Scaffolder (`new` & `generate`)](docs/cli-scaffolder.md) | Angular-style project templates (`minimal`, `app`, `studio`) & schematic generators honoring `kirana.json` |
 | [Use Cases & Advantages](docs/use-cases-and-advantages.md) | Benchmarks vs Electron/Tauri/Qt/Flutter, zero-WebView architecture & polyglot C-ABI |
 | [Testing & Building `.exe`](docs/testing-and-building.md) | Headless `TestDriver`, zero-arg `kirana build` standalone `.exe`, Python & WASM |
 

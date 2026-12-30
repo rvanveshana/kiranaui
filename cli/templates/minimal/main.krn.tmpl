@@ -1,0 +1,19 @@
+# kirana: language=en
+# {{PascalName}} — Minimal KiranaUI Application
+
+from kiranaui import App
+
+def main():
+    with App("{{PascalName}}", 720, 480, "dark") as app:
+        count = app.signal(0)
+        root = app.box("width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 14; background: var(--bg);")
+        title = app.text("{{PascalName}}", "font-size: 22; font-weight: bold; color: var(--text);")
+        readout = app.text("Count: 0", "font-size: 16; color: var(--accent);")
+        btn = app.button("Increment", "height: 36; padding: 0 18; background: var(--accent); color: #ffffff; border-radius: 8; font-weight: bold;")
+        btn.on_click(lambda ev, nid: count.set(count.get() + 1))
+        app.effect(lambda: readout.text("Count: " + str(count.get())))
+        root.add(title).add(readout).add(btn)
+        app.mount(root)
+        app.run()
+
+main()

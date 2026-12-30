@@ -1,0 +1,13 @@
+# kirana: language=en
+# src/stores/app_store.krn — Reactive Signals Store (Bridges Services -> Views)
+
+class AppStore:
+    def __init__(app):
+        self.app = app
+        self.route = app.signal("home")
+        self.status_msg = app.signal("Ready")
+        self.counter = app.signal(0)
+
+    def increment():
+        self.counter.set(self.counter.get() + 1)
+        self.status_msg.set("Updated count to " + str(self.counter.get()))

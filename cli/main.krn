@@ -1,0 +1,58 @@
+# kirana: language=en
+# cli/main.krn — KiranaUI Scaffolder CLI (`new`, `generate` / `g`).
+
+from kirana.sys import argv
+from commands.new_cmd import run_new_project
+from commands.generate_cmd import run_generate
+
+def _flag_value(args: list, flag: str, fallback: str) -> str:
+    i = 0
+    while i < args.length():
+        if args[i] == flag and i + 1 < args.length():
+            return args[i + 1]
+        i = i + 1
+    return fallback
+
+def _discover_templates_dir(explicit: str) -> str:
+    if explicit != "" and __kirana_file_exists(explicit):
+        return explicit
+    for cand in ["cli/templates", "templates", "../cli/templates"]:
+        if __kirana_file_exists(cand):
+            return cand
+    raise "KiranaUI CLI: templates directory not found (pass --templates <dir>)"
+
+def _print_help():
+    print("KiranaUI Scaffolder CLI")
+    print("  new <app_name> [--template minimal|app|studio] [--dir <base>]")
+    print("  g | generate <view|component|service|store|model> <name> [--dir <project>]")
+
+def main():
+    args = argv()
+    if args.length() < 1 or args[0] == "--help" or args[0] == "-h":
+        _print_help()
+        return none
+
+    cmd = args[0].lower()
+    tpl_root = _discover_templates_dir(_flag_value(args, "--templates", ""))
+
+    if cmd == "new":
+        if args.length() < 2:
+            raise "Usage: kiranaui new <app_name> [--template minimal|app|studio]"
+        tpl = _flag_value(args, "--template", "app")
+        base_dir = _flag_value(args, "--dir", ".")
+        created_root = run_new_project(tpl_root, args[1], tpl, base_dir)
+        print("Created KiranaUI project (" + tpl + "): " + created_root)
+        return none
+
+    if cmd == "g" or cmd == "generate":
+        if args.length() < 3:
+            raise "Usage: kiranaui g <view|component|service|store|model> <name>"
+        proj_dir = _flag_value(args, "--dir", ".")
+        files = run_generate(tpl_root, args[1], args[2], proj_dir)
+        for f in files:
+            print("Generated: " + f)
+        return none
+
+    _print_help()
+
+main()

@@ -1,0 +1,11 @@
+# kirana: language=en
+# src/models/{{snake_name}}.krn — KiranaDB Declarative ORM Model (Zero UI Imports)
+
+from kiranadb import Model, CharField, IntField
+
+def {{snake_name}}_model() -> Model:
+    return Model("{{snake_name}}s", [
+        CharField("id", primary_key=true),
+        CharField("name", index=true),
+        IntField("created_at", default=0)
+    ])

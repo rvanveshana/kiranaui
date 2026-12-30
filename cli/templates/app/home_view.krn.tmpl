@@ -1,0 +1,16 @@
+# kirana: language=en
+# src/views/home_view.krn — Home View (Thin Layout Binding Reactive Store)
+
+from kiranaui.element import Element
+
+def build_home_view(app, store):
+    root = app.box("flex: 1; flex-direction: column; padding: 24; gap: 16; background: var(--bg);")
+    card = app.box("flex-direction: column; gap: 12; padding: 20; background: var(--surface); border: 1px solid var(--border); border-radius: 12;")
+    card.add(app.text("Welcome to {{PascalName}}", "font-size: 20; font-weight: bold; color: var(--text);"))
+    val_lbl = app.text("", "font-size: 14; color: var(--accent);")
+    app.effect(lambda: val_lbl.text("Counter: " + str(store.counter.get())))
+    btn = app.button("Increment", "height: 36; width: 140; background: var(--accent); color: #ffffff; border-radius: 8; font-weight: bold;")
+    btn.on_click(lambda ev, nid: store.increment())
+    card.add(val_lbl).add(btn)
+    root.add(card)
+    return Element(app, root)

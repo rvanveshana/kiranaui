@@ -1,0 +1,12 @@
+# kirana: language=en
+# src/services/{{snake_name}}_service.krn — Pure Business Logic Service (Zero UI Imports)
+
+class {{PascalName}}Service:
+    def __init__():
+        self._ready = true
+
+    def is_ready() -> bool:
+        return self._ready
+
+    def process(payload: dict) -> dict:
+        return {"ok": true, "service": "{{snake_name}}", "input": payload}

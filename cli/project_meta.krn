@@ -1,0 +1,45 @@
+# kirana: language=en
+# cli/project_meta.krn — Dynamic `kirana.json` Path & Schematics Discovery (Zero Hardcoded Folders).
+
+from kirana.json import decode as json_decode
+
+def resolve_project_paths(project_dir: str) -> dict:
+    paths = {
+        "src": "src",
+        "tests": "tests",
+        "out": "dist",
+        "views": "src/views",
+        "components": "src/components",
+        "services": "src/services",
+        "stores": "src/stores",
+        "models": "src/models"
+    }
+    manifest_path = __kirana_path_join(project_dir, "kirana.json")
+    if not __kirana_file_exists(manifest_path):
+        return paths
+
+    raw = __kirana_read_text(manifest_path)
+    data = json_decode(raw)
+    if type(data) != "dict":
+        return paths
+
+    if data.contains("paths") and type(data["paths"]) == "dict":
+        p = data["paths"]
+        if p.contains("src"):
+            paths["src"] = str(p["src"])
+            paths["views"] = __kirana_path_join(paths["src"], "views")
+            paths["components"] = __kirana_path_join(paths["src"], "components")
+            paths["services"] = __kirana_path_join(paths["src"], "services")
+            paths["stores"] = __kirana_path_join(paths["src"], "stores")
+            paths["models"] = __kirana_path_join(paths["src"], "models")
+        if p.contains("tests"):
+            paths["tests"] = str(p["tests"])
+        if p.contains("out"):
+            paths["out"] = str(p["out"])
+
+    if data.contains("schematics") and type(data["schematics"]) == "dict":
+        sc = data["schematics"]
+        for key in ["views", "components", "services", "stores", "models"]:
+            if sc.contains(key):
+                paths[key] = str(sc[key])
+    return paths

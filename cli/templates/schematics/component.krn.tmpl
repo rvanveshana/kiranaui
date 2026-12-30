@@ -1,0 +1,14 @@
+# kirana: language=en
+# src/components/{{snake_name}}.krn — Reusable {{PascalName}} Component
+
+from kiranaui.element import Element
+
+class {{PascalName}}(Element):
+    def __init__(app, label: str = "{{PascalName}}", on_action = none):
+        root = app.box("flex-direction: row; align-items: center; justify-content: space-between; padding: 10 14; background: var(--surface); border: 1px solid var(--border); border-radius: 8;")
+        root.add(app.text(label, "font-size: 13; color: var(--text);"))
+        if on_action != none:
+            btn = app.button("Run", "height: 26; padding: 0 12; background: var(--accent); color: #ffffff; border-radius: 6; font-size: 11;")
+            btn.on_click(lambda ev, nid: on_action())
+            root.add(btn)
+        super.__init__(app, root)

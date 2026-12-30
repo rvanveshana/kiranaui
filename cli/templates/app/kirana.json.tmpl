@@ -1,0 +1,23 @@
+{
+  "name": "{{snake_name}}",
+  "version": "0.1.0",
+  "entry": "src/main.krn",
+  "language": "en",
+  "paths": {
+    "src": "src",
+    "deps": ".kirana/deps",
+    "devDeps": ".kirana/dev_deps",
+    "tests": "tests",
+    "out": "dist"
+  },
+  "build": {
+    "binName": "{{PascalName}}"
+  },
+  "schematics": {
+    "views": "src/views",
+    "components": "src/components",
+    "services": "src/services",
+    "stores": "src/stores",
+    "models": "src/models"
+  }
+}

@@ -37,6 +37,7 @@ pub const App = struct {
     icon_w: u32 = 0,
     icon_h: u32 = 0,
     on_global_key_cb: i64 = 0,
+    on_close_req_cb: i64 = 0,
     dialog_result: std.ArrayListUnmanaged(u8) = .empty,
     callback: ?CallbackFn = null,
     window: ?platform.Window = null,
@@ -315,7 +316,14 @@ pub const App = struct {
                     self.needs_present = true;
                 },
                 .paint_requested => self.needs_present = true,
-                .close_requested => return false,
+                .close_requested => {
+                    if (self.on_close_req_cb != 0) {
+                        if (self.callback) |cb| cb(self.on_close_req_cb, 10, 0);
+                        self.needs_present = true;
+                    } else {
+                        return false;
+                    }
+                },
             }
         }
         if (!win.is_open) return false;

@@ -180,13 +180,9 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
             win.setCursor(cursor);
         }
         if (app.tree.hovered_node != hit) {
-            if (app.tree.get(app.tree.hovered_node)) |prev| prev.hovered = false;
-            app.tree.hovered_node = hit;
+            app.tree.setHoverChain(hit);
             if (app.tree.get(hit)) |curr| {
-                if (!curr.disabled) {
-                    curr.hovered = true;
-                    app.fireEvent(curr.on_hover_cb, .hover, hit);
-                }
+                if (!curr.disabled) app.fireEvent(curr.on_hover_cb, .hover, hit);
             }
             app.tree.dirty = true;
             app.needs_present = true;

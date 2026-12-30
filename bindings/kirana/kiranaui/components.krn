@@ -13,6 +13,7 @@ from kiranaui.media import Image as _Image, VideoPlayer as _VideoPlayer
 from kiranaui.layout import Column as _Column, Row as _Row, Grid as _Grid, Card as _Card, ScrollView as _ScrollView, Divider as _Divider, Spacer as _Spacer, Sidebar as _Sidebar
 from kiranaui.inputs import Button as _Button, Input as _Input, TextArea as _TextArea, NumberInput as _NumberInput, Checkbox as _Checkbox, Toggle as _Toggle, RadioGroup as _RadioGroup, Slider as _Slider, Select as _Select
 from kiranaui.feedback import Text as _Text, Heading as _Heading, Icon as _Icon, Badge as _Badge, Progress as _Progress, Alert as _Alert, Tabs as _Tabs, NavItem as _NavItem, Accordion as _Accordion, Table as _Table, Modal as _Modal, Toast as _Toast
+from kiranaui.dialogs import Spinner as _Spinner, ModalDialog as _ModalDialog, ConfirmDialog as _ConfirmDialog, ProgressDialog as _ProgressDialog
 from kiranaui.control_flow import Show as _Show, For as _For
 
 def Column(app, children = none, css: str = ""):
@@ -98,6 +99,18 @@ def Table(app, headers, rows, css: str = ""):
 
 def Modal(app, open_sig, title: str, body_children, footer_children = none, test_id: str = "modal"):
     return _Modal(app, open_sig, title, body_children, footer_children, test_id)
+
+def ModalDialog(app, open_sig, title: str, body_children, footer_children = none, close_on_backdrop: bool = true, dismissible: bool = true, width: int = 440, test_id: str = "modal"):
+    return _ModalDialog(app, open_sig, title, body_children, footer_children, close_on_backdrop, dismissible, width, test_id)
+
+def ConfirmDialog(app, open_sig, title: str, message: str, on_confirm, confirm_label: str = "Confirm", cancel_label: str = "Cancel", danger: bool = false, close_on_backdrop: bool = false):
+    return _ConfirmDialog(app, open_sig, title, message, on_confirm, confirm_label, cancel_label, danger, close_on_backdrop)
+
+def ProgressDialog(app, open_sig, title: str, status_sig, pct_sig, cancellable: bool = true, on_cancel = none):
+    return _ProgressDialog(app, open_sig, title, status_sig, pct_sig, cancellable, on_cancel)
+
+def Spinner(app, size: int = 24, color: str = "#14b8a6", active_sig = none):
+    return _Spinner(app, size, color, active_sig)
 
 def Toast(app, message_sig, tone: str = "success", test_id: str = "toast"):
     return _Toast(app, message_sig, tone, test_id)

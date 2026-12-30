@@ -78,6 +78,7 @@ class App:
         self.reactive = create_root()
         self._tick_handlers = []
         self._error_handler = none
+        self._close_handler = none
         call_ptr_cb(self.lib, "kui_app_set_callback", self.handle, self.trampoline, 0)
         apply_theme(self, theme)
 
@@ -156,7 +157,20 @@ class App:
         return self
 
     def close_window():
+        if self._close_handler != none:
+            self._close_handler()
+            return self
         call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 3, 0)
+        return self
+
+    def force_close():
+        call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 3, 0)
+        return self
+
+    def on_close_request(handler):
+        self._close_handler = handler
+        cid = self.registry.register(lambda ev_kind, arg: handler())
+        call_ptr_i64_i64(self.lib, "kui_app_on_close_request", self.handle, cid, 0)
         return self
 
     def is_maximized() -> bool:

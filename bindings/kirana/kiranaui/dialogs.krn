@@ -1,0 +1,141 @@
+# kirana: language=en
+# kiranaui/dialogs.krn — Production Modals (Backdrop/Blocking Props), ConfirmDialog,
+# ProgressDialog with Live Status & Cancel, and Animated SDF Spinner Loader.
+
+from kirana.time import now_ms
+from kiranaui.element import Element
+from kiranaui.layout import Column, Row, Card
+from kiranaui.feedback import Heading, Text, Icon
+
+class Spinner(Element):
+    def __init__(app, size: int = 24, color: str = "#14b8a6", active_sig = none):
+        self.app = app
+        self.size = size
+        self.color = color
+        self.active_sig = active_sig
+        self._last_ms = 0
+        self._phase = 0
+        cv = app.canvas(f"width: {size}px; height: {size}px; background: transparent;")
+        super.__init__(app, cv)
+        self.draw_frame(0)
+        app.on_tick(lambda: self.tick())
+
+    def tick():
+        if not self.mounted:
+            return none
+        if self.active_sig != none and not self.active_sig.get():
+            return none
+        t = now_ms()
+        if t - self._last_ms >= 90:
+            self._last_ms = t
+            self._phase = (self._phase + 1) % 8
+            self.draw_frame(self._phase)
+        return none
+
+    def draw_frame(phase: int):
+        # 8-dot circular orbital loader (pure SDF Canvas, 0% CPU when hidden)
+        pts = [
+            [500, 140], [755, 245], [860, 500], [755, 755],
+            [500, 860], [245, 755], [140, 500], [245, 245]
+        ]
+        cmds = []
+        i = 0
+        while i < 8:
+            dist = (i - phase + 8) % 8
+            alpha = "1.0" if dist == 0 else ("0.75" if dist == 1 else ("0.52" if dist == 2 else ("0.32" if dist == 3 else "0.14")))
+            rad = "110" if dist == 0 else ("95" if dist == 1 else "80")
+            p = pts[i]
+            cmds.append("circle " + str(p[0]) + " " + str(p[1]) + " " + rad + " " + self.color + " " + alpha)
+            i = i + 1
+        self.root.text("\n".join(cmds))
+
+class ModalDialog(Element):
+    def __init__(app, open_sig, title: str, body_children, footer_children = none,
+                 close_on_backdrop: bool = true, dismissible: bool = true, width: int = 440, test_id: str = "modal"):
+        self.open_sig = open_sig
+        self.close_on_backdrop = close_on_backdrop
+        self.dismissible = dismissible
+        self._inside_click = [false]
+
+        hdr_items = [Heading(app, title, 16, "flex: 1;")]
+        if dismissible:
+            xbtn = app.box("width: 28px; height: 28px; border-radius: 6px; align-items: center; justify-content: center; background: transparent;")
+            xbtn.hover_style("background: var(--surface-hover);")
+            xbtn.add(Icon(app, "x", 14, "var(--text-muted)"))
+            xbtn.on_click(lambda ev, nid: open_sig.set(false))
+            hdr_items.append(xbtn)
+
+        card_children = [
+            Row(app, hdr_items, "align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--border);"),
+            Column(app, body_children, "gap: 10px;")
+        ]
+        if footer_children is not none:
+            card_children.append(Row(app, footer_children, "gap: 8px; justify-content: flex-end; padding-top: 8px;"))
+
+        dialog = Card(app, card_children, f"width: {width}px; padding: 18px; gap: 12px; box-shadow: 0px 18px 44px rgba(0, 0, 0, 0.6);")
+        dialog.on_click(lambda ev, nid: self.mark_inside())
+
+        backdrop = app.box("display: none;")
+        backdrop.test_id(test_id)
+        backdrop.add(dialog)
+        backdrop.on_click(lambda ev, nid: self.handle_backdrop_click())
+        super.__init__(app, backdrop)
+
+        self.track_effect(lambda: self.sync_open())
+
+    def mark_inside():
+        self._inside_click[0] = true
+
+    def handle_backdrop_click():
+        if self._inside_click[0]:
+            self._inside_click[0] = false
+            return none
+        if self.close_on_backdrop and self.dismissible:
+            self.open_sig.set(false)
+        return none
+
+    def sync_open():
+        if self.open_sig.get():
+            self.root.style("display: flex; flex-direction: column; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 950; justify-content: center; align-items: center; background: rgba(0, 0, 0, 0.62);")
+        else:
+            self.root.style("display: none;")
+
+def _dlg_btn(app, label: str, bg: str, fg: str, on_click):
+    btn = app.box("height: 32px; padding: 0px 14px; border-radius: 7px; align-items: center; justify-content: center; background: " + bg + ";")
+    btn.hover_style("opacity: 0.9; border: 1px solid var(--accent);")
+    btn.add(app.text(label, "font-size: 12px; font-weight: bold; color: " + fg + ";"))
+    btn.on_click(lambda ev, nid: on_click())
+    return btn
+
+def ConfirmDialog(app, open_sig, title: str, message: str, on_confirm,
+                  confirm_label: str = "Confirm", cancel_label: str = "Cancel",
+                  danger: bool = false, close_on_backdrop: bool = false):
+    def do_confirm():
+        open_sig.set(false)
+        on_confirm()
+
+    c_bg = "var(--danger)" if danger else "var(--accent)"
+    c_fg = "#ffffff" if danger else "#081211"
+    body = [Text(app, message, "font-size: 13px; color: var(--text-muted); white-space: normal;")]
+    footer = [
+        _dlg_btn(app, cancel_label, "var(--surface-2)", "var(--text)", lambda: open_sig.set(false)),
+        _dlg_btn(app, confirm_label, c_bg, c_fg, do_confirm)
+    ]
+    return ModalDialog(app, open_sig, title, body, footer, close_on_backdrop, true, 420, "confirm-dialog")
+
+def ProgressDialog(app, open_sig, title: str, status_sig, pct_sig,
+                   cancellable: bool = true, on_cancel = none):
+    spin = Spinner(app, 26, "#14b8a6", open_sig)
+    status_lbl = Text(app, status_sig, "font-size: 13px; color: var(--text); flex: 1;")
+    pct_lbl = Text(app, lambda: str(pct_sig.get()) + "%", "font-size: 12px; font-weight: bold; color: var(--accent);")
+    pbar = app.progress(100, "width: 100%; height: 10px; border-radius: 5px;")
+    app.effect(lambda: pbar.set_value(int(pct_sig.get())))
+
+    body = [
+        Row(app, [spin, status_lbl, pct_lbl], "align-items: center; gap: 10px;"),
+        pbar
+    ]
+    footer = none
+    if cancellable and on_cancel is not none:
+        footer = [_dlg_btn(app, "Cancel", "var(--surface-2)", "var(--danger)", on_cancel)]
+    return ModalDialog(app, open_sig, title, body, footer, false, false, 440, "progress-dialog")

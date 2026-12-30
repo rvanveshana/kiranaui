@@ -222,6 +222,24 @@ pub const Tree = struct {
         return invalid_node;
     }
 
+    pub fn setHoverChain(self: *Tree, hit: NodeId) void {
+        var p_cur = self.hovered_node;
+        var p_d: usize = 0;
+        while (p_cur != invalid_node and p_d < 32) : (p_d += 1) {
+            const pn = self.get(p_cur) orelse break;
+            pn.hovered = false;
+            p_cur = pn.parent;
+        }
+        self.hovered_node = hit;
+        var n_cur = hit;
+        var n_d: usize = 0;
+        while (n_cur != invalid_node and n_d < 32) : (n_d += 1) {
+            const nn = self.get(n_cur) orelse break;
+            if (!nn.disabled) nn.hovered = true;
+            n_cur = nn.parent;
+        }
+    }
+
     pub fn collectFocusable(self: *const Tree, out: *std.ArrayListUnmanaged(NodeId), allocator: std.mem.Allocator) void {
         if (self.root == invalid_node) return;
         self.collectFocusableRec(self.root, out, allocator);

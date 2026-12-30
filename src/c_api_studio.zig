@@ -29,6 +29,13 @@ export fn kui_app_on_key(raw: ?*anyopaque, cb_id: i64, unused: i64) callconv(.c)
     return 1;
 }
 
+export fn kui_app_on_close_request(raw: ?*anyopaque, cb_id: i64, unused: i64) callconv(.c) i64 {
+    _ = unused;
+    const a = toApp(raw) orelse return 0;
+    a.on_close_req_cb = cb_id;
+    return 1;
+}
+
 export fn kui_app_wakeup(raw: ?*anyopaque) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
     a.tree.dirty = true;

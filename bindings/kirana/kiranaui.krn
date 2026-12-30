@@ -77,8 +77,22 @@ class App:
         self.trampoline = callback_trampoline()
         self.reactive = create_root()
         self._tick_handlers = []
+        self._error_handler = none
         call_ptr_cb(self.lib, "kui_app_set_callback", self.handle, self.trampoline, 0)
         apply_theme(self, theme)
+
+    def on_error(handler):
+        self._error_handler = handler
+        self.registry.set_error_handler(handler)
+        self.reactive.set_error_handler(handler)
+        return self
+
+    def _report_error(err_txt: str):
+        if self._error_handler != none:
+            try:
+                self._error_handler(err_txt)
+            except:
+                pass
 
     def __enter__():
         return self
@@ -318,9 +332,15 @@ class App:
     def run():
         call_ptr_i64(self.lib, "kui_app_open_window", self.handle)
         while call_ptr_i64(self.lib, "kui_app_step", self.handle) == 1:
-            self.registry.dispatch_all()
+            try:
+                self.registry.dispatch_all()
+            except err:
+                self._report_error(str(err))
             for th in self._tick_handlers:
-                th()
+                try:
+                    th()
+                except err:
+                    self._report_error(str(err))
 
     def destroy():
         self.reactive.dispose()

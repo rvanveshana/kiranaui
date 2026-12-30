@@ -52,6 +52,20 @@ class Node:
             return false
         return call_ptr_buf_i64(self.app.lib, "kui_media_upload_rgba", self.app.handle, rgba_buf) == 1
 
+    def set_media_transform(zoom_pct: int, pan_x: int = 0, pan_y: int = 0):
+        packed = (pan_x + 10000) * 65536 + (pan_y + 10000)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_media_set_transform", self.app.handle, self.id, zoom_pct, packed)
+        return self
+
+    def get_media_zoom() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 0)
+
+    def get_media_pan_x() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 1)
+
+    def get_media_pan_y() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 2)
+
     def get_text() -> str:
         return call_ptr_i64_cstr_ret(self.app.lib, "kui_node_get_text", self.app.handle, self.id)
 

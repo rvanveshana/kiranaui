@@ -49,6 +49,32 @@ export fn kui_media_upload_rgba(raw: ?*anyopaque, pixels: ?[*]const u8, byte_len
     return if (ok) 1 else 0;
 }
 
+export fn kui_media_set_transform(raw: ?*anyopaque, node_id: i64, zoom_pct: i64, packed_pan: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const n = a.tree.get(@intCast(node_id)) orelse return 0;
+    const z = std.math.clamp(@as(f32, @floatFromInt(zoom_pct)) / 100.0, 0.25, 8.0);
+    const px_raw: i64 = @divTrunc(packed_pan, 65536) - 10000;
+    const py_raw: i64 = @mod(packed_pan, 65536) - 10000;
+    n.media_zoom = z;
+    n.media_pan_x = std.math.clamp(@as(f32, @floatFromInt(px_raw)), -100.0, 100.0);
+    n.media_pan_y = std.math.clamp(@as(f32, @floatFromInt(py_raw)), -100.0, 100.0);
+    a.needs_present = true;
+    return 1;
+}
+
+export fn kui_media_get_transform(raw: ?*anyopaque, node_id: i64, which: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    const n = a.tree.getConst(@intCast(node_id)) orelse return 0;
+    return switch (which) {
+        0 => @intFromFloat(@round(n.media_zoom * 100.0)),
+        1 => @intFromFloat(@round(n.media_pan_x)),
+        2 => @intFromFloat(@round(n.media_pan_y)),
+        else => 0,
+    };
+}
+
 export fn kui_app_live_node_count(raw: ?*anyopaque) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
     var count: i64 = 0;

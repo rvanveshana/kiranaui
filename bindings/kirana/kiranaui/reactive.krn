@@ -10,6 +10,17 @@ class ReactiveRoot:
         self._next_id = 1
         self._effects = []
         self._context = {}
+        self._error_handler = none
+
+    def set_error_handler(handler):
+        self._error_handler = handler
+
+    def report_error(err_txt: str):
+        if self._error_handler != none:
+            try:
+                self._error_handler(err_txt)
+            except:
+                pass
 
     def current_observer():
         n = self._observers.length()
@@ -187,6 +198,8 @@ class Effect:
         self._rt.push_observer(self)
         try:
             self._fn()
+        except err:
+            self._rt.report_error(str(err))
         finally:
             self._rt.pop_observer()
 

@@ -56,6 +56,45 @@ pub fn uploadFrame(allocator: std.mem.Allocator, node: *Node, pixels: [*]const u
     return true;
 }
 
+pub fn beginMediaDrag(curr: *Node, x: i32, y: i32) void {
+    curr.drag_start_x = x;
+    curr.drag_start_y = y;
+    curr.drag_pan_x = curr.media_pan_x;
+    curr.drag_pan_y = curr.media_pan_y;
+}
+
+pub fn handleMediaDrag(app: anytype, act: *Node, x: i32, y: i32, node_id: tree_mod.NodeId) void {
+    const dx = @as(f32, @floatFromInt(x - act.drag_start_x));
+    const dy = @as(f32, @floatFromInt(y - act.drag_start_y));
+    const scale_w = @max(120.0, act.rect.w * act.media_zoom * 0.5);
+    const scale_h = @max(120.0, act.rect.h * act.media_zoom * 0.5);
+    const lim = std.math.clamp((act.media_zoom - 1.0) / act.media_zoom * 100.0, 0.0, 95.0);
+    act.media_pan_x = std.math.clamp(act.drag_pan_x + (dx / scale_w) * 100.0, -lim, lim);
+    act.media_pan_y = std.math.clamp(act.drag_pan_y + (dy / scale_h) * 100.0, -lim, lim);
+    app.needs_present = true;
+    app.fireEvent(act.on_change_cb, .change, node_id);
+}
+
+pub fn tryMediaWheel(app: anytype, hit: tree_mod.NodeId, delta: i32) bool {
+    const img_node = app.tree.get(hit) orelse return false;
+    if (img_node.kind != .image or img_node.on_change_cb == 0 or img_node.disabled) return false;
+    const step: f32 = if (delta > 0) 0.25 else -0.25;
+    const next_z = std.math.clamp(img_node.media_zoom + step, 1.0, 6.0);
+    if (next_z == img_node.media_zoom) return true;
+    img_node.media_zoom = next_z;
+    if (next_z <= 1.01) {
+        img_node.media_pan_x = 0.0;
+        img_node.media_pan_y = 0.0;
+    } else {
+        const lim = std.math.clamp((next_z - 1.0) / next_z * 100.0, 0.0, 95.0);
+        img_node.media_pan_x = std.math.clamp(img_node.media_pan_x, -lim, lim);
+        img_node.media_pan_y = std.math.clamp(img_node.media_pan_y, -lim, lim);
+    }
+    app.needs_present = true;
+    app.fireEvent(img_node.on_change_cb, .change, hit);
+    return true;
+}
+
 pub fn renderMediaNode(node: *const Node, surf: *Surface, clip: Rect) void {
     const st = node.computed;
     surf.drawSoftShadow(node.rect, st.border_radius, st.shadow.offset_x, st.shadow.offset_y, st.shadow.blur, st.shadow.color, st.opacity, clip);
@@ -81,11 +120,23 @@ pub fn renderMediaNode(node: *const Node, surf: *Surface, clip: Rect) void {
         draw_r.x = inner.x + (inner.w - draw_r.w) * 0.5;
     }
 
+    const zoom = std.math.clamp(node.media_zoom, 0.25, 8.0);
+    if (zoom != 1.0 or node.media_pan_x != 0.0 or node.media_pan_y != 0.0) {
+        const base_cx = draw_r.x + draw_r.w * 0.5;
+        const base_cy = draw_r.y + draw_r.h * 0.5;
+        draw_r.w *= zoom;
+        draw_r.h *= zoom;
+        const pan_dx = (node.media_pan_x / 100.0) * draw_r.w * 0.5;
+        const pan_dy = (node.media_pan_y / 100.0) * draw_r.h * 0.5;
+        draw_r.x = base_cx - draw_r.w * 0.5 + pan_dx;
+        draw_r.y = base_cy - draw_r.h * 0.5 + pan_dy;
+    }
+
     const s = surf.scale;
     const p_rect = surf.scaleRect(draw_r);
     const p_box = surf.scaleRect(inner);
     const p_clip = surf.scaleRect(clip);
-    const bounds = Rect.intersect(p_rect, p_clip);
+    const bounds = Rect.intersect(Rect.intersect(p_rect, p_box), p_clip);
     if (bounds.w <= 0 or bounds.h <= 0) return;
 
     const r = @min(st.border_radius * s, @min(p_box.w, p_box.h) * 0.5);

@@ -5,7 +5,7 @@ from kiranaui.element import Element
 
 class VirtualGrid(Element):
     def __init__(app, total_sig, columns: int, row_height: int, viewport_height: int,
-                 gap: int, render_item_fn, overscan: int = 1):
+                 gap: int, render_item_fn, overscan: int = 1, on_visible_range = none):
         self.app = app
         self.total_sig = total_sig
         self.columns = columns if columns > 0 else 4
@@ -14,6 +14,7 @@ class VirtualGrid(Element):
         self.gap = gap
         self.render_item_fn = render_item_fn
         self.overscan = overscan
+        self.on_visible_range = on_visible_range
         self.scroll_y = app.signal(0)
         self.mounted_nodes = []
         self.last_range_key = ""
@@ -26,7 +27,7 @@ class VirtualGrid(Element):
         super.__init__(app, root)
 
         root.on_change(lambda ev, nid: self.on_scroll_change())
-        app.effect(lambda: self.sync_window())
+        self.track_effect(lambda: self.sync_window())
 
     def on_scroll_change():
         y = self.node().get_scroll()
@@ -101,4 +102,10 @@ class VirtualGrid(Element):
             self.window_box.add(row_box)
             self.mounted_nodes.append(row_box)
             r = r + 1
+        if self.on_visible_range != none:
+            first_i = first_row * self.columns
+            last_i = last_row * self.columns
+            if last_i > total:
+                last_i = total
+            self.on_visible_range(first_i, last_i)
         return none

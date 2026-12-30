@@ -109,6 +109,13 @@ pub const Node = struct {
     content_h: f32 = 0,
     media_w: u32 = 0,
     media_h: u32 = 0,
+    media_zoom: f32 = 1.0,
+    media_pan_x: f32 = 0.0,
+    media_pan_y: f32 = 0.0,
+    drag_start_x: i32 = 0,
+    drag_start_y: i32 = 0,
+    drag_pan_x: f32 = 0.0,
+    drag_pan_y: f32 = 0.0,
     media_rgba: std.ArrayListUnmanaged(u8) = .empty,
     on_click_cb: i64 = 0,
     on_hover_cb: i64 = 0,
@@ -150,6 +157,13 @@ pub const Node = struct {
         self.content_h = 0;
         self.media_w = 0;
         self.media_h = 0;
+        self.media_zoom = 1.0;
+        self.media_pan_x = 0.0;
+        self.media_pan_y = 0.0;
+        self.drag_start_x = 0;
+        self.drag_start_y = 0;
+        self.drag_pan_x = 0.0;
+        self.drag_pan_y = 0.0;
         self.on_click_cb = 0;
         self.on_hover_cb = 0;
         self.on_change_cb = 0;
@@ -173,7 +187,7 @@ pub const Node = struct {
     }
 
     pub fn isInteractive(self: *const Node) bool {
-        return self.kind.isFocusable() or self.on_click_cb != 0 or self.on_hover_cb != 0 or self.on_context_cb != 0;
+        return self.kind.isFocusable() or self.on_click_cb != 0 or self.on_hover_cb != 0 or self.on_context_cb != 0 or (self.kind == .image and self.on_change_cb != 0);
     }
 
     pub fn hasSelection(self: *const Node) bool {

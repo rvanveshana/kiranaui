@@ -20,11 +20,15 @@ class SyncViewportGroup:
         self.split_pct = app.signal(50)   # 0 .. 100 (%)
 
     def zoom_in():
-        self.zoom.set(_clamp_i(self.zoom.get() + 25, 25, 400))
+        self.zoom.set(_clamp_i(self.zoom.get() + 25, 100, 600))
         return self
 
     def zoom_out():
-        self.zoom.set(_clamp_i(self.zoom.get() - 25, 25, 400))
+        nz = _clamp_i(self.zoom.get() - 25, 100, 600)
+        self.zoom.set(nz)
+        if nz <= 100:
+            self.pan_x.set(0)
+            self.pan_y.set(0)
         return self
 
     def reset_view():
@@ -70,11 +74,24 @@ class ImageViewport(Element):
 
         # Image surface + vector overlay strip
         self.img_node = app.image("flex: 1; width: 100%; border-radius: 6; background: #0c0d10;")
-        self.overlay_canvas = app.canvas("width: 100%; height: 32; border-radius: 4; background: #0c0d10;")
+        self.overlay_canvas = app.canvas("width: 100%; height: 28; border-radius: 4; background: #0c0d10;")
         root.add(self.img_node).add(self.overlay_canvas)
 
+        self.img_node.on_change(lambda ev, nid: self.on_native_transform())
         self.overlay_canvas.on_click(lambda ev, nid: self.on_overlay_click())
-        app.effect(lambda: self.render_hud())
+        self.track_effect(lambda: self.render_hud())
+
+    def on_native_transform():
+        nz = self.img_node.get_media_zoom()
+        npx = self.img_node.get_media_pan_x()
+        npy = self.img_node.get_media_pan_y()
+        if nz != self.group.zoom.peek():
+            self.group.zoom.set(nz)
+        if npx != self.group.pan_x.peek():
+            self.group.pan_x.set(npx)
+        if npy != self.group.pan_y.peek():
+            self.group.pan_y.set(npy)
+        return none
 
     def set_title(txt: str):
         self.title = txt
@@ -106,6 +123,7 @@ class ImageViewport(Element):
         z = self.group.zoom.get()
         px = self.group.pan_x.get()
         py = self.group.pan_y.get()
+        self.img_node.set_media_transform(z, px, py)
         sp_on = self.group.split_on.get()
         sp = self.group.split_pct.get()
         faces = self.faces.get()

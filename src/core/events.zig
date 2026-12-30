@@ -4,6 +4,7 @@
 const std = @import("std");
 const tree_mod = @import("tree.zig");
 const platform = @import("../platform/platform.zig");
+const media = @import("../graphics/media.zig");
 
 pub fn setFocus(app: anytype, target: tree_mod.NodeId) void {
     if (app.tree.focused_node == target) return;
@@ -159,6 +160,11 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
                     }
                     return hit;
                 }
+                if (act.kind == .image and act.on_change_cb != 0 and act.media_zoom > 1.01) {
+                    if (app.window) |*win| win.setCursor(.hand);
+                    media.handleMediaDrag(app, act, x, y, app.tree.active_node);
+                    return hit;
+                }
             }
         }
         if (app.window) |*win| {
@@ -193,6 +199,8 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
                 if (curr.kind.isFocusable()) setFocus(app, hit) else setFocus(app, tree_mod.invalid_node);
                 if (curr.kind == .slider) {
                     updateSliderFromX(app, hit, x);
+                } else if (curr.kind == .image and curr.on_change_cb != 0) {
+                    media.beginMediaDrag(curr, x, y);
                 } else if (curr.kind == .input or curr.kind == .textarea) {
                     const pos = hitTestTextIndex(app, curr, x, y);
                     curr.cursor_pos = pos;
@@ -231,6 +239,7 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
 pub fn dispatchWheel(app: anytype, x: i32, y: i32, delta: i32) void {
     if (app.tree.dirty) app.ensureLayout();
     const hit = app.tree.hitTest(@floatFromInt(x), @floatFromInt(y));
+    if (media.tryMediaWheel(app, hit, delta)) return;
     const scroller_id = app.tree.findScrollableAncestor(hit);
     const node = app.tree.get(scroller_id) orelse return;
     const inner_h = @max(0.0, node.rect.h - node.computed.padding.top - node.computed.padding.bottom - node.computed.border_width * 2.0);
@@ -366,15 +375,11 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
             },
             .delete => {
                 if (deleteSelectedRange(node)) {
-                    app.tree.dirty = true;
-                    app.needs_present = true;
-                    app.fireEvent(node.on_change_cb, .change, fid);
+                    markChanged(app, node, fid);
                 } else if (node.cursor_pos < node.text.items.len) {
                     _ = node.text.orderedRemove(node.cursor_pos);
                     node.sel_anchor = node.cursor_pos;
-                    app.tree.dirty = true;
-                    app.needs_present = true;
-                    app.fireEvent(node.on_change_cb, .change, fid);
+                    markChanged(app, node, fid);
                 }
             },
             .backspace => dispatchKey(app, 8),
@@ -384,12 +389,8 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
                     node.text.insert(app.allocator, @min(node.cursor_pos, node.text.items.len), '\n') catch return;
                     node.cursor_pos += 1;
                     node.sel_anchor = node.cursor_pos;
-                    app.tree.dirty = true;
-                    app.needs_present = true;
-                    app.fireEvent(node.on_change_cb, .change, fid);
-                } else {
-                    app.fireEvent(node.on_submit_cb, .submit, fid);
-                }
+                    markChanged(app, node, fid);
+                } else app.fireEvent(node.on_submit_cb, .submit, fid);
             },
             .ctrl_a => _ = performTextAction(app, fid, 4),
             .ctrl_c => _ = performTextAction(app, fid, 2),
@@ -400,21 +401,21 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
     } else if (key == .enter) {
         if (node.kind == .checkbox or node.kind == .toggle) {
             node.value = if (node.value == 0) 1 else 0;
-            app.tree.dirty = true;
-            app.needs_present = true;
-            app.fireEvent(node.on_change_cb, .change, fid);
-        } else if (node.kind == .button) {
-            app.fireEvent(node.on_click_cb, .click, fid);
-        }
+            markChanged(app, node, fid);
+        } else if (node.kind == .button) app.fireEvent(node.on_click_cb, .click, fid);
     } else if (node.kind == .slider and (key == .left or key == .right)) {
         const nv = std.math.clamp(node.value + (if (key == .right) @as(i64, 1) else -1), node.min_value, node.max_value);
         if (nv != node.value) {
             node.value = nv;
-            app.tree.dirty = true;
-            app.needs_present = true;
-            app.fireEvent(node.on_change_cb, .change, fid);
+            markChanged(app, node, fid);
         }
     }
+}
+
+fn markChanged(app: anytype, node: *const tree_mod.Node, id: tree_mod.NodeId) void {
+    app.tree.dirty = true;
+    app.needs_present = true;
+    app.fireEvent(node.on_change_cb, .change, id);
 }
 
 pub fn dispatchKey(app: anytype, codepoint: u32) void {

@@ -1,6 +1,9 @@
 # kirana: language=en
-# Official KiranaLang Reactive UI Framework (`kiranaui`).
-# Works identically under `kirana run` (VM) and `kirana build` (Native AOT).
+## kiranaui — Native Cross-OS Reactive Desktop UI Framework for KiranaLang.
+##
+## Combines a pure-Zig Flexbox/Grid/SDF renderer with SolidJS/Angular-style fine-grained
+## reactive signals, OpenType Indic/Kannada shaping, native zoom/pan viewports,
+## production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idle CPU.
 
 from kirana.ffi import open, close, ptr_release, buf_ptr, callback_trampoline, CallbackRegistry
 from kirana.ffi import call_cstr_0, call_ptr_cstr_i64, call_ptr_cstr_i64_i64, call_void_ptr

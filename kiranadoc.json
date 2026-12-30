@@ -1,0 +1,14 @@
+﻿{
+  "name": "KiranaUI",
+  "version": "v0.5.0",
+  "versions": ["v0.5.0", "latest"],
+  "description": "Native Cross-OS Reactive Desktop UI Framework for KiranaLang.",
+  "repoUrl": "https://github.com/rvanveshana/kiranaui",
+  "baseUrl": "https://rvanveshana.github.io/kiranaui",
+  "docsDir": "docs",
+  "sources": ["lib"],
+  "outDir": "site",
+  "accent": "#14b8a6",
+  "customCssPath": "",
+  "customFooterHtml": "KiranaUI · Built with KiranaDoc"
+}

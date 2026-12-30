@@ -128,6 +128,13 @@ int64_t kui_app_open_window(void* app);
 int64_t kui_app_step(void* app);
 int64_t kui_app_run(void* app);
 
+/* v0.5 Studio primitives: global hotkeys, thread-safe wakeup & native OS dialogs */
+int64_t     kui_app_on_key(void* app, int64_t cb_id, int64_t unused);
+int64_t     kui_app_wakeup(void* app);
+int64_t     kui_app_pick_folder(void* app, const char* title);
+int64_t     kui_app_pick_file(void* app, const char* title);
+const char* kui_app_dialog_result(void* app, int64_t unused);
+
 #ifdef __cplusplus
 }
 #endif

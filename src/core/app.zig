@@ -36,6 +36,8 @@ pub const App = struct {
     icon_rgba: std.ArrayListUnmanaged(u8) = .empty,
     icon_w: u32 = 0,
     icon_h: u32 = 0,
+    on_global_key_cb: i64 = 0,
+    dialog_result: std.ArrayListUnmanaged(u8) = .empty,
     callback: ?CallbackFn = null,
     window: ?platform.Window = null,
     needs_present: bool = true,
@@ -70,6 +72,7 @@ pub const App = struct {
         self.framebuffer.deinit(self.allocator);
         self.clipboard_buf.deinit(self.allocator);
         self.icon_rgba.deinit(self.allocator);
+        self.dialog_result.deinit(self.allocator);
         self.allocator.free(self.title);
         self.allocator.destroy(self);
     }
@@ -225,11 +228,21 @@ pub const App = struct {
     }
 
     pub fn dispatchSpecialKey(self: *App, key: platform.SpecialKey) void {
+        const focused = self.tree.get(self.tree.focused_node);
+        const editing = focused != null and (focused.?.kind == .input or focused.?.kind == .textarea);
         events.dispatchSpecialKey(self, key);
+        if (self.on_global_key_cb != 0 and (!editing or key == .escape)) {
+            if (self.callback) |cb| cb(self.on_global_key_cb, 9, -@as(i64, @backingInt(key)));
+        }
     }
 
     pub fn dispatchKey(self: *App, codepoint: u32) void {
+        const focused = self.tree.get(self.tree.focused_node);
+        const editing = focused != null and (focused.?.kind == .input or focused.?.kind == .textarea);
         events.dispatchKey(self, codepoint);
+        if (self.on_global_key_cb != 0 and (!editing or codepoint == 11 or codepoint == 27)) {
+            if (self.callback) |cb| cb(self.on_global_key_cb, 9, @intCast(codepoint));
+        }
     }
 
     fn dragQueryCallback(ctx: ?*anyopaque, phys_x: i32, phys_y: i32) bool {

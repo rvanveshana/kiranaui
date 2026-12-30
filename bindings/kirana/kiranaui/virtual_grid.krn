@@ -1,0 +1,104 @@
+# kirana: language=en
+# kiranaui/virtual_grid.krn — 60fps Virtualized Grid for 10,000+ items with O(visible) live nodes.
+
+from kiranaui.element import Element
+
+class VirtualGrid(Element):
+    def __init__(app, total_sig, columns: int, row_height: int, viewport_height: int,
+                 gap: int, render_item_fn, overscan: int = 1):
+        self.app = app
+        self.total_sig = total_sig
+        self.columns = columns if columns > 0 else 4
+        self.row_height = row_height if row_height > 20 else 180
+        self.viewport_height = viewport_height if viewport_height > 100 else 600
+        self.gap = gap
+        self.render_item_fn = render_item_fn
+        self.overscan = overscan
+        self.scroll_y = app.signal(0)
+        self.mounted_nodes = []
+        self.last_range_key = ""
+
+        root = app.scroll("flex: 1; direction: column; gap: 0; background: var(--bg);")
+        self.top_spacer = app.box("width: 100%; height: 0;")
+        self.window_box = app.box("width: 100%; direction: column; gap: " + str(gap) + ";")
+        self.bot_spacer = app.box("width: 100%; height: 0;")
+        root.add(self.top_spacer).add(self.window_box).add(self.bot_spacer)
+        super.__init__(app, root)
+
+        root.on_change(lambda: self.on_scroll_change())
+        app.effect(lambda: self.sync_window())
+
+    def on_scroll_change():
+        y = self.node().get_scroll()
+        if y != self.scroll_y.get():
+            self.scroll_y.set(y)
+
+    def set_columns(cols: int):
+        c = cols if cols > 0 else 1
+        if c != self.columns:
+            self.columns = c
+            self.last_range_key = ""
+            self.sync_window()
+        return self
+
+    def scroll_to_index(index: int):
+        row = index // self.columns
+        stride = self.row_height + self.gap
+        y = row * stride
+        self.node().set_scroll(y)
+        self.scroll_y.set(y)
+        return self
+
+    def refresh():
+        self.last_range_key = ""
+        self.sync_window()
+        return self
+
+    def sync_window():
+        total = self.total_sig.get()
+        sy = self.scroll_y.get()
+        stride = self.row_height + self.gap
+        total_rows = (total + self.columns - 1) // self.columns if total > 0 else 0
+
+        vis_rows = (self.viewport_height // stride) + 2
+        first_row = (sy // stride) - self.overscan
+        if first_row < 0:
+            first_row = 0
+        last_row = first_row + vis_rows + self.overscan * 2
+        if last_row > total_rows:
+            last_row = total_rows
+
+        rkey = str(total) + ":" + str(self.columns) + ":" + str(first_row) + ":" + str(last_row)
+        if rkey == self.last_range_key:
+            return none
+        self.last_range_key = rkey
+
+        top_h = first_row * stride
+        bot_rows = total_rows - last_row
+        bot_h = bot_rows * stride if bot_rows > 0 else 0
+        self.top_spacer.style("width: 100%; height: " + str(top_h) + ";")
+        self.bot_spacer.style("width: 100%; height: " + str(bot_h) + ";")
+
+        # Recycle previous visible row nodes to guarantee zero memory leaks!
+        self.window_box.clear()
+        for prev in self.mounted_nodes:
+            prev.destroy()
+        self.mounted_nodes = []
+
+        r = first_row
+        while r < last_row:
+            row_box = self.app.box("width: 100%; direction: row; gap: " + str(self.gap) + "; height: " + str(self.row_height) + ";")
+            c = 0
+            while c < self.columns:
+                idx = r * self.columns + c
+                if idx < total:
+                    cell = self.render_item_fn(idx)
+                    cell_node = cell if type(cell) == "Node" else cell.node()
+                    row_box.add(cell_node)
+                else:
+                    row_box.add(self.app.box("flex: 1;"))
+                c = c + 1
+            self.window_box.add(row_box)
+            self.mounted_nodes.append(row_box)
+            r = r + 1
+        return none

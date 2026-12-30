@@ -1,0 +1,139 @@
+# kirana: language=en
+# kiranaui/viewport.krn — Studio ImageViewport (Pan/Zoom, Synced Multi-Up Compare,
+# Split Before/After Curtain, and AI Face/Focus Bounding Box Overlay).
+
+from kiranaui.element import Element
+
+def _clamp_i(v: int, lo: int, hi: int) -> int:
+    if v < lo:
+        return lo
+    if v > hi:
+        return hi
+    return v
+
+class SyncViewportGroup:
+    def __init__(app):
+        self.zoom = app.signal(100)       # 25 .. 400 (%)
+        self.pan_x = app.signal(0)        # -100 .. +100 (%)
+        self.pan_y = app.signal(0)        # -100 .. +100 (%)
+        self.split_on = app.signal(false)
+        self.split_pct = app.signal(50)   # 0 .. 100 (%)
+
+    def zoom_in():
+        self.zoom.set(_clamp_i(self.zoom.get() + 25, 25, 400))
+        return self
+
+    def zoom_out():
+        self.zoom.set(_clamp_i(self.zoom.get() - 25, 25, 400))
+        return self
+
+    def reset_view():
+        self.zoom.set(100)
+        self.pan_x.set(0)
+        self.pan_y.set(0)
+        return self
+
+    def focus_point(nx_pct: int, ny_pct: int, zoom_pct: int = 200):
+        self.zoom.set(_clamp_i(zoom_pct, 25, 400))
+        self.pan_x.set(_clamp_i(nx_pct - 50, -50, 50))
+        self.pan_y.set(_clamp_i(ny_pct - 50, -50, 50))
+        return self
+
+    def toggle_split():
+        self.split_on.set(not self.split_on.get())
+        return self
+
+    def set_split(pct: int):
+        self.split_pct.set(_clamp_i(pct, 5, 95))
+        return self
+
+class ImageViewport(Element):
+    def __init__(app, width: int = 640, height: int = 420, sync_group = none, title: str = ""):
+        self.app = app
+        self.vp_w = width
+        self.vp_h = height
+        self.group = sync_group if sync_group != none else SyncViewportGroup(app)
+        self.title = title
+        self.faces = app.signal([])       # list of {"x":0..100,"y":0..100,"w":0..100,"h":0..100,"sharp":float,"eyes_open":bool}
+        self.show_faces = app.signal(true)
+        self.has_image = false
+
+        root = app.box("direction: column; flex: 1; background: #08090c; border: 1px solid var(--border); border-radius: 10; padding: 6; gap: 6;")
+        super.__init__(app, root)
+
+        # Compact studio HUD strip
+        hud = app.box("direction: row; align: center; justify: space-between; height: 28; padding: 0 6;")
+        self.title_lbl = app.text(title, "font-size: 12; font-weight: bold; color: var(--text);")
+        self.meta_lbl = app.text("100%", "font-size: 11; color: var(--text-muted);")
+        hud.add(self.title_lbl).add(self.meta_lbl)
+        root.add(hud)
+
+        # Image surface + vector overlay strip
+        self.img_node = app.image("flex: 1; width: 100%; border-radius: 6; background: #0c0d10;")
+        self.overlay_canvas = app.canvas("width: 100%; height: 32; border-radius: 4; background: #0c0d10;")
+        root.add(self.img_node).add(self.overlay_canvas)
+
+        self.overlay_canvas.on_click(lambda: self.on_overlay_click())
+        app.effect(lambda: self.render_hud())
+
+    def set_title(txt: str):
+        self.title = txt
+        self.title_lbl.text(txt)
+        return self
+
+    def load_file(path: str) -> bool:
+        ok = self.img_node.load_image(path)
+        self.has_image = ok
+        return ok
+
+    def upload_rgba(w: int, h: int, rgba_buf) -> bool:
+        ok = self.img_node.upload_rgba(w, h, rgba_buf)
+        self.has_image = ok
+        return ok
+
+    def set_faces(face_list: list):
+        self.faces.set(face_list)
+        return self
+
+    def on_overlay_click():
+        if self.group.split_on.get():
+            px = self.app.pointer_x() - self.overlay_canvas.x()
+            w = self.overlay_canvas.w()
+            if w > 10:
+                self.group.set_split((px * 100) // w)
+
+    def render_hud():
+        z = self.group.zoom.get()
+        px = self.group.pan_x.get()
+        py = self.group.pan_y.get()
+        sp_on = self.group.split_on.get()
+        sp = self.group.split_pct.get()
+        faces = self.faces.get()
+        show_f = self.show_faces.get()
+
+        badge = str(z) + "%  pan(" + str(px) + "," + str(py) + ")"
+        if sp_on:
+            badge = badge + "  |  Split " + str(sp) + "%"
+        if faces.length() > 0:
+            badge = badge + "  |  Faces: " + str(faces.length())
+        self.meta_lbl.text(badge)
+
+        cmds = ["rect 0 0 1000 1000 6 #0c0d10 1.0"]
+        if sp_on:
+            sx = sp * 10
+            cmds.append("rect 0 120 " + str(sx) + " 760 4 #14b8a6 0.30")
+            cmds.append("rect " + str(sx) + " 120 " + str(1000 - sx) + " 760 4 #8b5cf6 0.30")
+            cmds.append("rect " + str(sx - 4) + " 40 8 920 2 #ffffff 0.92")
+        if show_f and faces.length() > 0:
+            for f in faces:
+                fx = int(f["x"]) * 10
+                fw = int(f["w"]) * 10
+                if fw < 40:
+                    fw = 40
+                eyes_ok = f["eyes_open"]
+                sharp = f["sharp"]
+                col = "#f43f5e" if not eyes_ok else ("#14b8a6" if sharp >= 0.65 else "#f59e0b")
+                cmds.append("rect " + str(fx) + " 140 " + str(fw) + " 720 4 " + col + " 0.35")
+                cmds.append("rect " + str(fx) + " 140 " + str(fw) + " 90 2 " + col + " 0.95")
+        self.overlay_canvas.text("\n".join(cmds))
+        return none

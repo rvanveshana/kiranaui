@@ -179,5 +179,12 @@ class Node:
     def h() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_h", self.app.handle, self.id, 0)
 
+    def set_scroll(y: int):
+        call_ptr_i64_i64(self.app.lib, "kui_node_set_scroll", self.app.handle, self.id, y)
+        return self
+
+    def get_scroll() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_node_get_scroll", self.app.handle, self.id, 0)
+
     def __str__() -> str:
         return f"Node(id={self.id})"

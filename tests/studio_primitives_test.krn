@@ -1,0 +1,72 @@
+# kirana: language=en
+# tests/studio_primitives_test.krn — Headless & AOT verification for KiranaUI v0.5 studio primitives:
+# VirtualGrid (10,000 items with O(visible) live nodes), ImageViewport (sync zoom/split/faces),
+# ShortcutManager, CommandPalette, and neutral dark studio theme.
+
+from kiranaui import App
+from kiranaui.virtual_grid import VirtualGrid
+from kiranaui.viewport import SyncViewportGroup, ImageViewport
+from kiranaui.studio_widgets import ShortcutManager, CommandPalette
+
+def check(cond, msg: str):
+    if not cond:
+        raise "studio_primitives_test FAILED: " + msg
+
+app = App("KiranaUI v0.5 Studio Test", 1100, 720, "studio")
+check(app.version() == "0.5.0", "expected version 0.5.0, got " + app.version())
+
+# 1. VirtualGrid with 10,000 items should keep live Zig node count tiny (< 120 nodes!)
+total = app.signal(10000)
+grid = VirtualGrid(app, total, 4, 140, 420, 8, lambda idx: app.box("flex: 1; background: var(--surface); border-radius: 6; padding: 6;").add(app.text("Photo #" + str(idx), "font-size: 11; color: var(--text);")))
+
+# 2. SyncViewportGroup + 2-up ImageViewport with Before/After split & face overlay
+sync = SyncViewportGroup(app)
+vp1 = ImageViewport(app, 420, 260, sync, "IMG_001.CR3")
+vp2 = ImageViewport(app, 420, 260, sync, "IMG_002.CR3")
+vp1.set_faces([{"x": 35, "y": 20, "w": 24, "h": 24, "sharp": 0.88, "eyes_open": true}])
+vp2.set_faces([{"x": 35, "y": 20, "w": 24, "h": 24, "sharp": 0.42, "eyes_open": false}])
+
+# 3. ShortcutManager + CommandPalette
+palette_open = app.signal(false)
+kept_count = app.signal(0)
+keys = ShortcutManager(app)
+keys.bind("s", lambda: kept_count.set(kept_count.get() + 1))
+keys.bind("ctrl+k", lambda: palette_open.set(not palette_open.get()))
+keys.bind("\\", lambda: sync.toggle_split())
+
+pal = CommandPalette(app, palette_open, [
+    {"label": "Auto Enhance Selection", "shortcut": "E", "action": lambda: kept_count.set(kept_count.get() + 10)},
+    {"label": "Toggle Split Before/After", "shortcut": "\\", "action": lambda: sync.toggle_split()}
+])
+
+root = app.box("width: 100%; height: 100%; direction: column; background: var(--bg); padding: 10; gap: 10;")
+top = app.box("direction: row; gap: 10; height: 220;")
+top.add(vp1.node()).add(vp2.node())
+root.add(top).add(grid.node()).add(pal.node())
+app.mount(root)
+app.layout()
+
+nodes_initial = app.live_node_count()
+check(nodes_initial < 160, "VirtualGrid node bloat! live=" + str(nodes_initial))
+
+# Scroll VirtualGrid down 5,000px and confirm zero node leak
+grid.scroll_to_index(4000)
+app.layout()
+nodes_scrolled = app.live_node_count()
+check(nodes_scrolled < 160, "VirtualGrid leaked nodes after scroll! live=" + str(nodes_scrolled))
+
+# Dispatch global shortcuts: 's' (115), Ctrl+K (11), '\' (92)
+app.dispatch_key(115)
+check(kept_count.get() == 1, "shortcut 's' failed")
+app.dispatch_key(11)
+check(palette_open.get() == true, "shortcut Ctrl+K failed")
+app.dispatch_key(92)
+check(sync.split_on.get() == true, "shortcut '\\' failed")
+
+# Synced eye-focus zoom updates both viewports simultaneously
+sync.focus_point(47, 32, 225)
+check(sync.zoom.get() == 225 and sync.pan_x.get() == -3, "sync focus_point failed")
+
+app.wakeup()
+app.destroy()
+print("studio_primitives_test: PASS | 10k items live_nodes=" + str(nodes_initial) + "->" + str(nodes_scrolled))

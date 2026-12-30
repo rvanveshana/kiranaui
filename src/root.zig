@@ -18,6 +18,7 @@ pub const renderer = @import("graphics/renderer.zig");
 pub const png = @import("graphics/png.zig");
 
 pub const platform = @import("platform/platform.zig");
+pub const win32_dialogs = @import("platform/win32_dialogs.zig");
 pub const inspector = @import("testing/inspector.zig");
 
-pub const version = "0.4.0";
+pub const version = "0.5.0";

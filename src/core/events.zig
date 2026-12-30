@@ -240,6 +240,7 @@ pub fn dispatchWheel(app: anytype, x: i32, y: i32, delta: i32) void {
         node.scroll_y = next_scroll;
         app.tree.dirty = true;
         app.needs_present = true;
+        app.fireEvent(node.on_change_cb, .change, scroller_id);
     }
 }
 

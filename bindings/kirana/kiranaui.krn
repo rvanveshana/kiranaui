@@ -156,6 +156,27 @@ class App:
     def live_node_count() -> int:
         return call_ptr_i64(self.lib, "kui_app_live_node_count", self.handle)
 
+    def wakeup():
+        call_ptr_i64(self.lib, "kui_app_wakeup", self.handle)
+        return self
+
+    def on_global_key(handler):
+        cid = self.registry.register(lambda ev_kind, key_code: handler(key_code))
+        call_ptr_i64_i64(self.lib, "kui_app_on_key", self.handle, cid, 0)
+        return self
+
+    def pick_folder(title: str = "Select Folder") -> str:
+        n = call_ptr_cstr_i64(self.lib, "kui_app_pick_folder", self.handle, title)
+        if n <= 0:
+            return ""
+        return call_ptr_i64_cstr_ret(self.lib, "kui_app_dialog_result", self.handle, 0)
+
+    def pick_file(title: str = "Select File") -> str:
+        n = call_ptr_cstr_i64(self.lib, "kui_app_pick_file", self.handle, title)
+        if n <= 0:
+            return ""
+        return call_ptr_i64_cstr_ret(self.lib, "kui_app_dialog_result", self.handle, 0)
+
     def customize_theme(overrides: dict):
         apply_custom_theme(self, overrides)
         return self

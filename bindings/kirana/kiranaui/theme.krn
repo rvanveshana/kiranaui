@@ -2,6 +2,29 @@
 # KiranaUI Theme System — Built-in Modern Palettes (Dark, Light, Ocean, Emerald) + Custom Overrides.
 
 def get_theme_tokens(mode: str = "dark") -> dict:
+    if mode == "studio":
+        return {
+            "--bg": "#0c0d10",
+            "--surface": "#14161b",
+            "--surface-2": "#1c1f26",
+            "--surface-hover": "#252933",
+            "--border": "#262a34",
+            "--text": "#eef1f6",
+            "--text-muted": "#8b92a1",
+            "--accent": "#14b8a6",
+            "--accent-hover": "#2dd4bf",
+            "--accent-active": "#0d9488",
+            "--success": "#14b8a6",
+            "--success-soft": "#0b2c2a",
+            "--danger": "#f43f5e",
+            "--danger-hover": "#fb7185",
+            "--danger-soft": "#3a101b",
+            "--warning": "#f59e0b",
+            "--warning-soft": "#382508",
+            "--info": "#8b5cf6",
+            "--info-soft": "#24163e",
+            "--input-bg": "#101217"
+        }
     if mode == "light":
         return {
             "--bg": "#f8fafc",

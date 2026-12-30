@@ -206,13 +206,62 @@ pub fn renderInputContent(node: *const Node, surf: *Surface, fonts: *FontEngine,
 
 pub fn renderScrollbar(node: *const Node, surf: *Surface, inner_rect: Rect, clip: Rect) void {
     if (node.content_h <= inner_rect.h + 1.0) return;
-    const track_x = node.rect.x + node.rect.w - 7.5;
+    const track_x = node.rect.x + node.rect.w - 9.0;
     const track_y = node.rect.y + 4.0;
     const track_h = @max(16.0, node.rect.h - 8.0);
-    const visible_ratio = std.math.clamp(inner_rect.h / node.content_h, 0.1, 1.0);
-    const thumb_h = @max(24.0, track_h * visible_ratio);
+    const visible_ratio = std.math.clamp(inner_rect.h / node.content_h, 0.08, 1.0);
+    const thumb_h = @max(28.0, track_h * visible_ratio);
     const max_scroll = @max(1.0, node.content_h - inner_rect.h);
     const scroll_ratio = std.math.clamp(node.scroll_y / max_scroll, 0.0, 1.0);
     const thumb_y = track_y + (track_h - thumb_h) * scroll_ratio;
-    surf.drawRoundedBox(.{ .x = track_x, .y = thumb_y, .w = 5.0, .h = thumb_h }, 2.5, Color.rgba(148, 163, 184, 130), null, 0, Color.transparent, node.computed.opacity, clip);
+    surf.drawRoundedBox(.{ .x = track_x, .y = track_y, .w = 7.0, .h = track_h }, 3.5, Color.rgba(148, 163, 184, 32), null, 0, Color.transparent, node.computed.opacity, clip);
+    const thumb_col = if (node.scrolling_thumb) Color.rgba(45, 212, 191, 220) else Color.rgba(148, 163, 184, 165);
+    surf.drawRoundedBox(.{ .x = track_x, .y = thumb_y, .w = 7.0, .h = thumb_h }, 3.5, thumb_col, null, 0, Color.transparent, node.computed.opacity, clip);
+}
+
+pub fn tryScrollbarDown(app: anytype, raw_hit: tree_mod.NodeId, x: i32, y: i32) bool {
+    const scroller_id = app.tree.findScrollableAncestor(raw_hit);
+    const node = app.tree.get(scroller_id) orelse return false;
+    const st = node.computed;
+    const inner_h = @max(1.0, node.rect.h - st.padding.top - st.padding.bottom - st.border_width * 2.0);
+    if (node.content_h <= inner_h + 1.0) return false;
+    const fx: f32 = @floatFromInt(x);
+    if (fx < node.rect.x + node.rect.w - 14.0 or fx > node.rect.x + node.rect.w) return false;
+
+    const track_y = node.rect.y + 4.0;
+    const track_h = @max(16.0, node.rect.h - 8.0);
+    const thumb_h = @max(28.0, track_h * std.math.clamp(inner_h / node.content_h, 0.08, 1.0));
+    const max_scroll = @max(1.0, node.content_h - inner_h);
+    const thumb_y = track_y + (track_h - thumb_h) * std.math.clamp(node.scroll_y / max_scroll, 0.0, 1.0);
+    const fy: f32 = @floatFromInt(y);
+
+    if (fy < thumb_y or fy > thumb_y + thumb_h) {
+        const ratio = std.math.clamp((fy - track_y - thumb_h * 0.5) / @max(1.0, track_h - thumb_h), 0.0, 1.0);
+        node.scroll_y = ratio * max_scroll;
+        app.fireEvent(node.on_change_cb, .change, scroller_id);
+    }
+    app.tree.active_node = scroller_id;
+    node.scrolling_thumb = true;
+    node.drag_start_y = y;
+    node.drag_pan_y = node.scroll_y;
+    app.tree.dirty = true;
+    app.needs_present = true;
+    return true;
+}
+
+pub fn handleScrollbarDrag(app: anytype, node: *Node, scroller_id: tree_mod.NodeId, y: i32) void {
+    const st = node.computed;
+    const inner_h = @max(1.0, node.rect.h - st.padding.top - st.padding.bottom - st.border_width * 2.0);
+    const max_scroll = @max(1.0, node.content_h - inner_h);
+    const track_h = @max(16.0, node.rect.h - 8.0);
+    const thumb_h = @max(28.0, track_h * std.math.clamp(inner_h / node.content_h, 0.08, 1.0));
+    const travel = @max(1.0, track_h - thumb_h);
+    const dy: f32 = @floatFromInt(y - node.drag_start_y);
+    const next_s = std.math.clamp(node.drag_pan_y + (dy / travel) * max_scroll, 0.0, max_scroll);
+    if (next_s != node.scroll_y) {
+        node.scroll_y = next_s;
+        app.tree.dirty = true;
+        app.needs_present = true;
+        app.fireEvent(node.on_change_cb, .change, scroller_id);
+    }
 }

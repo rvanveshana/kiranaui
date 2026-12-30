@@ -5,6 +5,7 @@ const std = @import("std");
 const tree_mod = @import("tree.zig");
 const platform = @import("../platform/platform.zig");
 const media = @import("../graphics/media.zig");
+const widgets = @import("../graphics/widgets.zig");
 
 pub fn setFocus(app: anytype, target: tree_mod.NodeId) void {
     if (app.tree.focused_node == target) return;
@@ -146,6 +147,10 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
     if (action == 0) {
         if (app.tree.active_node != tree_mod.invalid_node) {
             if (app.tree.get(app.tree.active_node)) |act| {
+                if (act.scrolling_thumb) {
+                    widgets.handleScrollbarDrag(app, act, app.tree.active_node, y);
+                    return hit;
+                }
                 if (act.kind == .slider) {
                     if (app.window) |*win| win.setCursor(.size_we);
                     updateSliderFromX(app, app.tree.active_node, x);
@@ -191,6 +196,7 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
             }
         }
     } else if (action == 1) {
+        if (widgets.tryScrollbarDown(app, raw_hit, x, y)) return app.tree.active_node;
         if (app.tree.get(app.tree.active_node)) |prev| prev.active = false;
         app.tree.active_node = hit;
         if (app.tree.get(hit)) |curr| {
@@ -214,7 +220,10 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
         app.needs_present = true;
     } else if (action == 2) {
         const pressed = app.tree.active_node;
-        if (app.tree.get(pressed)) |prev| prev.active = false;
+        if (app.tree.get(pressed)) |prev| {
+            prev.active = false;
+            prev.scrolling_thumb = false;
+        }
         app.tree.active_node = tree_mod.invalid_node;
         if (pressed != tree_mod.invalid_node and pressed == hit) {
             if (app.tree.get(hit)) |curr| {
@@ -247,9 +256,7 @@ pub fn dispatchWheel(app: anytype, x: i32, y: i32, delta: i32) void {
     const next_scroll = std.math.clamp(node.scroll_y - @as(f32, @floatFromInt(delta)) * 0.35, 0.0, max_scroll);
     if (next_scroll != node.scroll_y) {
         node.scroll_y = next_scroll;
-        app.tree.dirty = true;
-        app.needs_present = true;
-        app.fireEvent(node.on_change_cb, .change, scroller_id);
+        markChanged(app, node, scroller_id);
     }
 }
 
@@ -267,9 +274,7 @@ pub fn performTextAction(app: anytype, node_id: tree_mod.NodeId, action: i64) bo
                 node.cursor_pos = 0;
                 node.sel_anchor = 0;
             }
-            app.tree.dirty = true;
-            app.needs_present = true;
-            app.fireEvent(node.on_change_cb, .change, node_id);
+            markChanged(app, node, node_id);
         },
         2 => { // copy
             const slice = if (node.hasSelection()) node.text.items[node.selStart()..node.selEnd()] else node.text.items;
@@ -440,7 +445,5 @@ pub fn dispatchKey(app: anytype, codepoint: u32) void {
         node.cursor_pos += nbytes;
         node.sel_anchor = node.cursor_pos;
     } else return;
-    app.tree.dirty = true;
-    app.needs_present = true;
-    app.fireEvent(node.on_change_cb, .change, fid);
+    markChanged(app, node, fid);
 }

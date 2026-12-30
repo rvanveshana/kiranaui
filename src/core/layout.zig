@@ -62,7 +62,8 @@ fn intrinsicSize(tree: *const Tree, fonts: *FontEngine, id: NodeId, avail_w: f32
             else
                 null;
             const tm = fonts.measureText(display_txt, st.font_size, st.font_bold, st.font_family, wrap_limit);
-            content_w = @max(content_w, tm.w);
+            // Add DPI-rounding overhang slack so HiDPI scaled text never clips final characters.
+            content_w = @max(content_w, @ceil(tm.w * 1.04) + 5.0);
             content_h = @max(content_h, tm.h);
         }
     }

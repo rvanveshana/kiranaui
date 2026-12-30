@@ -58,6 +58,16 @@ uint8_t* kui_tt_rasterize(void* handle, int codepoint, float px_height, int* out
     return stbtt_GetCodepointBitmap(info, 0.0f, scale, codepoint, out_w, out_h, out_xoff, out_yoff);
 }
 
+uint8_t* kui_tt_rasterize_glyph(void* handle, int glyph_index, float px_height, int* out_w, int* out_h, int* out_xoff, int* out_yoff, float* out_advance) {
+    if (!handle || glyph_index < 0) return NULL;
+    stbtt_fontinfo* info = (stbtt_fontinfo*)handle;
+    float scale = stbtt_ScaleForPixelHeight(info, px_height);
+    int adv = 0, lsb = 0;
+    stbtt_GetGlyphHMetrics(info, glyph_index, &adv, &lsb);
+    if (out_advance) *out_advance = (float)adv * scale;
+    return stbtt_GetGlyphBitmap(info, 0.0f, scale, glyph_index, out_w, out_h, out_xoff, out_yoff);
+}
+
 void kui_tt_free_bitmap(uint8_t* bmp) {
     if (bmp) stbtt_FreeBitmap(bmp, NULL);
 }

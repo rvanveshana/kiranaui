@@ -9,6 +9,7 @@ const surf_mod = @import("surface.zig");
 const Surface = surf_mod.Surface;
 const Rect = surf_mod.Rect;
 const style_mod = @import("../core/style.zig");
+const shaper = @import("shaper.zig");
 
 const use_ttf = builtin.os.tag != .freestanding;
 
@@ -17,6 +18,7 @@ extern "c" fn kui_tt_destroy(handle: ?*anyopaque) void;
 extern "c" fn kui_tt_ascent_px(handle: ?*anyopaque, px_height: f32) f32;
 extern "c" fn kui_tt_has_glyph(handle: ?*anyopaque, codepoint: c_int) c_int;
 extern "c" fn kui_tt_rasterize(handle: ?*anyopaque, codepoint: c_int, px_height: f32, out_w: *c_int, out_h: *c_int, out_xoff: *c_int, out_yoff: *c_int, out_advance: *f32) ?[*]u8;
+extern "c" fn kui_tt_rasterize_glyph(handle: ?*anyopaque, glyph_index: c_int, px_height: f32, out_w: *c_int, out_h: *c_int, out_xoff: *c_int, out_yoff: *c_int, out_advance: *f32) ?[*]u8;
 extern "c" fn kui_tt_free_bitmap(bmp: ?[*]u8) void;
 extern "c" fn kui_io_read_file(path: [*:0]const u8, out_len: *usize) ?[*]u8;
 extern "c" fn kui_io_free(ptr: ?*anyopaque) void;
@@ -28,6 +30,7 @@ const GlyphKey = struct {
     font_idx: u16,
     codepoint: u21,
     px_size: u16,
+    is_gid: bool = false,
 };
 
 const CachedGlyph = struct {
@@ -45,6 +48,7 @@ const FontFace = struct {
     owned_c_buf: ?[*]u8 = null,
     bold: bool = false,
     handle: ?*anyopaque = null,
+    shaper_face: shaper.ShaperFace = .{},
 };
 
 pub const FontEngine = struct {
@@ -71,6 +75,7 @@ pub const FontEngine = struct {
         }
         self.cache.deinit(self.allocator);
         for (self.faces.items) |*f| {
+            f.shaper_face.deinit();
             if (use_ttf) {
                 kui_tt_destroy(f.handle);
                 if (f.owned_c_buf) |buf| kui_io_free(buf);
@@ -88,7 +93,8 @@ pub const FontEngine = struct {
         const owned_name = try self.allocator.dupe(u8, name);
         errdefer self.allocator.free(owned_name);
         const idx: u16 = @intCast(self.faces.items.len);
-        try self.faces.append(self.allocator, .{ .name = owned_name, .data = data, .bold = bold, .handle = h });
+        const sf = shaper.ShaperFace.init(data, bold);
+        try self.faces.append(self.allocator, .{ .name = owned_name, .data = data, .bold = bold, .handle = h, .shaper_face = sf });
         return idx;
     }
 
@@ -106,7 +112,8 @@ pub const FontEngine = struct {
         const owned_name = try self.allocator.dupe(u8, name);
         errdefer self.allocator.free(owned_name);
         const idx: u16 = @intCast(self.faces.items.len);
-        try self.faces.append(self.allocator, .{ .name = owned_name, .data = raw[0..len], .owned_c_buf = raw, .bold = bold, .handle = h });
+        const sf = shaper.ShaperFace.init(raw[0..len], bold);
+        try self.faces.append(self.allocator, .{ .name = owned_name, .data = raw[0..len], .owned_c_buf = raw, .bold = bold, .handle = h, .shaper_face = sf });
         return idx;
     }
 
@@ -153,7 +160,7 @@ pub const FontEngine = struct {
         return if (bold) self.default_bold else self.default_regular;
     }
 
-    fn findGlyphFont(self: *const FontEngine, primary: u16, cp: u21) u16 {
+    pub fn findGlyphFont(self: *const FontEngine, primary: u16, cp: u21) u16 {
         if (!use_ttf or self.faces.items.len == 0) return primary;
         if (primary < self.faces.items.len and kui_tt_has_glyph(self.faces.items[primary].handle, @intCast(cp)) != 0) return primary;
         for (self.fallbacks.items) |fb| {
@@ -170,13 +177,13 @@ pub const FontEngine = struct {
         self.cache.clearRetainingCapacity();
     }
 
-    fn getGlyph(self: *FontEngine, font_idx: u16, cp: u21, px_size: u16) CachedGlyph {
+    pub fn getGlyphInternal(self: *FontEngine, font_idx: u16, cp: u21, px_size: u16, is_gid: bool) CachedGlyph {
         if (!use_ttf or font_idx >= self.faces.items.len) {
             return .{ .advance = @as(f32, @floatFromInt(px_size)) * 0.55 };
         }
-        const key = GlyphKey{ .font_idx = font_idx, .codepoint = cp, .px_size = px_size };
+        const key = GlyphKey{ .font_idx = font_idx, .codepoint = cp, .px_size = px_size, .is_gid = is_gid };
         if (self.cache.get(key)) |hit| return hit;
-        if (self.cache.count() >= 512) self.clearGlyphCache();
+        if (self.cache.count() >= 1024) self.clearGlyphCache();
 
         const face = &self.faces.items[font_idx];
         var w: c_int = 0;
@@ -184,7 +191,10 @@ pub const FontEngine = struct {
         var xoff: c_int = 0;
         var yoff: c_int = 0;
         var adv: f32 = 0;
-        const raw_bmp = kui_tt_rasterize(face.handle, @intCast(cp), @floatFromInt(px_size), &w, &h, &xoff, &yoff, &adv);
+        const raw_bmp = if (is_gid)
+            kui_tt_rasterize_glyph(face.handle, @intCast(cp), @floatFromInt(px_size), &w, &h, &xoff, &yoff, &adv)
+        else
+            kui_tt_rasterize(face.handle, @intCast(cp), @floatFromInt(px_size), &w, &h, &xoff, &yoff, &adv);
         var entry = CachedGlyph{ .w = w, .h = h, .xoff = xoff, .yoff = yoff, .advance = adv };
         if (raw_bmp) |bmp| {
             defer kui_tt_free_bitmap(bmp);
@@ -200,6 +210,10 @@ pub const FontEngine = struct {
         return entry;
     }
 
+    fn getGlyph(self: *FontEngine, font_idx: u16, cp: u21, px_size: u16) CachedGlyph {
+        return self.getGlyphInternal(font_idx, cp, px_size, false);
+    }
+
     pub fn lineHeight(self: *const FontEngine, font_size: f32) f32 {
         _ = self;
         return @ceil(font_size * 1.32);
@@ -209,6 +223,7 @@ pub const FontEngine = struct {
         if (line.len == 0) return 0;
         const px: u16 = @intFromFloat(std.math.clamp(@round(font_size), 8.0, 128.0));
         const primary = self.resolvePrimaryFont(family, bold);
+        if (shaper.needsComplexShaping(line)) return shaper.measureComplexLine(self, primary, line, px);
         var width: f32 = 0;
         var utf8 = std.unicode.Utf8View.initUnchecked(line).iterator();
         while (utf8.nextCodepoint()) |cp| {
@@ -336,6 +351,17 @@ pub const FontEngine = struct {
         clip: Rect,
         masked: bool,
     ) void {
+        if (!masked and shaper.needsComplexShaping(line)) {
+            const total_w = shaper.measureComplexLine(self, primary, line, px);
+            const draw_w = @min(total_w, rect.w);
+            const sx = switch (align_mode) {
+                .left => rect.x,
+                .center => rect.x + @max(0.0, (rect.w - draw_w) * 0.5),
+                .right => rect.x + @max(0.0, rect.w - draw_w),
+            };
+            shaper.drawComplexLine(self, surf, primary, line, px, sx, baseline_y, col, opacity, clip, blitGlyph);
+            return;
+        }
         var total_w: f32 = 0;
         var it1 = std.unicode.Utf8View.initUnchecked(line).iterator();
         while (it1.nextCodepoint()) |raw_cp| {

@@ -22,6 +22,7 @@ pub fn build(b: *std.Build) void {
         core_mod.linkSystemLibrary("shell32", .{});
         core_mod.linkSystemLibrary("ole32", .{});
         core_mod.linkSystemLibrary("comdlg32", .{});
+        core_mod.linkSystemLibrary("usp10", .{});
     }
 
     const shared_mod = b.createModule(.{
@@ -39,6 +40,7 @@ pub fn build(b: *std.Build) void {
         shared_mod.linkSystemLibrary("shell32", .{});
         shared_mod.linkSystemLibrary("ole32", .{});
         shared_mod.linkSystemLibrary("comdlg32", .{});
+        shared_mod.linkSystemLibrary("usp10", .{});
     }
     const shared_lib = b.addLibrary(.{
         .name = "kiranaui",

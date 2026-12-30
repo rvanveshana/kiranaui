@@ -3,6 +3,7 @@
 # Ctrl+K Command Palette & Live RGB/Luma Histogram Widget.
 
 from kiranaui.element import Element
+from kiranaui.icons import get_icon
 
 def _key_code_to_name(code: int) -> str:
     if code == -1:
@@ -63,7 +64,8 @@ class IconBtn(Element):
         box = app.box(base)
         box.hover_style("background: var(--surface-hover); border: 1px solid var(--border);")
         if icon_svg != "":
-            ic = app.svg(icon_svg, "width: 18; height: 18;")
+            svg_xml = get_icon(icon_svg)
+            ic = app.svg(svg_xml, "width: 18; height: 18; color: var(--text);")
             box.add(ic)
         if on_click != none:
             box.on_click(lambda ev, nid: on_click())

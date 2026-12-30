@@ -76,6 +76,7 @@ class App:
         self.registry = CallbackRegistry()
         self.trampoline = callback_trampoline()
         self.reactive = create_root()
+        self._tick_handlers = []
         call_ptr_cb(self.lib, "kui_app_set_callback", self.handle, self.trampoline, 0)
         apply_theme(self, theme)
 
@@ -158,6 +159,10 @@ class App:
 
     def wakeup():
         call_ptr_i64(self.lib, "kui_app_wakeup", self.handle)
+        return self
+
+    def on_tick(handler):
+        self._tick_handlers.append(handler)
         return self
 
     def on_global_key(handler):
@@ -314,6 +319,8 @@ class App:
         call_ptr_i64(self.lib, "kui_app_open_window", self.handle)
         while call_ptr_i64(self.lib, "kui_app_step", self.handle) == 1:
             self.registry.dispatch_all()
+            for th in self._tick_handlers:
+                th()
 
     def destroy():
         self.reactive.dispose()

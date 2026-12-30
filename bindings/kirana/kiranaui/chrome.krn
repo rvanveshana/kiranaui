@@ -1,10 +1,27 @@
 # kirana: language=en
 # Cross-OS Customizable Frameless Window Chrome (Browser / VS Code / Figma Style).
-# Inherits from Element, enables native frameless Aero Snap + drag regions + theme-synced controls.
+# Inherits from Element, enables native frameless Aero Snap + drag regions + theme-synced SVG controls.
 
 from kiranaui.element import Element
 from kiranaui.layout import Row, append_children
 from kiranaui.feedback import Heading, Icon
+
+def _make_win_ctrl(app, icon_name: str, tid: str, hover_bg: str, action_fn, is_close: bool = false):
+    btn = app.box("width: 44px; height: 100%; display: flex; align-items: center; justify-content: center; background: transparent;")
+    btn.hover_style("background: " + hover_bg + ";" + (" color: #ffffff;" if is_close else ""))
+    btn.add(Icon(app, icon_name, 13, "var(--text)"))
+    btn.on_click(lambda ev, nid: action_fn())
+    btn.test_id(tid)
+    return btn
+
+class WindowControls(Element):
+    def __init__(app):
+        controls = Row(app, [
+            _make_win_ctrl(app, "minimize", "win-btn-min", "var(--surface-hover)", lambda: app.minimize()),
+            _make_win_ctrl(app, "maximize", "win-btn-max", "var(--surface-hover)", lambda: app.toggle_maximize()),
+            _make_win_ctrl(app, "x", "win-btn-close", "#e81123", lambda: app.close_window(), true)
+        ], "height: 100%; align-items: stretch;")
+        super.__init__(app, controls.node())
 
 class WindowHeader(Element):
     def __init__(app, title: str = "", left_children = none, center_children = none, right_children = none, height: int = 42, show_controls: bool = true):
@@ -15,7 +32,6 @@ class WindowHeader(Element):
         bar.drag_region(true)
         super.__init__(app, bar)
 
-        # Left slot (app icon, title, MenuBar, or browser-style tabs)
         left_slot = Row(app, [], "gap: 8px; height: 100%; align-items: center;")
         left_slot.drag_region(true)
         if left_children is not none:
@@ -24,32 +40,16 @@ class WindowHeader(Element):
             left_slot.add(Heading(app, title, 14))
         self.add(left_slot)
 
-        # Center draggable spacer / custom command bar slot
         center_slot = Row(app, [], "flex: 1; height: 100%; justify-content: center; align-items: center; gap: 8px;")
         center_slot.drag_region(true)
         if center_children is not none:
             append_children(center_slot, center_children)
         self.add(center_slot)
 
-        # Right custom actions slot
         if right_children is not none:
             right_slot = Row(app, [], "gap: 6px; padding-right: 6px; align-items: center;")
             append_children(right_slot, right_children)
             self.add(right_slot)
 
-        # Cross-OS window control buttons (Minimize, Maximize/Restore, Close)
         if show_controls:
-            controls = Row(app, [
-                self._make_ctrl_btn("minimize", "win-btn-min", "var(--surface-hover)", lambda: app.minimize()),
-                self._make_ctrl_btn("maximize", "win-btn-max", "var(--surface-hover)", lambda: app.toggle_maximize()),
-                self._make_ctrl_btn("x", "win-btn-close", "#ef4444", lambda: app.close_window(), true)
-            ], "height: 100%; align-items: stretch;")
-            self.add(controls)
-
-    def _make_ctrl_btn(icon_name: str, tid: str, hover_bg: str, action_fn, is_close: bool = false):
-        btn = self.app.box("width: 44px; height: 100%; display: flex; align-items: center; justify-content: center; background: transparent;")
-        btn.hover_style(f"background: {hover_bg};" + (" color: #ffffff;" if is_close else ""))
-        btn.add(Icon(self.app, icon_name, 14, "var(--text)"))
-        btn.on_click(lambda ev, nid: action_fn())
-        btn.test_id(tid)
-        return btn
+            self.add(WindowControls(app))

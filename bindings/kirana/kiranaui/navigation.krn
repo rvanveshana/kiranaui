@@ -93,6 +93,10 @@ class PageRouter(Element):
         super.__init__(app, host)
         self.track_effect(lambda: self.sync_route())
 
+    def reload():
+        self._mounted_key[0] = ""
+        self.sync_route()
+
     def sync_route():
         key = str(self.route_sig.get())
         if key == self._mounted_key[0] and self._mounted_page[0] is not none:

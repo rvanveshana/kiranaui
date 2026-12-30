@@ -18,14 +18,14 @@ class VirtualGrid(Element):
         self.mounted_nodes = []
         self.last_range_key = ""
 
-        root = app.scroll("flex: 1; direction: column; gap: 0; background: var(--bg);")
+        root = app.scroll("flex: 1; flex-direction: column; gap: 0; background: var(--bg);")
         self.top_spacer = app.box("width: 100%; height: 0;")
-        self.window_box = app.box("width: 100%; direction: column; gap: " + str(gap) + ";")
+        self.window_box = app.box("width: 100%; flex-direction: column; gap: " + str(gap) + ";")
         self.bot_spacer = app.box("width: 100%; height: 0;")
         root.add(self.top_spacer).add(self.window_box).add(self.bot_spacer)
         super.__init__(app, root)
 
-        root.on_change(lambda: self.on_scroll_change())
+        root.on_change(lambda ev, nid: self.on_scroll_change())
         app.effect(lambda: self.sync_window())
 
     def on_scroll_change():
@@ -87,7 +87,7 @@ class VirtualGrid(Element):
 
         r = first_row
         while r < last_row:
-            row_box = self.app.box("width: 100%; direction: row; gap: " + str(self.gap) + "; height: " + str(self.row_height) + ";")
+            row_box = self.app.box("width: 100%; display: grid; grid-template-columns: " + str(self.columns) + "; gap: " + str(self.gap) + "; height: " + str(self.row_height) + ";")
             c = 0
             while c < self.columns:
                 idx = r * self.columns + c
@@ -96,7 +96,7 @@ class VirtualGrid(Element):
                     cell_node = cell if type(cell) == "Node" else cell.node()
                     row_box.add(cell_node)
                 else:
-                    row_box.add(self.app.box("flex: 1;"))
+                    row_box.add(self.app.box("height: " + str(self.row_height) + ";"))
                 c = c + 1
             self.window_box.add(row_box)
             self.mounted_nodes.append(row_box)

@@ -3,7 +3,6 @@
 # Ctrl+K Command Palette & Live RGB/Luma Histogram Widget.
 
 from kiranaui.element import Element
-from kirana.buffers import get as buf_get
 
 def _key_code_to_name(code: int) -> str:
     if code == -1:
@@ -60,16 +59,16 @@ class IconBtn(Element):
         self.tooltip_sig = tooltip_sig
         self.active_sig = active_sig
 
-        base = "width: " + str(size) + "; height: " + str(size) + "; align: center; justify: center; border-radius: 8; border: 1px solid transparent; background: transparent;"
+        base = "width: " + str(size) + "; height: " + str(size) + "; align-items: center; justify-content: center; border-radius: 8; border: 1px solid transparent; background: transparent;"
         box = app.box(base)
         box.hover_style("background: var(--surface-hover); border: 1px solid var(--border);")
         if icon_svg != "":
             ic = app.svg(icon_svg, "width: 18; height: 18;")
             box.add(ic)
         if on_click != none:
-            box.on_click(on_click)
+            box.on_click(lambda ev, nid: on_click())
         if tooltip_sig != none:
-            box.on_hover(lambda: self.show_tip())
+            box.on_hover(lambda ev, nid: self.show_tip())
         super.__init__(app, box)
 
         if active_sig != none:
@@ -82,10 +81,10 @@ class IconBtn(Element):
     def sync_active(size: int):
         on = self.active_sig.get()
         if on:
-            self.node().style("width: " + str(size) + "; height: " + str(size) + "; align: center; justify: center; border-radius: 8; border: 1px solid var(--accent); background: var(--success-soft);")
+            self.node().style("width: " + str(size) + "; height: " + str(size) + "; align-items: center; justify-content: center; border-radius: 8; border: 1px solid var(--accent); background: var(--success-soft);")
             self.node().hover_style("background: var(--accent); border: 1px solid var(--accent);")
         else:
-            self.node().style("width: " + str(size) + "; height: " + str(size) + "; align: center; justify: center; border-radius: 8; border: 1px solid transparent; background: transparent;")
+            self.node().style("width: " + str(size) + "; height: " + str(size) + "; align-items: center; justify-content: center; border-radius: 8; border: 1px solid transparent; background: transparent;")
             self.node().hover_style("background: var(--surface-hover); border: 1px solid var(--border);")
 
 class CommandPalette(Element):
@@ -97,20 +96,20 @@ class CommandPalette(Element):
         self.query = app.signal("")
         self.item_nodes = []
 
-        root = app.box("width: 100%; direction: column; background: var(--surface); border: 1px solid var(--accent); border-radius: 10; padding: 10; gap: 8;")
+        root = app.box("width: 100%; flex-direction: column; background: var(--surface); border: 1px solid var(--accent); border-radius: 10; padding: 10; gap: 8;")
         super.__init__(app, root)
 
-        hdr = app.box("direction: row; align: center; justify: space-between; gap: 8;")
+        hdr = app.box("flex-direction: row; align-items: center; justify-content: space-between; gap: 8;")
         self.search_in = app.input("flex: 1; height: 34; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6; padding: 0 10; color: var(--text); font-size: 13;")
         self.search_in.placeholder("Type command or semantic search (e.g. 'bride smiling')...")
-        self.search_in.on_change(lambda: self.query.set(self.search_in.get_text()))
-        self.search_in.on_submit(lambda: self.run_top_or_search())
+        self.search_in.on_change(lambda ev, nid: self.query.set(self.search_in.get_text()))
+        self.search_in.on_submit(lambda ev, nid: self.run_top_or_search())
         close_btn = app.button("Esc", "height: 30; padding: 0 10; background: var(--surface-2); color: var(--text-muted); border-radius: 6; font-size: 11;")
-        close_btn.on_click(lambda: self.open_sig.set(false))
+        close_btn.on_click(lambda ev, nid: self.open_sig.set(false))
         hdr.add(self.search_in).add(close_btn)
         root.add(hdr)
 
-        self.results_box = app.box("direction: column; gap: 4;")
+        self.results_box = app.box("flex-direction: column; gap: 4;")
         root.add(self.results_box)
         app.effect(lambda: self.render_results())
 
@@ -132,13 +131,13 @@ class CommandPalette(Element):
         for cmd in self.commands:
             lbl = cmd["label"]
             if q == "" or lbl.lower().find(q) >= 0:
-                row = self.app.box("direction: row; align: center; justify: space-between; height: 30; padding: 0 10; border-radius: 6; background: var(--surface-2);")
+                row = self.app.box("flex-direction: row; align-items: center; justify-content: space-between; height: 30; padding: 0 10; border-radius: 6; background: var(--surface-2);")
                 row.hover_style("background: var(--surface-hover);")
                 t = self.app.text(lbl, "font-size: 12; color: var(--text);")
                 sc = self.app.text(cmd["shortcut"], "font-size: 11; color: var(--text-muted);")
                 row.add(t).add(sc)
                 action = cmd["action"]
-                row.on_click(lambda: self.exec_cmd(action))
+                row.on_click(lambda ev, nid: self.exec_cmd(action))
                 self.results_box.add(row)
                 self.item_nodes.append(row)
                 shown = shown + 1
@@ -163,17 +162,17 @@ class HistogramView(Element):
         b = 0
         while b < 64:
             base = b * 4
-            luma = buf_get(hist_i32_buf, 768 + base) + buf_get(hist_i32_buf, 769 + base) + buf_get(hist_i32_buf, 770 + base) + buf_get(hist_i32_buf, 771 + base)
+            luma = __kirana_buf_get(hist_i32_buf, 768 + base) + __kirana_buf_get(hist_i32_buf, 769 + base) + __kirana_buf_get(hist_i32_buf, 770 + base) + __kirana_buf_get(hist_i32_buf, 771 + base)
             if luma > max_v:
                 max_v = luma
             b = b + 1
         b = 0
         while b < 64:
             base = b * 4
-            r = buf_get(hist_i32_buf, base) + buf_get(hist_i32_buf, base + 1)
-            g = buf_get(hist_i32_buf, 256 + base) + buf_get(hist_i32_buf, 257 + base)
-            bl = buf_get(hist_i32_buf, 512 + base) + buf_get(hist_i32_buf, 513 + base)
-            l = buf_get(hist_i32_buf, 768 + base) + buf_get(hist_i32_buf, 769 + base) + buf_get(hist_i32_buf, 770 + base) + buf_get(hist_i32_buf, 771 + base)
+            r = __kirana_buf_get(hist_i32_buf, base) + __kirana_buf_get(hist_i32_buf, base + 1)
+            g = __kirana_buf_get(hist_i32_buf, 256 + base) + __kirana_buf_get(hist_i32_buf, 257 + base)
+            bl = __kirana_buf_get(hist_i32_buf, 512 + base) + __kirana_buf_get(hist_i32_buf, 513 + base)
+            l = __kirana_buf_get(hist_i32_buf, 768 + base) + __kirana_buf_get(hist_i32_buf, 769 + base) + __kirana_buf_get(hist_i32_buf, 770 + base) + __kirana_buf_get(hist_i32_buf, 771 + base)
             x = (b * 1000) // 64
             rh = ((r * 2) * 900) // max_v
             gh = ((g * 2) * 900) // max_v
@@ -194,5 +193,5 @@ class HistogramView(Element):
             if lh > 0:
                 cmds.append("rect " + str(x) + " " + str(1000 - lh) + " 16 28 1 #eef1f6 0.85")
             b = b + 1
-        self.node().text("\n".join(cmds))
+        self.node().svg("; ".join(cmds))
         return self

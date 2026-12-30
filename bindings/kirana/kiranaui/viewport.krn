@@ -58,11 +58,11 @@ class ImageViewport(Element):
         self.show_faces = app.signal(true)
         self.has_image = false
 
-        root = app.box("direction: column; flex: 1; background: #08090c; border: 1px solid var(--border); border-radius: 10; padding: 6; gap: 6;")
+        root = app.box("flex-direction: column; flex: 1; background: #08090c; border: 1px solid var(--border); border-radius: 10; padding: 6; gap: 6;")
         super.__init__(app, root)
 
         # Compact studio HUD strip
-        hud = app.box("direction: row; align: center; justify: space-between; height: 28; padding: 0 6;")
+        hud = app.box("flex-direction: row; align-items: center; justify-content: space-between; height: 28; padding: 0 6;")
         self.title_lbl = app.text(title, "font-size: 12; font-weight: bold; color: var(--text);")
         self.meta_lbl = app.text("100%", "font-size: 11; color: var(--text-muted);")
         hud.add(self.title_lbl).add(self.meta_lbl)
@@ -73,7 +73,7 @@ class ImageViewport(Element):
         self.overlay_canvas = app.canvas("width: 100%; height: 32; border-radius: 4; background: #0c0d10;")
         root.add(self.img_node).add(self.overlay_canvas)
 
-        self.overlay_canvas.on_click(lambda: self.on_overlay_click())
+        self.overlay_canvas.on_click(lambda ev, nid: self.on_overlay_click())
         app.effect(lambda: self.render_hud())
 
     def set_title(txt: str):
@@ -87,7 +87,7 @@ class ImageViewport(Element):
         return ok
 
     def upload_rgba(w: int, h: int, rgba_buf) -> bool:
-        ok = self.img_node.upload_rgba(w, h, rgba_buf)
+        ok = self.img_node.upload_frame(rgba_buf, w, h)
         self.has_image = ok
         return ok
 

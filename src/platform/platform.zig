@@ -29,6 +29,10 @@ pub const SpecialKey = enum(i64) {
     zoom_in = 16,
     zoom_out = 17,
     zoom_reset = 18,
+    shift_left = 19,
+    shift_right = 20,
+    shift_home = 21,
+    shift_end = 22,
 };
 
 pub const InputEvent = union(enum) {

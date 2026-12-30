@@ -1,0 +1,68 @@
+# kirana: language=en
+# Studio Page 4: Tab Variants (Pill, Underline, Boxed, Vertical) & Zero-Bloat PageRouter Demo.
+
+from kiranaui.components import (
+    Column, Row, Card, Heading, Text, Badge, Alert,
+    TabBar, Breadcrumb, PageRouter
+)
+
+def build_tabs_and_router_page(app, st):
+    crumb = Breadcrumb(app, [("dashboard", "Studio"), ("tabs", "Tabs & Lazy PageRouter")], lambda k: st.route.set(k))
+
+    router_info = Card(app, [
+        Row(app, [
+            Heading(app, "Zero-Bloat Lazy PageRouter Architecture", 16, "flex: 1;"),
+            Badge(app, lambda: f"Live Native Nodes: {app.live_node_count()}", "success").test_id("live-node-badge")
+        ], "gap: 10px;"),
+        Alert(app, "Only Active Page UI Mounted", "Hidden pages are completely destroyed (0 Zig UI nodes, 0 effects, 0 FFI callbacks) while all user state stays alive in StudioStore Signals (~1 KB). Switch to Inputs, edit your name, switch back here, then return — your text is preserved!", "success")
+    ], "padding: 16px 18px;")
+
+    pill_card = Card(app, [
+        Heading(app, "1. Pill Segmented Tabs (with Icons & Badges)", 15),
+        TabBar(app, [
+            {"key": "overview", "label": "Overview", "icon": "home"},
+            {"key": "activity", "label": "Activity", "icon": "zap", "badge": "12"},
+            {"key": "settings", "label": "Settings", "icon": "settings"}
+        ], st.pill_tab, "pill"),
+        Text(app, lambda: f"Active pill tab: {st.pill_tab.get()}", "font-size: 13px; color: var(--text-muted);").test_id("pill-tab-status")
+    ], "padding: 16px;")
+
+    underline_card = Card(app, [
+        Heading(app, "2. Underline Tabs (Classic Web / Dashboard Style)", 15),
+        TabBar(app, [
+            {"key": "metrics", "label": "Metrics", "icon": "bar_chart"},
+            {"key": "logs", "label": "Logs", "icon": "table", "badge": "4"},
+            {"key": "alerts", "label": "Alerts", "icon": "bell"}
+        ], st.underline_tab, "underline"),
+        Text(app, lambda: f"Active underline tab: {st.underline_tab.get()}", "font-size: 13px; color: var(--text-muted);").test_id("underline-tab-status")
+    ], "padding: 16px;")
+
+    boxed_card = Card(app, [
+        Heading(app, "3. Boxed Browser / IDE Tabs", 15),
+        TabBar(app, [
+            {"key": "main", "label": "main.krn", "icon": "type"},
+            {"key": "store", "label": "store.krn", "icon": "layers"},
+            {"key": "charts", "label": "charts.krn", "icon": "bar_chart"}
+        ], st.boxed_tab, "boxed"),
+        Text(app, lambda: f"Open editor tab: {st.boxed_tab.get()}.krn", "font-size: 13px; color: var(--text-muted);")
+    ], "padding: 16px;")
+
+    vert_router = PageRouter(app, st.vertical_tab, [
+        ("general", lambda: Card(app, [Heading(app, "General Settings", 15), Text(app, "Mounted lazily ONLY when 'General' vertical tab is active.", "font-size: 13px; color: var(--text-muted); white-space: normal;")], "flex: 1; padding: 14px;")),
+        ("security", lambda: Card(app, [Heading(app, "Security & Permissions", 15), Text(app, "Mounted lazily ONLY when 'Security' vertical tab is active.", "font-size: 13px; color: var(--text-muted); white-space: normal;")], "flex: 1; padding: 14px;")),
+        ("perf", lambda: Card(app, [Heading(app, "Performance Profile", 15), Text(app, "Single BGRA surface + 0% idle CPU + slot recycling.", "font-size: 13px; color: var(--text-muted); white-space: normal;")], "flex: 1; padding: 14px;"))
+    ], "flex: 1;")
+
+    vertical_card = Card(app, [
+        Heading(app, "4. Vertical Tabs + Nested Lazy PageRouter", 15),
+        Row(app, [
+            TabBar(app, [
+                {"key": "general", "label": "General", "icon": "settings"},
+                {"key": "security", "label": "Security", "icon": "alert"},
+                {"key": "perf", "label": "Performance", "icon": "zap"}
+            ], st.vertical_tab, "vertical"),
+            vert_router
+        ], "gap: 14px; align-items: stretch;")
+    ], "padding: 16px;")
+
+    return Column(app, [crumb, router_info, pill_card, underline_card, boxed_card, vertical_card], "gap: 14px;")

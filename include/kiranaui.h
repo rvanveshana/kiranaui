@@ -75,6 +75,8 @@ int64_t kui_node_set_drag_region(void* app, int64_t node, int64_t enabled);
 int64_t kui_node_load_image(void* app, int64_t node, const char* path);
 int64_t kui_media_prepare(void* app, int64_t node, int64_t width, int64_t height);
 int64_t kui_media_upload_rgba(void* app, const uint8_t* rgba, size_t byte_len);
+int64_t kui_app_live_node_count(void* app);
+int64_t kui_node_text_action(void* app, int64_t node, int64_t action); /* 1=cut 2=copy 3=paste 4=select_all 5=clear */
 int64_t kui_app_load_font(void* app, const char* name, const char* path);
 int64_t kui_app_load_font_bold(void* app, const char* name, const char* path);
 int64_t kui_app_set_default_font(void* app, const char* name);

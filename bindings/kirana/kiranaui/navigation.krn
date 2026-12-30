@@ -1,0 +1,138 @@
+# kirana: language=en
+# Advanced Navigation Controls inheriting from Element:
+#   - PageRouter: Zero-bloat lazy router — mounts ONLY the active page UI while preserving state!
+#   - TabBar: 4 modern variants ("pill", "underline", "boxed", "vertical") + icons, badges & closable tabs.
+#   - Breadcrumb & Pagination controls for enterprise dashboards.
+
+from kiranaui.element import Element
+from kiranaui.layout import Row, Column, merge_css
+from kiranaui.feedback import Text, Icon, Badge
+
+def _bind_tab_item(app, btn, txt, ico, key, active_sig, variant: str):
+    def sync():
+        act = active_sig.get() == key
+        if variant == "underline":
+            btn.style("display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 9px 14px; background: transparent; border-bottom: 2px solid var(--accent);" if act else "display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 9px 14px; background: transparent; border-bottom: 2px solid transparent;")
+            txt.style("font-size: 13px; font-weight: bold; color: var(--accent);" if act else "font-size: 13px; color: var(--text-muted);")
+            if ico is not none:
+                ico.style("width: 15px; height: 15px; color: var(--accent);" if act else "width: 15px; height: 15px; color: var(--text-muted);")
+        elif variant == "boxed":
+            btn.style("display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--accent);" if act else "display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border);")
+            txt.style("font-size: 13px; font-weight: bold; color: var(--text);" if act else "font-size: 13px; color: var(--text-muted);")
+            if ico is not none:
+                ico.style("width: 15px; height: 15px; color: var(--accent);" if act else "width: 15px; height: 15px; color: var(--text-muted);")
+        elif variant == "vertical":
+            btn.style("display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--accent);" if act else "display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; background: transparent;")
+            txt.style("font-size: 13px; font-weight: bold; color: var(--text);" if act else "font-size: 13px; color: var(--text-muted);")
+            if ico is not none:
+                ico.style("width: 15px; height: 15px; color: var(--accent);" if act else "width: 15px; height: 15px; color: var(--text-muted);")
+        else:
+            btn.style("display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 8px; background: var(--accent);" if act else "display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 8px; background: transparent;")
+            txt.style("font-size: 13px; font-weight: bold; color: #ffffff;" if act else "font-size: 13px; font-weight: bold; color: var(--text-muted);")
+            if ico is not none:
+                ico.style("width: 15px; height: 15px; color: #ffffff;" if act else "width: 15px; height: 15px; color: var(--text-muted);")
+    app.effect(sync)
+    btn.on_click(lambda ev, nid: active_sig.set(key))
+
+def _bind_close_tab(close_btn, key, on_close):
+    close_btn.on_click(lambda ev, nid: on_close(key))
+
+class TabBar(Element):
+    def __init__(app, items, active_sig, variant: str = "pill", closable: bool = false, on_close = none, css: str = ""):
+        self.items = items
+        self.active_sig = active_sig
+        self.variant = variant
+        is_vert = variant == "vertical"
+        base = "display: flex; flex-direction: column; gap: 4px; width: 170px;" if is_vert else (
+            "display: flex; flex-direction: row; align-items: center; gap: 4px; border-bottom: 1px solid var(--border);" if variant == "underline" else (
+                "display: flex; flex-direction: row; align-items: center; gap: 6px;" if variant == "boxed" else
+                "display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 4px; background: var(--surface-2); border-radius: 10px;"
+            )
+        )
+        bar = app.box(merge_css(base, css))
+        super.__init__(app, bar)
+
+        for item in items:
+            key = item["key"]
+            lbl = item["label"]
+            ico_name = item["icon"] if "icon" in item else ""
+            badge_txt = item["badge"] if "badge" in item else ""
+            children = []
+            ico_node = none
+            if ico_name != "":
+                ico_node = Icon(app, ico_name, 15, "var(--text-muted)")
+                children.append(ico_node)
+            txt_node = Text(app, lbl, "font-size: 13px; color: var(--text-muted);")
+            children.append(txt_node)
+            if badge_txt != "":
+                children.append(Badge(app, badge_txt, "muted", "padding: 2px 7px; font-size: 11px;"))
+            if closable and on_close is not none:
+                cbtn = app.box("width: 18px; height: 18px; border-radius: 4px; display: flex; align-items: center; justify-content: center;")
+                cbtn.hover_style("background: var(--surface-hover);")
+                cbtn.add(Icon(app, "x", 11, "var(--text-muted)"))
+                cbtn.test_id(f"tab-close-{key}")
+                _bind_close_tab(cbtn, key, on_close)
+                children.append(cbtn)
+            tbtn = Row(app, children, "gap: 7px; padding: 7px 14px; border-radius: 8px;")
+            tbtn.hover_style("background: var(--surface-hover);")
+            tbtn.test_id(f"tab-{variant}-{key}")
+            _bind_tab_item(app, tbtn, txt_node, ico_node, key, active_sig, variant)
+            self.add(tbtn)
+
+class PageRouter(Element):
+    def __init__(app, route_sig, routes, css: str = "flex: 1;"):
+        self.route_sig = route_sig
+        self._routes = routes
+        self._mounted_page = [none]
+        self._mounted_key = [""]
+        host = app.box(merge_css("display: flex; flex-direction: column;", css))
+        super.__init__(app, host)
+        self.track_effect(lambda: self.sync_route())
+
+    def sync_route():
+        key = str(self.route_sig.get())
+        if key == self._mounted_key[0] and self._mounted_page[0] is not none:
+            return
+        # Unmount & recycle ALL native Zig nodes + effects + callbacks of previous page!
+        prev = self._mounted_page[0]
+        if prev is not none:
+            self.root.clear()
+            if type(prev) == "Node":
+                prev.destroy()
+            else:
+                prev.node().destroy()
+            self._mounted_page[0] = none
+        self._mounted_key[0] = key
+        # Mount ONLY the single active page lazily
+        for entry in self._routes:
+            if entry[0] == key:
+                builder = entry[1]
+                page = builder()
+                if page is not none:
+                    self.root.add(page)
+                    if type(page) != "Node":
+                        page.mount_lifecycle()
+                    self._mounted_page[0] = page
+                return
+
+class Breadcrumb(Element):
+    def __init__(app, items, on_navigate = none, css: str = ""):
+        row = Row(app, [], merge_css("gap: 6px; align-items: center;", css))
+        super.__init__(app, row)
+        n = items.length()
+        i = 0
+        while i < n:
+            crumb = items[i]
+            is_last = i == n - 1
+            col = "var(--text)" if is_last else "var(--text-muted)"
+            fw = "bold" if is_last else "normal"
+            lbl = Text(app, crumb[1], f"font-size: 13px; color: {col}; font-weight: {fw};")
+            if not is_last and on_navigate is not none:
+                _bind_crumb(lbl, crumb[0], on_navigate)
+            self.add(lbl)
+            if not is_last:
+                self.add(Icon(app, "chevron_right", 13, "var(--text-muted)"))
+            i = i + 1
+
+def _bind_crumb(lbl, key, on_nav):
+    lbl.on_click(lambda ev, nid: on_nav(key))

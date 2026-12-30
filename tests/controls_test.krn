@@ -1,16 +1,18 @@
 # kirana: language=en
-# Automated headless tests for Phase 3 rich OOP controls:
-# MenuBar, ContextMenu, ColorPicker, IconButton, Tooltip, and sortable/filterable DataTable.
+# Automated headless tests for rich OOP controls:
+# MenuBar (with cascading submenus), ContextMenu, ColorPicker, TabBar (4 variants + closable),
+# PageRouter (zero-bloat node recycling), Input text actions, and sortable/filterable DataTable.
 
 from kirana.testing import TestSuite, assert_eq, assert_true, assert_false
 from kiranaui import App
 from kiranaui.testing import TestDriver
-from kiranaui.components import Column, MenuBar, ContextMenu, ColorPicker, IconButton, DataTable
-
-LIB_PATH = "zig-out/bin/kiranaui.dll"
+from kiranaui.components import (
+    Column, Text, Input, MenuBar, ContextMenu, ColorPicker,
+    DataTable, TabBar, PageRouter, Breadcrumb
+)
 
 def test_color_picker_rgb_and_presets():
-    with App(LIB_PATH, "ColorPicker QA", 700, 500, "dark") as app:
+    with App("ColorPicker QA", 700, 500, "dark") as app:
         col = app.signal("#6366f1")
         picked = [""]
         cp = ColorPicker(app, col, "Accent", lambda h: picked.append(h))
@@ -30,15 +32,16 @@ def test_color_picker_rgb_and_presets():
         cp.b.set(128)
         assert_eq(col.get(), "#ff0080")
 
-def test_menubar_and_context_menu():
-    with App(LIB_PATH, "Menus QA", 800, 500, "dark") as app:
+def test_menubar_submenus_and_context_menu():
+    with App("Menus QA", 800, 500, "dark") as app:
         hits = []
         mb = MenuBar(app, [
             {"label": "File", "items": [
+                {"label": "Export", "test_id": "mi-export", "submenu": [
+                    {"label": "Export PNG", "test_id": "sub-png", "on_click": lambda: hits.append("png")},
+                    {"label": "Export SVG", "test_id": "sub-svg", "on_click": lambda: hits.append("svg")}
+                ]},
                 {"label": "New", "shortcut": "Ctrl+N", "test_id": "mi-new", "on_click": lambda: hits.append("new")}
-            ]},
-            {"label": "View", "items": [
-                {"label": "Zoom In", "shortcut": "Ctrl++", "on_click": lambda: hits.append("zoom")}
             ]}
         ])
         cm = ContextMenu(app, [
@@ -50,9 +53,10 @@ def test_menubar_and_context_menu():
         d = TestDriver(app)
         d.click("menubar-file")
         assert_eq(mb.active_idx.get(), 0)
-        d.click("mi-new")
+        d.click("mi-export")
+        d.click("sub-png")
         assert_eq(mb.active_idx.get(), -1)
-        assert_eq(hits[0], "new")
+        assert_eq(hits[0], "png")
 
         cm.open_at(80, 90)
         assert_true(cm.is_open())
@@ -60,32 +64,73 @@ def test_menubar_and_context_menu():
         assert_false(cm.is_open())
         assert_eq(hits[1], "inspect")
 
-def test_sortable_filterable_datatable():
-    with App(LIB_PATH, "DataTable QA", 800, 500, "dark") as app:
+def test_tabbar_variants_and_page_router():
+    with App("Tabs & Router QA", 840, 520, "dark") as app:
+        tab = app.signal("a")
+        closed = []
+        tabs = TabBar(app, [
+            {"key": "a", "label": "Tab A", "icon": "home"},
+            {"key": "b", "label": "Tab B", "badge": "3"}
+        ], tab, "boxed", true, lambda k: closed.append(k))
+        router = PageRouter(app, tab, [
+            ("a", lambda: Column(app, [Text(app, "Page A Content").test_id("pg-a"), Text(app, "A2"), Text(app, "A3")])),
+            ("b", lambda: Column(app, [Text(app, "Page B Content").test_id("pg-b")]))
+        ])
+        crumb = Breadcrumb(app, [("a", "Root"), ("b", "Child")], lambda k: tab.set(k))
+        app.mount(Column(app, [crumb, tabs, router], "gap: 10px; padding: 14px; background: var(--bg);"))
+
+        d = TestDriver(app)
+        d.render()
+        n_a = app.live_node_count()
+        d.assert_text("pg-a", "Page A Content")
+        assert_true(app.find_by_test_id("pg-b") is none)
+
+        d.click("tab-boxed-b")
+        d.render()
+        d.assert_text("pg-b", "Page B Content")
+        assert_true(app.find_by_test_id("pg-a") is none)
+
+        # Switching back must recycle nodes with zero growth
+        d.click("tab-boxed-a")
+        d.render()
+        assert_eq(app.live_node_count(), n_a)
+
+        d.click("tab-close-b")
+        assert_eq(closed[0], "b")
+
+def test_sortable_filterable_datatable_and_text_actions():
+    with App("DataTable & Text QA", 800, 500, "dark") as app:
+        txt = app.signal("KiranaUI")
+        inp = Input(app, txt, "Type...").test_id("qa-inp")
         rows = [
             ["Zeta", "Engine", "Active"],
             ["Alpha", "Charts", "Ready"],
             ["Beta", "Media", "Ready"]
         ]
         dt = DataTable(app, ["Name", "Module", "Status"], rows)
-        app.mount(Column(app, [dt], "background: var(--bg); padding: 16px;"))
+        app.mount(Column(app, [inp, dt], "gap: 12px; background: var(--bg); padding: 16px;"))
         d = TestDriver(app)
         d.render()
-        assert_eq(dt.filtered_rows.get().length(), 3)
 
-        # Click column 0 header -> sort ascending: Alpha, Beta, Zeta
+        inp.select_all()
+        inp.cut()
+        assert_eq(txt.get(), "")
+        inp.paste()
+        assert_eq(txt.get(), "KiranaUI")
+
+        assert_eq(dt.filtered_rows.get().length(), 3)
         d.click("datatable-col-0")
         sorted_r = dt.filtered_rows.get()
         assert_eq(sorted_r[0][0], "Alpha")
         assert_eq(sorted_r[2][0], "Zeta")
 
-        # Filter by "ready" -> 2 rows
         dt.query.set("ready")
         d.render()
         assert_eq(dt.filtered_rows.get().length(), 2)
 
-suite = TestSuite("KiranaUI Phase 3 Rich Controls")
+suite = TestSuite("KiranaUI Rich Controls, Submenus, Tabs & PageRouter")
 suite.test("ColorPicker RGB <-> Hex sync & palette presets", test_color_picker_rgb_and_presets)
-suite.test("MenuBar dropdown & ContextMenu overlay actions", test_menubar_and_context_menu)
-suite.test("DataTable live search & column sorting", test_sortable_filterable_datatable)
+suite.test("MenuBar cascading submenus & ContextMenu overlay", test_menubar_submenus_and_context_menu)
+suite.test("TabBar variants, closable tabs & Zero-Bloat PageRouter", test_tabbar_variants_and_page_router)
+suite.test("Input select/cut/paste & DataTable search/sort", test_sortable_filterable_datatable_and_text_actions)
 suite.finish()

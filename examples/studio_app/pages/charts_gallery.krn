@@ -1,0 +1,58 @@
+# kirana: language=en
+# Studio Page 2: Full Interactive Charts Gallery (HorizontalBar, StackedBar, Scatter, Gauge, Heatmap, Pie).
+
+from kiranaui.components import (
+    Column, Row, Grid, Heading, Text, Slider, Card,
+    HorizontalBarChart, StackedBarChart, ScatterChart, GaugeChart, HeatmapChart, PieChart
+)
+
+def build_charts_gallery_page(app, st):
+    hbar = HorizontalBarChart(app, "Top Languages Speed Index", ["Kirana AOT", "Go", "Node.js", "Python"], [98, 86, 62, 18], "#38bdf8", 210)
+
+    stacked = StackedBarChart(app, "Quarterly Revenue Mix", ["Q1", "Q2", "Q3", "Q4"], [
+        {"name": "Desktop", "color": "#6366f1", "values": [30, 42, 55, 68]},
+        {"name": "Cloud", "color": "#10b981", "values": [20, 28, 34, 46]},
+        {"name": "Edge", "color": "#f59e0b", "values": [12, 16, 22, 30]}
+    ], 210)
+
+    scatter = ScatterChart(app, "Latency vs Throughput (Hover Bubbles)", [
+        [12, 84, 7, "#6366f1", "Core-A"],
+        [24, 92, 9, "#10b981", "AOT-Fast"],
+        [38, 65, 8, "#38bdf8", "WASM-Edge"],
+        [52, 48, 7, "#f59e0b", "VM-Dev"],
+        [75, 32, 10, "#f43f5e", "Legacy"],
+        [88, 74, 8, "#a855f7", "Cluster"]
+    ], "#f43f5e", 210)
+
+    heatmap = HeatmapChart(app, "Weekly Activity Heatmap (Hover Cells)",
+        ["Mon", "Tue", "Wed", "Thu"],
+        ["09h", "12h", "15h", "18h", "21h"],
+        [
+            [18, 45, 72, 60, 24],
+            [30, 82, 95, 78, 40],
+            [22, 68, 88, 91, 52],
+            [15, 50, 74, 62, 35]
+        ], 210)
+
+    gauge = GaugeChart(app, "Live Engine Health Gauge", st.gauge_load, 100, "CPU Headroom", 155)
+    gauge_ctrl = Card(app, [
+        Heading(app, "Interactive Gauge Control", 15),
+        Text(app, "Drag slider to test dynamic threshold coloring (Emerald -> Amber -> Red).", "font-size: 13px; color: var(--text-muted); white-space: normal;"),
+        Row(app, [
+            Text(app, lambda: f"Load: {st.gauge_load.get()}%", "width: 82px; font-size: 13px; font-weight: bold;"),
+            Slider(app, st.gauge_load, 0, 100, "flex: 1;")
+        ], "gap: 10px;")
+    ], "padding: 16px; justify-content: center;")
+
+    pie = PieChart(app, "Platform Target Share", [
+        ("Win", 48, "#6366f1"),
+        ("Linux", 28, "#10b981"),
+        ("macOS", 16, "#38bdf8"),
+        ("WASM", 8, "#f59e0b")
+    ], 116)
+
+    return Column(app, [
+        Grid(app, 2, [hbar, stacked], "gap: 12px;"),
+        Grid(app, 2, [scatter, heatmap], "gap: 12px;"),
+        Grid(app, 3, [gauge, gauge_ctrl, pie], "gap: 12px;")
+    ], "gap: 14px;")

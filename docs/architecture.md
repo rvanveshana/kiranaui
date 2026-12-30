@@ -7,15 +7,16 @@ KiranaUI is a **reactive, CSS-styled, OS-independent native desktop UI engine** 
 ```text
 +-----------------------------------------------------------------------+
 |  Language Bindings (KiranaLang OOP Element Framework / Python / C)    |
+|  - Automatic cross-OS shared library loader (`kiranaui.loader`)       |
 |  - Signals, Computed, Effect, batch, DI Context                       |
-|  - Element / OverlayElement lifecycle & 32+ composable controls       |
-|  - Interactive Charts, Frameless Chrome, Menus, ColorPicker, Media    |
+|  - Element / OverlayElement lifecycle & 38+ composable controls       |
+|  - Zero-bloat lazy PageRouter, 9 Interactive Charts, Submenus, Media  |
 +-----------------------------------------------------------------------+
 |  Flat C99 ABI (`src/c_api.zig`, `src/c_api_media.zig`, `kiranaui.h`)  |
 +-----------------------------------------------------------------------+
 |  99% OS-Independent Pure-Zig Core Engine                              |
 |  - `src/core/`     : color, style, css_parser, node, tree, layout,    |
-|                      events, app                                      |
+|                      events (text selection, drag, cursors), app      |
 |  - `src/graphics/` : surface, font (stb_truetype + Noto Sans), svg,   |
 |                      canvas, media (stb_image), widgets, renderer,png |
 |  - `src/testing/`  : semantic JSON tree inspector & test_id resolver  |
@@ -25,27 +26,35 @@ KiranaUI is a **reactive, CSS-styled, OS-independent native desktop UI engine** 
 +-----------------------------------------------------------------------+
 ```
 
+## Zero-Bloat Architecture for Large Multi-Page Applications
+
+Traditional desktop frameworks often keep every hidden tab/page alive in memory, inflating node trees, layout passes, and RAM usage as an app grows to 20–100+ screens.
+
+KiranaUI separates **long-lived state** from **active UI presentation**:
+1. **Persistent Reactive Store (`Signals` ~1 KB)**: Hold form fields, filters, fetched records, and tab selections in a lightweight `Store` class (`app.provide("store", StudioStore(app))`).
+2. **Lazy Single-Page Mounting (`PageRouter`)**: `PageRouter(app, route_sig, routes)` mounts **only the single currently visible page**. When `route_sig` changes:
+   - `root.clear()` recursively disposes all child `Element` effects and removes all FFI callback IDs from `CallbackRegistry`.
+   - `Tree.destroySubtree()` frees hidden Zig nodes and recycles their IDs into `free_ids`.
+   - Only the newly active page is constructed and laid out.
+3. **Inspectable Node Budget**: Call `app.live_node_count()` at any time (or assert on it in CI tests) to verify constant-memory UI switching with zero leaks.
+
+## Automatic Cross-OS Shared Library Discovery
+
+`kiranaui.loader.open_kiranaui_library()` automatically searches for the native engine next to the executable and in standard build folders (`kiranaui.dll` / `libkiranaui.so` / `libkiranaui.dylib`, `zig-out/bin/`, `../zig-out/bin/`, `../../zig-out/bin/`, `bin/`). Compiled `.exe` applications placed beside `kiranaui.dll` run directly with **zero command-line arguments**.
+
 ## Modular File-Size Discipline
 
-Every maintained source file across `src/`, `bindings/`, `tests/`, and `tools/` is strictly enforced under **450 lines** by `tools/check_src_sizes.ps1`. This prevents monolithic files, encourages clear single-responsibility modules, and keeps both Zig and KiranaLang codebases easy to audit and extend.
+Every maintained source file across `src/`, `bindings/`, `tests/`, and `tools/` is strictly enforced under **450 lines** by `tools/check_src_sizes.ps1`.
 
 ## True HiDPI Logical vs. Physical Pipeline
 
 KiranaUI cleanly separates **logical CSS pixels** from **physical display pixels** using `effective_scale = dpi_scale * ui_scale`:
-
-1. **Layout & Events (Logical Coordinates)**: `layout.zig` solves Flexbox, Grid, ScrollView, and `position: absolute` overlays in logical CSS pixels (`width / effective_scale`). Incoming OS pointer/wheel events are divided by `effective_scale` before hit-testing.
-2. **Rasterization (Physical Coordinates)**: `Surface` scales rects, radii, borders, shadows, lines, circles, arcs, and gradients by `surf.scale`. `FontEngine` rasterizes TrueType outlines at `font_size * surf.scale` directly from embedded Noto Sans or custom `.ttf`/`.otf` fonts so typography remains razor-sharp at 100%, 125%, 150%, and 200% (4K/Retina).
-3. **Live User Zoom**: Apps can scale dynamically at any time via `app.set_ui_scale(percent)` or keyboard shortcuts `Ctrl +`, `Ctrl -`, and `Ctrl 0`.
+- **Layout & Events**: Solved in logical CSS pixels (`width / effective_scale`).
+- **Rasterization**: `Surface` and `FontEngine` rasterize directly at physical resolution (`font_size * surf.scale`) using embedded Noto Sans or custom `.ttf`/`.otf` fonts.
+- **Live User Zoom**: Instant scaling via `app.set_ui_scale(percent)` or `Ctrl +` / `Ctrl -` / `Ctrl 0`.
 
 ## Memory Footprint & 0.0% Idle CPU
 
-- **Single-Buffer Zero-Copy BGRA8 Presentation**: On desktop windows, `Surface` renders natively in BGRA8 directly into `App.framebuffer` and presents via Win32 `StretchDIBits` without allocating a duplicate pixel buffer (~8 MB saved at 1080p, ~32 MB at 4K).
-- **Event-Driven Native Wait Loop**: When no tree mutation or input event is pending (`!tree.dirty and !needs_present`), the platform shim sleeps inside `MsgWaitForMultipleObjects`, consuming **0.00% idle CPU**.
-- **Bounded Glyph Atlas Cache**: `FontEngine` caps cached glyph bitmaps at 512 entries so continuous zoom changes or multi-script rendering never grow memory unboundedly.
-- **Deterministic Node Slot Recycling & Cleanup**: `Tree.destroySubtree()` recycles node IDs into `free_ids`, while `Node.destroy()` recursively unregisters FFI callback IDs and disposes scoped reactive effects.
-
-## Cross-OS Frameless Window Chrome
-
-When `app.set_frameless(true)` is enabled (used automatically by `WindowHeader`):
-- On Win32, `WM_NCCALCSIZE` removes the native OS title bar while retaining native Aero Snap, `Win+Arrow` tiling, smooth 8-direction border resizing (`WM_NCHITTEST`), and DWM drop shadow (`DwmExtendFrameIntoClientArea`).
-- Any UI node tagged with `.drag_region(true)` reports `HTCAPTION` on empty space while interactive child controls (buttons, menus, inputs, tabs) automatically remain clickable (`HTCLIENT`).
+- **Single-Buffer Zero-Copy BGRA8 Presentation**: Renders natively in BGRA8 directly into `App.framebuffer` and blits via Win32 `StretchDIBits` without duplicate pixel buffers (~8 MB saved at 1080p).
+- **Event-Driven Native Wait Loop**: Sleeps inside `MsgWaitForMultipleObjects` when idle (**0.00% idle CPU**).
+- **Bounded 512-Glyph Atlas Cache**: Prevents unbounded memory growth under zoom or multilingual text.

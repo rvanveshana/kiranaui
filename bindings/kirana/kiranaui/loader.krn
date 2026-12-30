@@ -1,0 +1,38 @@
+# kirana: language=en
+# Automatic cross-OS KiranaUI native engine library resolver.
+# Finds `kiranaui.dll` / `libkiranaui.so` / `libkiranaui.dylib` automatically next to
+# the executable, in CWD, or in zig-out/bin without requiring CLI DLL arguments.
+
+from kirana.ffi import open as ffi_open
+
+def _has_lib_ext(s: str) -> bool:
+    low = s.lower()
+    return low.find(".dll") >= 0 or low.find(".so") >= 0 or low.find(".dylib") >= 0
+
+def is_library_path_arg(arg) -> bool:
+    if type(arg) != "str":
+        return false
+    return _has_lib_ext(arg)
+
+def open_kiranaui_library(explicit_path: str = "") -> int:
+    candidates = []
+    if explicit_path != "":
+        candidates.append(explicit_path)
+    candidates.append("kiranaui.dll")
+    candidates.append("zig-out/bin/kiranaui.dll")
+    candidates.append("../zig-out/bin/kiranaui.dll")
+    candidates.append("../../zig-out/bin/kiranaui.dll")
+    candidates.append("bin/kiranaui.dll")
+    candidates.append("libkiranaui.so")
+    candidates.append("zig-out/lib/libkiranaui.so")
+    candidates.append("libkiranaui.dylib")
+    candidates.append("zig-out/lib/libkiranaui.dylib")
+
+    for path in candidates:
+        try:
+            lib = ffi_open(path)
+            if lib >= 0:
+                return lib
+        except:
+            pass
+    raise "KiranaUI: could not locate kiranaui shared library (place kiranaui.dll next to the executable or in zig-out/bin/)"

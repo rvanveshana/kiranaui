@@ -2,25 +2,45 @@
 
 > **Reactive, CSS-styled, OS-independent native desktop UI engine** built from scratch in pure Zig — zero Electron, zero WebView, zero Qt/GTK/WinUI widget dependencies.
 
-## Highlights (v0.4.0)
+## Highlights (v0.5.0)
 
-- **True HiDPI Typography & Live Zoom**: Per-Monitor DPI scaling renders logical CSS pixels cleanly at physical monitor resolution (`1.0x`–`2.5x`) with embedded **Noto Sans Regular & Bold** (`stb_truetype`), custom `.ttf`/`.otf` font loading, Unicode fallback chains, bounded 512-glyph cache, and instant `Ctrl +` / `Ctrl -` / `Ctrl 0` zoom.
-- **Cross-OS Frameless Browser-Style Chrome (`WindowHeader`)**: Replaces the native OS title bar with a fully customizable CSS-themed header featuring draggable regions, native Aero Snap & 8-way resize, embedded `MenuBar`, zoom/theme controls, and crisp SVG Minimize / Maximize / Close buttons.
-- **OOP Parent Class Hierarchy & Lifecycle (`Element` / `OverlayElement`)**: Inherit from `Element` for uniform `on_init()`, `on_mount()`, `on_update()`, and `on_unmount()` hooks plus automatic reactive effect disposal and FFI callback cleanup (zero leaks).
-- **Interactive Plotly-Style Charts & Dashboards**: Pure-Zig vector `LineChart`/`AreaChart`, `BarChart`, `DonutChart`, `Sparkline`, and `KpiCard` with continuous hover crosshairs, floating dark tooltips, click selection, Area/Line & Zoom modebar controls, and expanding donut slices.
-- **32+ Production Controls & Modular Media**: `MenuBar`, `ContextMenu`, `IconButton`, `Tooltip`, `ColorPicker`, sortable/filterable `DataTable`, `Image` (PNG/JPEG/BMP/GIF via `stb_image`), modular `VideoPlayer` (zero-copy RGBA frame streaming), `Accordion`, `Tabs`, `Modal`, `Toast`, `Input`, `TextArea`, `Select`, `Checkbox`, `Toggle`, `RadioGroup`, `Slider`, `Progress`, `Alert`, `Show`, `For`, and 32 built-in vector SVG icons.
-- **Single-Buffer Zero-Copy BGRA & 0.0% Idle CPU**: Event-driven native wait loop (`MsgWaitForMultipleObjects`), ~10–13 MB footprint, and native `.exe` compilation via `kirana build`.
-- **Headless Testing & AI-Agent Inspection (`TestDriver`)**: Playwright/Qt-Test style headless runner with semantic JSON scene dumps, `test_id` queries, viewport-clipping assertions, and PNG snapshots.
+- **Zero-Arg Native Launch & Auto Library Loader**: `App("My App", 1140, 760, "dark")` automatically discovers `kiranaui.dll` / `libkiranaui.so` / `libkiranaui.dylib` next to the `.exe` or in `zig-out/bin/` — run `.\studio_app.exe` with **zero CLI arguments**.
+- **Zero-Bloat Lazy `PageRouter` for Huge Apps**: Enterprise apps with 50+ pages mount **only the active page's UI tree** while keeping all user state alive in lightweight `Signals` (~1 KB). Switching pages destroys hidden UI subtrees, recycles Zig node slots, and cleans up FFI callbacks — keeping RAM flat (`~11 MB`) and idle CPU at `0.0%`.
+- **Full Desktop Text Editing & Cursors**: Single-line `Input` and multi-line `TextArea` support mouse-drag text selection, `Shift+Arrows`/`Home`/`End` selection, visual selection highlights, a crisp 1.5px proportional caret, `Ctrl+A`/`C`/`X`/`V`, and right-click context actions (`Cut`, `Copy`, `Paste`, `Select All`, `Clear`). Controls automatically switch native cursors (`.ibeam` on text drag, `.size_we` on slider drag, `.hand` on clickable controls).
+- **9 Interactive Plotly-Style Vector Charts + KPIs**: Pure-Zig anti-aliased `LineChart`/`AreaChart`, `BarChart`, `HorizontalBarChart`, `StackedBarChart`, `ScatterChart`, `GaugeChart`, `HeatmapChart`, `PieChart`, `DonutChart`, `Sparkline`, and `KpiCard` with hover crosshairs, floating dark tooltips, and Area/Line & Zoom modebar controls.
+- **Cross-OS Frameless Chrome, Cascading Submenus & 4 Tab Variants**: Customizable `WindowHeader` (Aero Snap + 8-way resize), `MenuBar` with cascading `"submenu"` flyouts, right-click `ContextMenu`, `TabBar` (`"pill"`, `"underline"`, `"boxed"`, `"vertical"` + icons, badges & closable tabs), `Breadcrumb`, `ColorPicker`, sortable/filterable `DataTable`, `Image`, modular `VideoPlayer`, and 32 built-in SVG icons.
+- **True HiDPI Typography & Headless QA (`TestDriver`)**: Embedded Noto Sans Regular/Bold, live `Ctrl+`/`-`/`0` zoom, semantic JSON scene dumps, clipping checks, and PNG snapshots.
+
+## Modular Example Apps
+
+```text
+examples/
+  studio_app/               # Full modular enterprise Studio App
+    main.krn                # Entry point (zero DLL arg required!)
+    shell.krn               # Frameless WindowHeader, MenuBar submenus, ContextMenus & PageRouter
+    store.krn               # Persistent Signals Store (~1 KB, survives page unmounts)
+    pages/
+      dashboard.krn         # KPIs + Interactive Line, Bar & Donut charts
+      charts_gallery.krn    # HorizontalBar, StackedBar, Scatter, Gauge, Heatmap & Pie charts
+      inputs_and_text.krn   # Drag selection, Shift+Arrows, Right-Click Cut/Copy/Paste, Sliders
+      tabs_and_router.krn   # 4 TabBar variants, Breadcrumb & live PageRouter node-count monitor
+      data_and_overlays.krn # Sortable DataTable, Accordions, For/Show, Alerts, Modal & Toast
+      media_and_color.krn   # Live ColorPicker, SVG Icons, IconButtons & VideoPlayer
+  task_studio/main.krn      # Reactive Task Studio desktop app
+  counter/
+    main.krn                # KiranaLang reactive counter
+    counter.py              # Python ctypes counter using the identical DLL
+```
 
 ## Documentation
 
 | Guide | Topics Covered |
 |---|---|
-| [Architecture](docs/architecture.md) | Layered Zig engine, 450-line modular budget, HiDPI pipeline, zero-copy BGRA, frameless Win32 chrome |
+| [Architecture](docs/architecture.md) | Layered Zig engine, zero-bloat `PageRouter`, HiDPI pipeline, zero-copy BGRA, frameless chrome |
 | [Reactivity & Lifecycle](docs/reactivity-and-lifecycle.md) | `signal`, `computed`, `effect`, `batch`, `provide`/`inject`, `Element` & `OverlayElement` OOP lifecycle |
-| [Components & Media](docs/components.md) | All 32+ controls, `WindowHeader`, `MenuBar`, `ContextMenu`, `ColorPicker`, `DataTable`, `Image`, `VideoPlayer`, fonts & SVGs |
-| [Charts & Dashboards](docs/charts-and-dashboards.md) | Interactive Plotly-style `LineChart`, `BarChart`, `DonutChart`, `Sparkline`, `KpiCard`, hover tooltips & `NODE_CANVAS` |
-| [Testing & Building `.exe`](docs/testing-and-building.md) | Headless `TestDriver`, JSON scene inspector, PNG snapshots, `kirana build` standalone `.exe`, Python & WASM |
+| [Components & Media](docs/components.md) | Text selection & right-click menu, cascading submenus, 4 `TabBar` variants, `PageRouter`, 38+ controls |
+| [Charts & Dashboards](docs/charts-and-dashboards.md) | All 9 interactive Plotly-style charts, `Sparkline`, `KpiCard`, hover tooltips & `NODE_CANVAS` |
+| [Testing & Building `.exe`](docs/testing-and-building.md) | Headless `TestDriver`, zero-arg `kirana build` standalone `.exe`, Python & WASM |
 
 ## Quick Start
 
@@ -30,12 +50,12 @@ zig build -Doptimize=ReleaseFast
 zig build test --summary all
 zig build wasm
 
-# 2. Launch the Frameless Studio Gallery (Dashboard Charts, ColorPicker, Menus, DataTable, VideoPlayer)
+# 2. Launch the Modular Studio App (zero DLL path argument!)
 $env:KIRANA_STDLIB_DIR = 'D:\PROJECTS\ZIG\ravi\lib'
-$env:KIRANA_LIB_DIRS = 'D:\PROJECTS\kiranaLang\kiranaui\bindings\kirana;D:\PROJECTS\kiranaLang\kiranaui\examples'
-kirana run examples\widget_gallery.krn
+$env:KIRANA_LIB_DIRS = 'D:\PROJECTS\kiranaLang\kiranaui\bindings\kirana'
+kirana run examples\studio_app\main.krn
 
-# 3. Compile directly to a standalone native Windows .exe (~1.4 MB)
-kirana build examples\widget_gallery.krn -o zig-out\widget_gallery.exe
-.\zig-out\widget_gallery.exe zig-out\bin\kiranaui.dll
+# 3. Compile directly to a standalone native Windows .exe & launch with ZERO arguments!
+kirana build examples\studio_app\main.krn -o zig-out\bin\studio_app.exe
+.\zig-out\bin\studio_app.exe
 ```

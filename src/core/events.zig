@@ -1,5 +1,5 @@
 //! Input & Event Dispatch Module: pointer hit-testing, hover/active/focus transitions,
-//! slider dragging, wheel scrolling, keyboard navigation, text editing, and clipboard shortcuts.
+//! slider dragging, text selection (mouse drag & Shift+keys), clipboard, and context menus.
 
 const std = @import("std");
 const tree_mod = @import("tree.zig");
@@ -10,16 +10,81 @@ pub fn setFocus(app: anytype, target: tree_mod.NodeId) void {
     const prev_id = app.tree.focused_node;
     if (app.tree.get(prev_id)) |prev| {
         prev.focused = false;
+        prev.sel_anchor = prev.cursor_pos;
         app.fireEvent(prev.on_blur_cb, .blur, prev_id);
     }
     app.tree.focused_node = target;
     if (app.tree.get(target)) |curr| {
         curr.focused = true;
-        if (curr.kind == .input or curr.kind == .textarea) curr.cursor_pos = curr.text.items.len;
+        if (curr.kind == .input or curr.kind == .textarea) {
+            curr.cursor_pos = curr.text.items.len;
+            curr.sel_anchor = curr.cursor_pos;
+        }
         app.fireEvent(curr.on_focus_cb, .focus, target);
     }
     app.tree.dirty = true;
     app.needs_present = true;
+}
+
+fn deleteSelectedRange(node: *tree_mod.Node) bool {
+    if (!node.hasSelection()) return false;
+    const s0 = node.selStart();
+    const s1 = node.selEnd();
+    if (s1 > s0) {
+        const count = s1 - s0;
+        for (0..count) |_| _ = node.text.orderedRemove(s0);
+        node.cursor_pos = s0;
+        node.sel_anchor = s0;
+        return true;
+    }
+    return false;
+}
+
+fn hitTestTextIndex(app: anytype, node: *const tree_mod.Node, px: i32, py: i32) usize {
+    const st = node.computed;
+    const inner_x = node.rect.x + st.padding.left + st.border_width;
+    const inner_y = node.rect.y + st.padding.top + st.border_width;
+    const rel_x = @max(0.0, @as(f32, @floatFromInt(px)) - inner_x);
+    if (node.kind == .textarea) {
+        const lh = app.fonts.lineHeight(st.font_size);
+        const rel_y = @max(0.0, @as(f32, @floatFromInt(py)) - inner_y);
+        const target_line: usize = @intFromFloat(@floor(rel_y / @max(1.0, lh)));
+        var line_idx: usize = 0;
+        var pos: usize = 0;
+        var lines = std.mem.splitScalar(u8, node.text.items, '\n');
+        var chosen_start: usize = 0;
+        var chosen_slice: []const u8 = "";
+        while (lines.next()) |ln| {
+            chosen_start = pos;
+            chosen_slice = ln;
+            if (line_idx == target_line) break;
+            pos += ln.len + 1;
+            line_idx += 1;
+        }
+        var best: usize = chosen_slice.len;
+        var best_d: f32 = 999999.0;
+        for (0..chosen_slice.len + 1) |i| {
+            const w = app.fonts.measureLineWidth(chosen_slice[0..i], st.font_size, st.font_bold, st.font_family);
+            const d = @abs(w - rel_x);
+            if (d < best_d) {
+                best_d = d;
+                best = i;
+            }
+        }
+        return @min(node.text.items.len, chosen_start + best);
+    }
+    var best_pos: usize = node.text.items.len;
+    var best_dist: f32 = 999999.0;
+    const star_w = if (node.password) app.fonts.measureLineWidth("*", st.font_size, st.font_bold, st.font_family) else 0.0;
+    for (0..node.text.items.len + 1) |i| {
+        const w_i = if (node.password) star_w * @as(f32, @floatFromInt(i)) else app.fonts.measureLineWidth(node.text.items[0..i], st.font_size, st.font_bold, st.font_family);
+        const d = @abs(w_i - rel_x);
+        if (d < best_dist) {
+            best_dist = d;
+            best_pos = i;
+        }
+    }
+    return best_pos;
 }
 
 fn updateSliderFromX(app: anytype, slider_id: tree_mod.NodeId, px: i32) void {
@@ -55,6 +120,9 @@ pub fn dispatchContextMenu(app: anytype, x: i32, y: i32) tree_mod.NodeId {
     app.last_pointer_x = x;
     app.last_pointer_y = y;
     var cur = app.tree.hitTest(@floatFromInt(x), @floatFromInt(y));
+    if (app.tree.getConst(cur)) |c0| {
+        if ((c0.kind == .input or c0.kind == .textarea) and !c0.disabled) setFocus(app, cur);
+    }
     var depth: usize = 0;
     while (cur != tree_mod.invalid_node and depth < 32) : (depth += 1) {
         const n = app.tree.getConst(cur) orelse break;
@@ -75,17 +143,30 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
     const hit = findInteractiveTarget(app, raw_hit);
 
     if (action == 0) {
+        if (app.tree.active_node != tree_mod.invalid_node) {
+            if (app.tree.get(app.tree.active_node)) |act| {
+                if (act.kind == .slider) {
+                    if (app.window) |*win| win.setCursor(.size_we);
+                    updateSliderFromX(app, app.tree.active_node, x);
+                    return hit;
+                }
+                if (act.kind == .input or act.kind == .textarea) {
+                    if (app.window) |*win| win.setCursor(.ibeam);
+                    const next_pos = hitTestTextIndex(app, act, x, y);
+                    if (next_pos != act.cursor_pos) {
+                        act.cursor_pos = next_pos;
+                        app.needs_present = true;
+                    }
+                    return hit;
+                }
+            }
+        }
         if (app.window) |*win| {
             const cursor = if (app.tree.getConst(hit)) |curr|
                 (if (curr.disabled) platform.CursorKind.arrow else curr.kind.cursorFor(curr.on_click_cb != 0))
             else
                 platform.CursorKind.arrow;
             win.setCursor(cursor);
-        }
-        if (app.tree.active_node != tree_mod.invalid_node) {
-            if (app.tree.get(app.tree.active_node)) |act| {
-                if (act.kind == .slider) updateSliderFromX(app, app.tree.active_node, x);
-            }
         }
         if (app.tree.hovered_node != hit) {
             if (app.tree.get(app.tree.hovered_node)) |prev| prev.hovered = false;
@@ -99,7 +180,6 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
             app.tree.dirty = true;
             app.needs_present = true;
         } else if (app.tree.get(hit)) |curr| {
-            // Continuous pointer tracking for interactive canvas charts (crosshairs & tooltips).
             if (!curr.disabled and curr.kind == .canvas and curr.on_hover_cb != 0) {
                 app.fireEvent(curr.on_hover_cb, .hover, hit);
             }
@@ -113,20 +193,10 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
                 if (curr.kind.isFocusable()) setFocus(app, hit) else setFocus(app, tree_mod.invalid_node);
                 if (curr.kind == .slider) {
                     updateSliderFromX(app, hit, x);
-                } else if (curr.kind == .input) {
-                    const inner_x = curr.rect.x + curr.computed.padding.left + curr.computed.border_width;
-                    const rel = @max(0.0, @as(f32, @floatFromInt(x)) - inner_x);
-                    var best_pos: usize = curr.text.items.len;
-                    var best_dist: f32 = 999999.0;
-                    for (0..curr.text.items.len + 1) |i| {
-                        const w_i = app.fonts.measureLineWidth(curr.text.items[0..i], curr.computed.font_size, curr.computed.font_bold, curr.computed.font_family);
-                        const d = @abs(w_i - rel);
-                        if (d < best_dist) {
-                            best_dist = d;
-                            best_pos = i;
-                        }
-                    }
-                    curr.cursor_pos = best_pos;
+                } else if (curr.kind == .input or curr.kind == .textarea) {
+                    const pos = hitTestTextIndex(app, curr, x, y);
+                    curr.cursor_pos = pos;
+                    curr.sel_anchor = pos;
                 }
             }
         } else {
@@ -173,6 +243,60 @@ pub fn dispatchWheel(app: anytype, x: i32, y: i32, delta: i32) void {
     }
 }
 
+/// Action codes: 1=cut, 2=copy, 3=paste, 4=select_all, 5=clear
+pub fn performTextAction(app: anytype, node_id: tree_mod.NodeId, action: i64) bool {
+    const node = app.tree.get(node_id) orelse return false;
+    if ((node.kind != .input and node.kind != .textarea) or node.disabled) return false;
+    setFocus(app, node_id);
+    switch (action) {
+        1 => { // cut
+            const slice = if (node.hasSelection()) node.text.items[node.selStart()..node.selEnd()] else node.text.items;
+            app.setClipboardText(slice);
+            if (!deleteSelectedRange(node)) {
+                node.text.clearRetainingCapacity();
+                node.cursor_pos = 0;
+                node.sel_anchor = 0;
+            }
+            app.tree.dirty = true;
+            app.needs_present = true;
+            app.fireEvent(node.on_change_cb, .change, node_id);
+        },
+        2 => { // copy
+            const slice = if (node.hasSelection()) node.text.items[node.selStart()..node.selEnd()] else node.text.items;
+            app.setClipboardText(slice);
+        },
+        3 => { // paste
+            var clip_buf: [2048]u8 = undefined;
+            const clen = app.getClipboardText(&clip_buf);
+            if (clen > 0) {
+                _ = deleteSelectedRange(node);
+                const pos = @min(node.cursor_pos, node.text.items.len);
+                node.text.insertSlice(app.allocator, pos, clip_buf[0..clen]) catch return false;
+                node.cursor_pos = pos + clen;
+                node.sel_anchor = node.cursor_pos;
+                app.tree.dirty = true;
+                app.needs_present = true;
+                app.fireEvent(node.on_change_cb, .change, node_id);
+            }
+        },
+        4 => { // select_all
+            node.sel_anchor = 0;
+            node.cursor_pos = node.text.items.len;
+            app.needs_present = true;
+        },
+        5 => { // clear
+            node.text.clearRetainingCapacity();
+            node.cursor_pos = 0;
+            node.sel_anchor = 0;
+            app.tree.dirty = true;
+            app.needs_present = true;
+            app.fireEvent(node.on_change_cb, .change, node_id);
+        },
+        else => return false,
+    }
+    return true;
+}
+
 pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
     if (key == .tab) {
         var focusables: std.ArrayListUnmanaged(tree_mod.NodeId) = .empty;
@@ -200,24 +324,53 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
     if (node.kind == .input or node.kind == .textarea) {
         switch (key) {
             .left => {
-                if (node.cursor_pos > 0) node.cursor_pos -= 1;
+                if (node.hasSelection()) {
+                    node.cursor_pos = node.selStart();
+                } else if (node.cursor_pos > 0) node.cursor_pos -= 1;
+                node.sel_anchor = node.cursor_pos;
                 app.needs_present = true;
             },
             .right => {
+                if (node.hasSelection()) {
+                    node.cursor_pos = node.selEnd();
+                } else if (node.cursor_pos < node.text.items.len) node.cursor_pos += 1;
+                node.sel_anchor = node.cursor_pos;
+                app.needs_present = true;
+            },
+            .shift_left => {
+                if (node.cursor_pos > 0) node.cursor_pos -= 1;
+                app.needs_present = true;
+            },
+            .shift_right => {
                 if (node.cursor_pos < node.text.items.len) node.cursor_pos += 1;
                 app.needs_present = true;
             },
             .home => {
                 node.cursor_pos = 0;
+                node.sel_anchor = 0;
                 app.needs_present = true;
             },
             .end => {
                 node.cursor_pos = node.text.items.len;
+                node.sel_anchor = node.cursor_pos;
+                app.needs_present = true;
+            },
+            .shift_home => {
+                node.cursor_pos = 0;
+                app.needs_present = true;
+            },
+            .shift_end => {
+                node.cursor_pos = node.text.items.len;
                 app.needs_present = true;
             },
             .delete => {
-                if (node.cursor_pos < node.text.items.len) {
+                if (deleteSelectedRange(node)) {
+                    app.tree.dirty = true;
+                    app.needs_present = true;
+                    app.fireEvent(node.on_change_cb, .change, fid);
+                } else if (node.cursor_pos < node.text.items.len) {
                     _ = node.text.orderedRemove(node.cursor_pos);
+                    node.sel_anchor = node.cursor_pos;
                     app.tree.dirty = true;
                     app.needs_present = true;
                     app.fireEvent(node.on_change_cb, .change, fid);
@@ -226,8 +379,10 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
             .backspace => dispatchKey(app, 8),
             .enter => {
                 if (node.kind == .textarea) {
+                    _ = deleteSelectedRange(node);
                     node.text.insert(app.allocator, @min(node.cursor_pos, node.text.items.len), '\n') catch return;
                     node.cursor_pos += 1;
+                    node.sel_anchor = node.cursor_pos;
                     app.tree.dirty = true;
                     app.needs_present = true;
                     app.fireEvent(node.on_change_cb, .change, fid);
@@ -235,26 +390,10 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
                     app.fireEvent(node.on_submit_cb, .submit, fid);
                 }
             },
-            .ctrl_c => if (app.window) |*win| win.setClipboard(node.text.items),
-            .ctrl_x => {
-                if (app.window) |*win| win.setClipboard(node.text.items);
-                node.text.clearRetainingCapacity();
-                node.cursor_pos = 0;
-                app.tree.dirty = true;
-                app.needs_present = true;
-                app.fireEvent(node.on_change_cb, .change, fid);
-            },
-            .ctrl_v => if (app.window) |*win| {
-                var clip_buf: [2048]u8 = undefined;
-                const clen = win.getClipboard(&clip_buf);
-                if (clen > 0) {
-                    node.text.insertSlice(app.allocator, @min(node.cursor_pos, node.text.items.len), clip_buf[0..clen]) catch return;
-                    node.cursor_pos += clen;
-                    app.tree.dirty = true;
-                    app.needs_present = true;
-                    app.fireEvent(node.on_change_cb, .change, fid);
-                }
-            },
+            .ctrl_a => _ = performTextAction(app, fid, 4),
+            .ctrl_c => _ = performTextAction(app, fid, 2),
+            .ctrl_x => _ = performTextAction(app, fid, 1),
+            .ctrl_v => _ = performTextAction(app, fid, 3),
             else => {},
         }
     } else if (key == .enter) {
@@ -286,15 +425,18 @@ pub fn dispatchKey(app: anytype, codepoint: u32) void {
     if ((node.kind != .input and node.kind != .textarea) or node.disabled) return;
     node.cursor_pos = @min(node.cursor_pos, node.text.items.len);
     if (codepoint == 8) {
-        if (node.cursor_pos > 0) {
+        if (deleteSelectedRange(node)) {} else if (node.cursor_pos > 0) {
             _ = node.text.orderedRemove(node.cursor_pos - 1);
             node.cursor_pos -= 1;
+            node.sel_anchor = node.cursor_pos;
         } else return;
     } else if (codepoint >= 32 and codepoint <= 0x10FFFF) {
+        _ = deleteSelectedRange(node);
         var utf8_buf: [4]u8 = undefined;
         const nbytes = std.unicode.utf8Encode(@intCast(codepoint), &utf8_buf) catch return;
         node.text.insertSlice(app.allocator, node.cursor_pos, utf8_buf[0..nbytes]) catch return;
         node.cursor_pos += nbytes;
+        node.sel_anchor = node.cursor_pos;
     } else return;
     app.tree.dirty = true;
     app.needs_present = true;

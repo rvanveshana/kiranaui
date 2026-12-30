@@ -242,13 +242,14 @@ pub const Win32Window = struct {
                         return 0;
                     }
                 }
+                const shift_down = (GetKeyState(0x10) < 0);
                 const sk: SpecialKey = switch (wp) {
-                    0x25 => .left,
+                    0x25 => if (shift_down) .shift_left else .left,
                     0x26 => .up,
-                    0x27 => .right,
+                    0x27 => if (shift_down) .shift_right else .right,
                     0x28 => .down,
-                    0x24 => .home,
-                    0x23 => .end,
+                    0x24 => if (shift_down) .shift_home else .home,
+                    0x23 => if (shift_down) .shift_end else .end,
                     0x2E => .delete,
                     0x09 => .tab,
                     0x0D => .enter,

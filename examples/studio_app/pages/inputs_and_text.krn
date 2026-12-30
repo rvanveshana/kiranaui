@@ -1,0 +1,67 @@
+# kirana: language=en
+# Studio Page 3: Single/Multi-line TextBox Selection, Copy/Paste/Cut Right-Click Menu,
+# Inputs, Sliders, Checkboxes, Toggles, RadioGroup & Buttons.
+
+from kiranaui.components import (
+    Column, Row, Grid, Card, Divider, Heading, Text, Badge,
+    Button, Input, TextArea, NumberInput, Select, Checkbox, Toggle, RadioGroup, Slider, Progress
+)
+
+def _wire_text_ctx(app, st, txt_node, text_ctx_menu):
+    def open_txt_menu(ev, nid):
+        st.active_text_node[0] = txt_node
+        text_ctx_menu.open_at(app.pointer_x(), app.pointer_y())
+    txt_node.on_context_menu(open_txt_menu)
+
+def build_inputs_page(app, st, text_ctx_menu):
+    name_inp = Input(app, st.full_name, "Enter full name...", none, false, "flex: 1;").test_id("input-fullname")
+    pwd_inp = Input(app, st.secret_key, "API key...", none, true, "flex: 1;").test_id("input-password")
+    bio_area = TextArea(app, st.bio, "Write notes...", "width: 100%;").test_id("input-bio")
+    _wire_text_ctx(app, st, name_inp, text_ctx_menu)
+    _wire_text_ctx(app, st, pwd_inp, text_ctx_menu)
+    _wire_text_ctx(app, st, bio_area, text_ctx_menu)
+
+    echo_lbl = Text(app, lambda: f"Live greeting: Hello, {st.full_name.get()} ({st.role.get()}, team of {st.team_size.get()})", "font-size: 13px; color: var(--accent); font-weight: bold;").test_id("inputs-echo")
+
+    text_card = Card(app, [
+        Row(app, [Heading(app, "Single-Line & Multi-Line Text Selection + Right-Click", 16, "flex: 1;"), Badge(app, "Drag / Shift+Arrows / Right-Click", "info")], "gap: 10px;"),
+        Grid(app, 2, [
+            Column(app, [Text(app, "Full Name (Right-Click for Cut/Copy/Paste)", "font-size: 12px; color: var(--text-muted);"), name_inp], "gap: 5px;"),
+            Column(app, [Text(app, "Secret Token (Masked)", "font-size: 12px; color: var(--text-muted);"), pwd_inp], "gap: 5px;")
+        ], "gap: 12px;"),
+        Column(app, [Text(app, "Multi-Line TextArea (Mouse drag select, Ctrl+A/C/X/V, Right-Click)", "font-size: 12px; color: var(--text-muted);"), bio_area], "gap: 5px;"),
+        echo_lbl
+    ], "padding: 16px 18px;")
+
+    role_select = Select(app, [("architect", "Systems Architect"), ("engineer", "UI Engineer"), ("designer", "Product Designer")], st.role, "width: 240px;").test_id("select-role")
+    pickers_card = Card(app, [
+        Heading(app, "Dropdown Select, Stepper & Buttons", 16),
+        Row(app, [
+            Column(app, [Text(app, "Role", "font-size: 12px; color: var(--text-muted);"), role_select], "gap: 6px;"),
+            Column(app, [Text(app, "Team Size", "font-size: 12px; color: var(--text-muted);"), NumberInput(app, st.team_size, 1, 50, 1)], "gap: 6px;")
+        ], "gap: 24px; align-items: start;"),
+        Divider(app),
+        Row(app, [
+            Button(app, "Primary", lambda: st.show_toast("Primary clicked"), "primary", "", "plus"),
+            Button(app, "Secondary", lambda: st.show_toast("Secondary clicked"), "secondary"),
+            Button(app, "Success", lambda: st.show_toast("Saved"), "success", "", "check"),
+            Button(app, "Danger", lambda: st.show_toast("Deleted"), "danger", "", "trash"),
+            Button(app, "Outline", lambda: st.show_toast("Outline clicked"), "outline"),
+            Button(app, "Ghost", lambda: st.show_toast("Ghost clicked"), "ghost")
+        ], "gap: 8px; flex-wrap: wrap;")
+    ], "padding: 16px 18px;")
+
+    cb_tel = Checkbox(app, st.telemetry, "Enable local performance diagnostics").test_id("chk-telemetry")
+    cb_save = Checkbox(app, st.auto_save, "Auto-save workspace every 30s")
+    tg_notif = Toggle(app, st.notifications, "Desktop notifications").test_id("tog-notifications")
+    tg_comp = Toggle(app, st.compact_mode, "Compact density mode")
+
+    selection_card = Card(app, [
+        Row(app, [Heading(app, "Selection Controls & Slider (Horizontal Resize Cursor)", 16, "flex: 1;"), Badge(app, st.perf_badge, "accent").test_id("selection-perf-badge")], "gap: 10px;"),
+        Grid(app, 2, [Column(app, [cb_tel, cb_save], "gap: 8px;"), Column(app, [tg_notif, tg_comp], "gap: 8px;")], "gap: 16px;"),
+        RadioGroup(app, [("desktop", "Native Desktop (Win32 / macOS / Linux)"), ("wasm", "WebAssembly Canvas"), ("headless", "Headless CI & AI Agent")], st.deploy_target, "row"),
+        Row(app, [Text(app, lambda: f"Budget: {st.perf_target.get()}%", "width: 110px; font-size: 13px; color: var(--text-muted);"), Slider(app, st.perf_target, 0, 100, "flex: 1;")], "gap: 12px;"),
+        Progress(app, st.perf_target, 100)
+    ], "padding: 16px 18px;")
+
+    return Column(app, [text_card, pickers_card, selection_card], "gap: 14px;")

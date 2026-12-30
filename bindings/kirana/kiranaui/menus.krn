@@ -1,7 +1,8 @@
 # kirana: language=en
-# Menus, IconButton, Tooltip & Right-Click ContextMenu inheriting from Element & OverlayElement.
+# Menus (with cascading Submenus), IconButton, Tooltip & Right-Click ContextMenu
+# inheriting from Element.
 
-from kiranaui.element import Element, OverlayElement
+from kiranaui.element import Element
 from kiranaui.layout import Row, Column, Divider, merge_css
 from kiranaui.feedback import Text, Icon
 
@@ -33,31 +34,41 @@ class Tooltip(Element):
         target.on_click(lambda ev, nid: self._shown.set(false))
         self.track_effect(lambda: bubble.style("position: absolute; top: 38px; left: 0px; z-index: 150; padding: 5px 10px; border-radius: 6px; background: #0f172a; border: 1px solid var(--border); box-shadow: 0px 6px 16px rgba(0, 0, 0, 0.45);" if self._shown.get() else "display: none;"))
 
-def _build_menu_item_row(app, item, on_close):
+def _build_menu_item_row(app, item, on_close, on_open_sub = none, row_idx: int = 0):
     if "sep" in item and item["sep"]:
         return Divider(app, "margin: 4px 0px;")
     label = item["label"]
     ico = item["icon"] if "icon" in item else ""
     shortcut = item["shortcut"] if "shortcut" in item else ""
     action = item["on_click"] if "on_click" in item else none
+    has_sub = "submenu" in item
     row_children = []
     if ico != "":
         row_children.append(Icon(app, ico, 14, "var(--text-muted)"))
     row_children.append(Text(app, label, "flex: 1; font-size: 13px; color: var(--text);"))
-    if shortcut != "":
+    if has_sub:
+        row_children.append(Icon(app, "chevron_right", 13, "var(--text-muted)"))
+    elif shortcut != "":
         row_children.append(Text(app, shortcut, "font-size: 11px; color: var(--text-muted);"))
     row = Row(app, row_children, "gap: 8px; padding: 7px 12px; border-radius: 6px; background: transparent;")
     row.hover_style("background: var(--surface-hover);")
     if "test_id" in item:
         row.test_id(item["test_id"])
+    if has_sub and on_open_sub is not none:
+        sub_items = item["submenu"]
+        row.on_hover(lambda ev, nid: on_open_sub(sub_items, row_idx))
+        row.on_click(lambda ev, nid: on_open_sub(sub_items, row_idx))
+        return row
     def handle_pick():
         on_close()
         if action is not none:
             action()
     row.on_click(lambda ev, nid: handle_pick())
+    if on_open_sub is not none:
+        row.on_hover(lambda ev, nid: on_open_sub(none, -1))
     return row
 
-def _bind_menubar_trigger(app, menu_idx: int, label: str, items, active_idx, panel_host):
+def _bind_menubar_trigger(app, menu_idx: int, label: str, active_idx):
     btn = app.box("padding: 5px 10px; border-radius: 6px; background: transparent; display: flex; align-items: center;")
     btn.hover_style("background: var(--surface-hover);")
     btn.add(Text(app, label, "font-size: 13px; color: var(--text);"))
@@ -70,26 +81,49 @@ def _bind_menubar_trigger(app, menu_idx: int, label: str, items, active_idx, pan
     btn.on_click(lambda ev, nid: toggle_menu())
     return btn
 
-def _render_menubar_dropdown(app, menus, idx: int, active_idx):
+def _render_menubar_dropdown(app, menus, idx: int, active_idx, sub_items_sig, sub_row_sig):
     if idx < 0 or idx >= menus.length():
         return none
     spec = menus[idx]
     items = spec["items"]
     left_px = 14 + idx * 62
+    def open_sub(sub_list, ridx):
+        sub_items_sig.set(sub_list)
+        sub_row_sig.set(ridx)
+    def close_all():
+        sub_items_sig.set(none)
+        sub_row_sig.set(-1)
+        active_idx.set(-1)
     rows = []
+    ri = 0
     for item in items:
-        rows.append(_build_menu_item_row(app, item, lambda: active_idx.set(-1)))
-    return Column(app, rows, f"position: absolute; top: 42px; left: {left_px}px; width: 210px; z-index: 145; padding: 6px; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0px 12px 30px rgba(0, 0, 0, 0.45);")
+        rows.append(_build_menu_item_row(app, item, close_all, open_sub, ri))
+        ri = ri + 1
+    main_panel = Column(app, rows, f"position: absolute; top: 42px; left: {left_px}px; width: 215px; z-index: 145; padding: 6px; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0px 12px 30px rgba(0, 0, 0, 0.45);")
+    cur_sub = sub_items_sig.get()
+    if cur_sub is not none:
+        sub_rows = []
+        for sitem in cur_sub:
+            sub_rows.append(_build_menu_item_row(app, sitem, close_all))
+        sub_top = 42 + sub_row_sig.get() * 32
+        sub_panel = Column(app, sub_rows, f"position: absolute; top: {sub_top}px; left: {left_px + 218}px; width: 195px; z-index: 152; padding: 6px; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0px 12px 30px rgba(0, 0, 0, 0.5);")
+        wrap = app.box("position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 144;")
+        wrap.add(main_panel)
+        wrap.add(sub_panel)
+        return wrap
+    return main_panel
 
 class MenuBar(Element):
     def __init__(app, menus):
         self.menus = menus
         self.active_idx = app.signal(-1)
+        self.sub_items = app.signal(none)
+        self.sub_row = app.signal(-1)
         bar = Row(app, [], "gap: 2px; align-items: center;")
         super.__init__(app, bar)
         idx = 0
         for m in menus:
-            bar.add(_bind_menubar_trigger(app, idx, m["label"], m["items"], self.active_idx, bar))
+            bar.add(_bind_menubar_trigger(app, idx, m["label"], self.active_idx))
             idx = idx + 1
 
     def sync_overlay(host, mounted):
@@ -103,14 +137,18 @@ class MenuBar(Element):
             host.style("display: none;")
             return
         host.style("display: flex; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 140;")
-        panel = _render_menubar_dropdown(self.app, self.menus, idx, self.active_idx)
+        panel = _render_menubar_dropdown(self.app, self.menus, idx, self.active_idx, self.sub_items, self.sub_row)
         if panel is not none:
             host.add(panel)
             mounted[0] = panel
 
+    def close_all():
+        self.sub_items.set(none)
+        self.active_idx.set(-1)
+
     def overlay_host():
         host = self.app.box("position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 140;")
-        host.on_click(lambda ev, nid: self.active_idx.set(-1))
+        host.on_click(lambda ev, nid: self.close_all())
         mounted = [none]
         self.track_effect(lambda: self.sync_overlay(host, mounted))
         return host

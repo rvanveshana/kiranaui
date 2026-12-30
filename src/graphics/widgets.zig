@@ -128,17 +128,61 @@ pub fn renderSvgNode(node: *const Node, surf: *Surface, clip: Rect) void {
     svg.renderSvg(surf, node.svg_data.items, inner, st.color, st.opacity, clip);
 }
 
+fn measureInputSpan(node: *const Node, fonts: *FontEngine, slice: []const u8) f32 {
+    const st = node.computed;
+    if (node.password) {
+        return fonts.measureLineWidth("*", st.font_size, st.font_bold, st.font_family) * @as(f32, @floatFromInt(slice.len));
+    }
+    return fonts.measureLineWidth(slice, st.font_size, st.font_bold, st.font_family);
+}
+
 pub fn renderInputContent(node: *const Node, surf: *Surface, fonts: *FontEngine, inner_rect: Rect, clip: Rect) void {
     const st = node.computed;
     const is_multiline = node.kind == .textarea;
+    const lh = fonts.lineHeight(st.font_size);
+
+    // Draw selection highlight behind text when focused & selection is non-empty
+    if (node.focused and node.hasSelection()) {
+        const s0 = node.selStart();
+        const s1 = node.selEnd();
+        const sel_col = st.accent_color.withOpacity(0.35 * st.opacity);
+        if (!is_multiline) {
+            const x0 = inner_rect.x + measureInputSpan(node, fonts, node.text.items[0..s0]);
+            const x1 = inner_rect.x + measureInputSpan(node, fonts, node.text.items[0..s1]);
+            const sh = @min(inner_rect.h, st.font_size * 1.25);
+            const sy = inner_rect.y + (inner_rect.h - sh) * 0.5;
+            surf.drawRoundedBox(.{ .x = x0, .y = sy, .w = @max(2.0, x1 - x0), .h = sh }, 3.0, sel_col, null, 0, Color.transparent, 1.0, clip);
+        } else {
+            var line_idx: usize = 0;
+            var pos: usize = 0;
+            var lines = std.mem.splitScalar(u8, node.text.items, '\n');
+            while (lines.next()) |ln| {
+                const l_start = pos;
+                const l_end = pos + ln.len;
+                const ov0 = @max(s0, l_start);
+                const ov1 = @min(s1, l_end);
+                if (ov1 > ov0) {
+                    const x0 = inner_rect.x + measureInputSpan(node, fonts, ln[0 .. ov0 - l_start]);
+                    const x1 = inner_rect.x + measureInputSpan(node, fonts, ln[0 .. ov1 - l_start]);
+                    const sy = inner_rect.y + @as(f32, @floatFromInt(line_idx)) * lh;
+                    surf.drawRoundedBox(.{ .x = x0, .y = sy, .w = @max(2.0, x1 - x0), .h = lh }, 2.0, sel_col, null, 0, Color.transparent, 1.0, clip);
+                }
+                pos = l_end + 1;
+                line_idx += 1;
+            }
+        }
+    }
+
     if (node.text.items.len > 0) {
         fonts.drawText(surf, node.text.items, inner_rect, st.font_size, st.font_bold, st.font_family, st.color, .left, is_multiline, false, st.opacity, clip, node.password);
     } else if (node.placeholder.items.len > 0) {
         fonts.drawText(surf, node.placeholder.items, inner_rect, st.font_size, false, st.font_family, st.placeholder_color, .left, is_multiline, true, st.opacity, clip, false);
     }
+
+    // Crisp proportional vertical caret aligned cleanly to text height
     if (node.focused) {
         const prefix = node.text.items[0..@min(node.cursor_pos, node.text.items.len)];
-        const lh = fonts.lineHeight(st.font_size);
+        const caret_h = st.font_size * 1.15;
         if (is_multiline) {
             var line_idx: usize = 0;
             var last_nl: usize = 0;
@@ -149,17 +193,13 @@ pub fn renderInputContent(node: *const Node, surf: *Surface, fonts: *FontEngine,
                 }
             }
             const cur_line = prefix[last_nl..];
-            const cw = fonts.measureLineWidth(cur_line, st.font_size, st.font_bold, st.font_family);
-            const caret_y = inner_rect.y + @as(f32, @floatFromInt(line_idx)) * lh;
-            surf.fillSolidRect(.{ .x = inner_rect.x + cw, .y = caret_y, .w = 2.0, .h = lh }, st.accent_color, clip);
+            const cw = measureInputSpan(node, fonts, cur_line);
+            const caret_y = inner_rect.y + @as(f32, @floatFromInt(line_idx)) * lh + (lh - caret_h) * 0.5;
+            surf.fillSolidRect(.{ .x = inner_rect.x + cw, .y = caret_y, .w = 1.5, .h = caret_h }, st.accent_color, clip);
         } else {
-            const cw = if (node.password)
-                fonts.measureLineWidth("*", st.font_size, st.font_bold, st.font_family) * @as(f32, @floatFromInt(prefix.len))
-            else
-                fonts.measureLineWidth(prefix, st.font_size, st.font_bold, st.font_family);
-            const caret_h = st.font_size * 1.15;
+            const cw = measureInputSpan(node, fonts, prefix);
             const caret_y = inner_rect.y + (inner_rect.h - caret_h) * 0.5;
-            surf.fillSolidRect(.{ .x = inner_rect.x + cw, .y = caret_y, .w = 2.0, .h = caret_h }, st.accent_color, clip);
+            surf.fillSolidRect(.{ .x = inner_rect.x + cw, .y = caret_y, .w = 1.5, .h = caret_h }, st.accent_color, clip);
         }
     }
 }

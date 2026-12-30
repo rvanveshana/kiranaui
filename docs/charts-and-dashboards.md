@@ -1,50 +1,53 @@
-# Interactive Charts & Dashboards
+# Interactive Charts & Dashboards (9 Chart Types + KPIs)
 
-KiranaUI ships a **Plotly/ECharts-style native vector charting library** (`kiranaui.charts` + `kiranaui.chart_draw`) powered by a pure-Zig anti-aliased `NODE_CANVAS` engine (`src/graphics/canvas.zig`). No WebView, no JavaScript bundle, and crisp rendering at any HiDPI scale.
+KiranaUI ships a **Plotly/ECharts-style native vector charting library** (`kiranaui.charts`, `kiranaui.charts_advanced`, `kiranaui.chart_draw`, `kiranaui.chart_draw_extra`) powered by a pure-Zig anti-aliased `NODE_CANVAS` engine (`src/graphics/canvas.zig`). Zero WebView, zero JavaScript bundle, and razor-sharp rendering at any HiDPI scale.
 
-## Interactive Features
+## All 9 Interactive Chart Components + KPI Cards
 
-### 1. `LineChart` / `AreaChart`
+| Component | Best For | Interactive Capabilities |
+|---|---|---|
+| **`LineChart` / `AreaChart`** | Time series, telemetry, trends | Continuous hover crosshair, floating dark tooltip with delta (`+14`), `Area`/`Line` toggle, `Zoom`/`Reset` slice, click selection |
+| **`BarChart`** | Categorical comparisons | Hover bar highlight + crisp cap + dimmed siblings, floating tooltip, click selection |
+| **`HorizontalBarChart`** | Ranked leaderboards & benchmarks | Row hover highlight + dynamic header readout pill + inline value labels |
+| **`StackedBarChart`** | Multi-series composition over time | Column hover highlight + multi-series breakdown readout + color legend |
+| **`ScatterChart`** | Correlation & bubble distributions | Nearest-bubble snap crosshair, outer halo highlight, floating coordinate + label tooltip |
+| **`GaugeChart`** | Health, utilization, SLA meters | Dynamic threshold coloring (Emerald -> Amber -> Red), smooth reactive needle & arc |
+| **`HeatmapChart`** | Activity matrices & schedules | 2D grid cell hover highlight + live `Row Col: Value` header readout badge |
+| **`PieChart`** | Full-circle share breakdowns | Polar SDF anti-aliased wedges + hoverable legend expanding the active slice |
+| **`DonutChart`** | Ring share breakdowns with center KPI | Polar SDF anti-aliased ring + hoverable legend updating center percentage & label |
+| **`Sparkline` & `KpiCard`** | Executive dashboard summary tiles | Vector icon, bold KPI metric, trend badge, and gradient-filled mini sparkline |
+
+## Usage Examples
+
 ```kirana
-series = app.signal([24, 42, 38, 65, 79, 92])
-months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+from kiranaui.components import (
+    LineChart, BarChart, HorizontalBarChart, StackedBarChart,
+    ScatterChart, GaugeChart, HeatmapChart, PieChart, DonutChart, KpiCard
+)
 
-chart = LineChart(app, "Monthly Throughput", months, series, "#6366f1", true, 220, "",
-    lambda idx, label, val: print(f"Selected {label}: {val}"))
-```
-- **Continuous Hover Crosshair**: Moving the mouse across the canvas snaps vertical & horizontal crosshairs to the nearest data point.
-- **Floating Dark Tooltip**: Displays the point label, exact value, and delta vs. previous point (`Value: 79 (+14)`), auto-flipping left/right so it never overflows chart bounds.
-- **Modebar Controls**: Built-in `Area`/`Line` fill toggle, `Zoom`/`Reset` window slice toggle, and live readout pill.
-- **Reactive Updates**: Calling `series.set([...])` triggers an immediate `< 1 ms` vector redraw.
+# Reactive Line / Area Chart with modebar & tooltips
+LineChart(app, "Monthly Throughput", months, series_sig, "#6366f1", true, 215)
 
-### 2. `BarChart`
-```kirana
-BarChart(app, "Engine Benchmarks", ["VM", "AOT", "WASM", "UI"], [48, 96, 74, 88], "#10b981", 220)
-```
-- Hovering any bar highlights it with a crisp white top cap while subtly dimming sibling bars, shows a floating tooltip (`Score: 96`), and updates the header readout badge.
-- Clicking a bar locks selection and invokes `on_select(idx, label, value)`.
+# Stacked Multi-Series Bar Chart
+StackedBarChart(app, "Quarterly Revenue Mix", ["Q1", "Q2", "Q3", "Q4"], [
+    {"name": "Desktop", "color": "#6366f1", "values": [30, 42, 55, 68]},
+    {"name": "Cloud", "color": "#10b981", "values": [20, 28, 34, 46]}
+], 210)
 
-### 3. `DonutChart`
-```kirana
-DonutChart(app, "Memory Breakdown", [
-    ("UI Surface", 42, "#6366f1"),
-    ("Fonts & SVG", 18, "#10b981"),
-    ("App State", 25, "#38bdf8"),
-    ("Reserve", 15, "#f59e0b")
-], "11 MB", 185)
-```
-- Uses per-pixel polar SDF anti-aliasing (`Surface.drawArcWedge`).
-- Hovering or clicking any legend row expands that wedge outward and updates the centered KPI readout dynamically (`42% / UI Surface`).
+# Interactive Scatter / Bubble Chart: [x, y, radius, color, label]
+ScatterChart(app, "Latency vs Throughput", [
+    [12, 84, 7, "#6366f1", "Core-A"],
+    [24, 92, 9, "#10b981", "AOT-Fast"]
+], "#f43f5e", 210)
 
-### 4. `Sparkline` & `KpiCard`
-```kirana
-KpiCard(app, "Active Users", "24.8k", "+18.4%", "success", "user", [14, 19, 17, 26, 33, 44], "#10b981")
+# Reactive Gauge & 2D Heatmap
+GaugeChart(app, "Engine Health", load_sig, 100, "CPU Headroom", 175)
+HeatmapChart(app, "Weekly Activity", ["Mon", "Tue"], ["09h", "12h", "15h"], [[20, 60, 90], [40, 85, 50]], 210)
 ```
-- Combines title, vector icon, bold KPI metric, trend badge, and gradient-filled mini sparkline in a reusable dashboard card.
 
 ## Low-Level `NODE_CANVAS` Vector Commands
 
-Advanced users can drive `app.canvas(...)` directly with semicolon-delimited normalized (`0..1000`) commands via `canvas_node.svg(cmd_string)`:
+Drive `app.canvas(...)` directly with semicolon-delimited normalized (`0..1000`) commands via `canvas_node.svg(cmd_string)`:
 
 | Command | Syntax | Description |
 |---|---|---|

@@ -1,0 +1,221 @@
+# kirana: language=en
+# Extended Interactive Chart Components inheriting from Element:
+# HorizontalBarChart, StackedBarChart, ScatterChart, GaugeChart, HeatmapChart, PieChart.
+
+from kiranaui.element import Element
+from kiranaui.layout import Column, Row, Card, merge_css
+from kiranaui.feedback import Heading, Text, Badge
+from kiranaui.chart_draw_extra import (
+    build_hbar_cmds, build_stacked_bar_cmds, build_scatter_cmds,
+    build_gauge_cmds, build_heatmap_cmds, build_pie_cmds
+)
+
+def _read_cval(src):
+    t = type(src)
+    if t == "Signal" or t == "Computed":
+        return src.get()
+    return src
+
+class HorizontalBarChart(Element):
+    def __init__(app, title: str, labels_src, values_src, color: str = "#38bdf8", height: int = 210, css: str = ""):
+        self._labels = labels_src
+        self._values = values_src
+        self._color = color
+        self.hover_idx = app.signal(-1)
+        card = Card(app, [], merge_css("gap: 10px; padding: 16px;", css))
+        super.__init__(app, card)
+        self.add(Row(app, [Heading(app, title, 15, "flex: 1;"), Badge(app, lambda: self.badge_text(), "info")], "gap: 8px;"))
+        self._canvas = app.canvas(f"width: 100%; height: {height}px; background: var(--surface-2); border-radius: 8px;")
+        self._canvas.test_id("hbar-chart-canvas")
+        self._canvas.on_hover(lambda ev, nid: self.on_move())
+        self.add(self._canvas)
+        self.track_effect(lambda: self.redraw())
+
+    def badge_text() -> str:
+        lbls = _read_cval(self._labels)
+        vals = _read_cval(self._values)
+        i = self.hover_idx.get()
+        if i >= 0 and i < vals.length():
+            return f"{lbls[i]}: {vals[i]}"
+        return "Ranked"
+
+    def on_move():
+        vals = _read_cval(self._values)
+        n = vals.length()
+        ch = self._canvas.h()
+        if n <= 0 or ch <= 10:
+            return
+        rel_y = ((self.app.pointer_y() - self._canvas.y()) * 1000) // ch
+        idx = ((rel_y - 55) * n) // 890
+        if idx < 0:
+            idx = 0
+        if idx >= n:
+            idx = n - 1
+        self.hover_idx.set(idx)
+
+    def redraw():
+        self._canvas.svg(build_hbar_cmds(_read_cval(self._labels), _read_cval(self._values), self._color, self.hover_idx.get()))
+
+class StackedBarChart(Element):
+    def __init__(app, title: str, labels_src, series_src, height: int = 215, css: str = ""):
+        self._labels = labels_src
+        self._series = series_src
+        self.hover_idx = app.signal(-1)
+        card = Card(app, [], merge_css("gap: 10px; padding: 16px;", css))
+        super.__init__(app, card)
+        leg = []
+        for s in _read_cval(series_src):
+            leg.append(Row(app, [
+                app.box(f"width: 9px; height: 9px; border-radius: 2px; background: {s['color']};"),
+                Text(app, s["name"], "font-size: 11px; color: var(--text-muted);")
+            ], "gap: 5px;"))
+        self.add(Row(app, [Heading(app, title, 15, "flex: 1;"), Row(app, leg, "gap: 10px;")], "gap: 8px;"))
+        self._canvas = app.canvas(f"width: 100%; height: {height}px; background: var(--surface-2); border-radius: 8px;")
+        self._canvas.on_hover(lambda ev, nid: self.on_move())
+        self.add(self._canvas)
+        self.track_effect(lambda: self.redraw())
+
+    def on_move():
+        n = _read_cval(self._labels).length()
+        cw = self._canvas.w()
+        if n <= 0 or cw <= 10:
+            return
+        rel_x = ((self.app.pointer_x() - self._canvas.x()) * 1000) // cw
+        idx = ((rel_x - 90) * n) // 875
+        if idx < 0:
+            idx = 0
+        if idx >= n:
+            idx = n - 1
+        self.hover_idx.set(idx)
+
+    def redraw():
+        self._canvas.svg(build_stacked_bar_cmds(_read_cval(self._labels), _read_cval(self._series), self.hover_idx.get()))
+
+class ScatterChart(Element):
+    def __init__(app, title: str, points_src, color: str = "#f43f5e", height: int = 215, css: str = ""):
+        self._points = points_src
+        self._color = color
+        self.hover_idx = app.signal(-1)
+        card = Card(app, [], merge_css("gap: 10px; padding: 16px;", css))
+        super.__init__(app, card)
+        self.add(Row(app, [Heading(app, title, 15, "flex: 1;"), Badge(app, "Scatter / Bubble", "accent")], "gap: 8px;"))
+        self._canvas = app.canvas(f"width: 100%; height: {height}px; background: var(--surface-2); border-radius: 8px;")
+        self._canvas.test_id("scatter-chart-canvas")
+        self._canvas.on_hover(lambda ev, nid: self.on_move())
+        self.add(self._canvas)
+        self.track_effect(lambda: self.redraw())
+
+    def on_move():
+        pts = _read_cval(self._points)
+        n = pts.length()
+        cw = self._canvas.w()
+        ch = self._canvas.h()
+        if n <= 0 or cw <= 10 or ch <= 10:
+            return
+        mx_x = 1.0
+        mx_y = 1.0
+        for p in pts:
+            if float(p[0]) > mx_x:
+                mx_x = float(p[0])
+            if float(p[1]) > mx_y:
+                mx_y = float(p[1])
+        rx = ((self.app.pointer_x() - self._canvas.x()) * 1000) // cw
+        ry = ((self.app.pointer_y() - self._canvas.y()) * 1000) // ch
+        best = -1
+        best_d = 999999999
+        i = 0
+        while i < n:
+            px = 90 + int((float(pts[i][0]) / mx_x) * 870.0)
+            py = 860 - int((float(pts[i][1]) / mx_y) * 795.0)
+            dx = rx - px
+            dy = ry - py
+            d = dx * dx + dy * dy
+            if d < best_d:
+                best_d = d
+                best = i
+            i = i + 1
+        self.hover_idx.set(best)
+
+    def redraw():
+        self._canvas.svg(build_scatter_cmds(_read_cval(self._points), self._color, self.hover_idx.get()))
+
+class GaugeChart(Element):
+    def __init__(app, title: str, value_src, max_val: int = 100, subtitle: str = "System Load", size: int = 180, css: str = ""):
+        self._val = value_src
+        self._max = max_val
+        self._sub = subtitle
+        card = Card(app, [], merge_css("gap: 8px; padding: 16px; align-items: center;", css))
+        super.__init__(app, card)
+        self.add(Heading(app, title, 15))
+        self._canvas = app.canvas(f"width: {size}px; height: {size}px;")
+        self.add(self._canvas)
+        self.track_effect(lambda: self._canvas.svg(build_gauge_cmds(int(_read_cval(self._val)), self._max, self._sub)))
+
+class HeatmapChart(Element):
+    def __init__(app, title: str, row_labels, col_labels, matrix_src, height: int = 210, css: str = ""):
+        self._rl = row_labels
+        self._cl = col_labels
+        self._mat = matrix_src
+        self.hover_r = app.signal(-1)
+        self.hover_c = app.signal(-1)
+        card = Card(app, [], merge_css("gap: 10px; padding: 16px;", css))
+        super.__init__(app, card)
+        self.add(Row(app, [Heading(app, title, 15, "flex: 1;"), Badge(app, lambda: self.cell_label(), "info")], "gap: 8px;"))
+        self._canvas = app.canvas(f"width: 100%; height: {height}px; background: var(--surface-2); border-radius: 8px;")
+        self._canvas.on_hover(lambda ev, nid: self.on_move())
+        self.add(self._canvas)
+        self.track_effect(lambda: self.redraw())
+
+    def cell_label() -> str:
+        mat = _read_cval(self._mat)
+        r = self.hover_r.get()
+        c = self.hover_c.get()
+        if r >= 0 and r < mat.length() and c >= 0 and c < mat[0].length():
+            return f"{self._rl[r]} {self._cl[c]}: {mat[r][c]}"
+        return "Matrix"
+
+    def on_move():
+        mat = _read_cval(self._mat)
+        rows = mat.length()
+        if rows == 0:
+            return
+        cols = mat[0].length()
+        cw = self._canvas.w()
+        ch = self._canvas.h()
+        if cw <= 10 or ch <= 10 or cols == 0:
+            return
+        rx = ((self.app.pointer_x() - self._canvas.x()) * 1000) // cw
+        ry = ((self.app.pointer_y() - self._canvas.y()) * 1000) // ch
+        c = ((rx - 120) * cols) // 850
+        r = ((ry - 95) * rows) // 865
+        if r >= 0 and r < rows and c >= 0 and c < cols:
+            self.hover_r.set(r)
+            self.hover_c.set(c)
+
+    def redraw():
+        self._canvas.svg(build_heatmap_cmds(self._rl, self._cl, _read_cval(self._mat), self.hover_r.get(), self.hover_c.get()))
+
+def _pie_legend_row(app, idx: int, s, active_sig):
+    row = Row(app, [
+        app.box(f"width: 10px; height: 10px; border-radius: 3px; background: {s[2]};"),
+        Text(app, f"{s[0]} ({s[1]}%)", "font-size: 13px; color: var(--text);")
+    ], "gap: 8px; padding: 4px 8px; border-radius: 6px;")
+    row.hover_style("background: var(--surface-hover);")
+    row.on_hover(lambda ev, nid: active_sig.set(idx))
+    return row
+
+class PieChart(Element):
+    def __init__(app, title: str, slices_src, size: int = 175, css: str = ""):
+        self._slices = slices_src
+        self.active_idx = app.signal(-1)
+        card = Card(app, [], merge_css("gap: 12px; padding: 16px;", css))
+        super.__init__(app, card)
+        self.add(Heading(app, title, 15))
+        self._canvas = app.canvas(f"width: {size}px; height: {size}px;")
+        leg = []
+        i = 0
+        for s in _read_cval(slices_src):
+            leg.append(_pie_legend_row(app, i, s, self.active_idx))
+            i = i + 1
+        self.add(Row(app, [self._canvas, Column(app, leg, "gap: 4px; flex: 1;")], "gap: 14px;"))
+        self.track_effect(lambda: self._canvas.svg(build_pie_cmds(_read_cval(self._slices), self.active_idx.get())))

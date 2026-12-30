@@ -1,0 +1,94 @@
+# kirana: language=en
+# Persistent reactive Store for KiranaUI Studio.
+# State stays alive in lightweight Signals (~1 KB) while PageRouter unmounts hidden page UI nodes!
+
+class StudioStore:
+    def __init__(app):
+        self.app = app
+        self.route = app.signal("dashboard")
+        self.theme = app.signal("dark")
+        self.accent_color = app.signal("#6366f1")
+        self.zoom_pct = app.signal(100)
+
+        # Persistent Inputs & Forms state (preserved across page switches!)
+        self.full_name = app.signal("Aarav Rao")
+        self.secret_key = app.signal("kirana-2026")
+        self.bio = app.signal("Select text with mouse drag or Shift+Arrows, then right-click for Cut/Copy/Paste!")
+        self.role = app.signal("architect")
+        self.team_size = app.signal(6)
+
+        # Selection & Sliders state
+        self.telemetry = app.signal(true)
+        self.auto_save = app.signal(true)
+        self.notifications = app.signal(true)
+        self.compact_mode = app.signal(false)
+        self.deploy_target = app.signal("desktop")
+        self.perf_target = app.signal(78)
+
+        # Tabs Showcase state (4 variants)
+        self.pill_tab = app.signal("overview")
+        self.underline_tab = app.signal("metrics")
+        self.boxed_tab = app.signal("main")
+        self.vertical_tab = app.signal("general")
+
+        # Charts reactive data
+        self.chart_months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+        self.chart_series = app.signal([28, 45, 39, 68, 82, 96])
+        self.gauge_load = app.signal(72)
+
+        # Dynamic list & overlays
+        self.tags = app.signal(["Signals", "HiDPI", "Frameless", "PageRouter", "9 Charts", "Native EXE"])
+        self.modal_open = app.signal(false)
+        self.toast_msg = app.signal("")
+        self.active_text_node = [none]
+        self._tag_seq = 1
+
+        self.page_title = app.computed(lambda: self.resolve_title())
+        self.perf_badge = app.computed(lambda: f"Target: {self.perf_target.get()}% ({self.deploy_target.get()})")
+        self.has_tags = app.computed(lambda: self.tags.get().length() > 0)
+
+    def resolve_title() -> str:
+        r = self.route.get()
+        if r == "charts":
+            return "Interactive Charts Gallery (9 Types)"
+        if r == "inputs":
+            return "Text Selection, Inputs & Forms"
+        if r == "tabs":
+            return "Tab Variants & Zero-Bloat PageRouter"
+        if r == "data":
+            return "Data Table, Accordions & Overlays"
+        if r == "media":
+            return "Color Picker, Menus & Video Player"
+        return "Analytics Dashboard"
+
+    def show_toast(msg: str):
+        self.toast_msg.set(msg)
+
+    def adjust_zoom(delta: int):
+        nz = self.zoom_pct.get() + delta
+        if nz < 75:
+            nz = 75
+        if nz > 200:
+            nz = 200
+        self.zoom_pct.set(nz)
+        self.app.set_ui_scale(nz)
+
+    def boost_chart():
+        self.chart_series.set([36, 58, 64, 88, 98, 120])
+        self.gauge_load.set(88)
+
+    def reset_chart():
+        self.chart_series.set([28, 45, 39, 68, 82, 96])
+        self.gauge_load.set(72)
+
+    def add_tag():
+        seq = self._tag_seq
+        self._tag_seq = seq + 1
+        nxt = []
+        for t in self.tags.get():
+            nxt.append(t)
+        nxt.append(f"Module #{seq}")
+        self.tags.set(nxt)
+
+    def clear_tags():
+        self.tags.set([])

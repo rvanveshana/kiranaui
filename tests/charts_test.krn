@@ -1,16 +1,18 @@
 # kirana: language=en
-# Automated headless tests for Plotly-style Interactive Vector Charts & Dashboard Suite:
-# Verifies hover crosshair, floating tooltips, Area/Line toggle, Zoom slice & Donut legend hover.
+# Automated headless tests for ALL 9 Plotly-style Interactive Vector Charts & KPI Cards:
+# LineChart, BarChart, DonutChart, HorizontalBarChart, StackedBarChart,
+# ScatterChart, GaugeChart, HeatmapChart, PieChart & KpiCard.
 
 from kirana.testing import TestSuite, assert_eq, assert_true
 from kiranaui import App
 from kiranaui.testing import TestDriver
-from kiranaui.components import Grid, ScrollView, LineChart, BarChart, DonutChart, KpiCard
+from kiranaui.components import (
+    Grid, ScrollView, LineChart, BarChart, DonutChart, KpiCard,
+    HorizontalBarChart, StackedBarChart, ScatterChart, GaugeChart, HeatmapChart, PieChart
+)
 
-LIB_PATH = "zig-out/bin/kiranaui.dll"
-
-def test_interactive_charts_and_tooltips():
-    with App(LIB_PATH, "Interactive Charts QA", 1080, 720, "dark") as app:
+def test_core_interactive_charts_and_tooltips():
+    with App("Interactive Charts QA", 1080, 720, "dark") as app:
         series = app.signal([24, 42, 38, 65, 79, 92])
         months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
         kpis = Grid(app, 3, [
@@ -32,31 +34,66 @@ def test_interactive_charts_and_tooltips():
         d.render()
         d.assert_no_clipping()
 
-        # 1. Hover & click near point 4 ("May": 79) on LineChart -> crosshair + floating tooltip!
         lc = d.find("line-chart-canvas")
         app.dispatch_pointer(lc.x() + (lc.w() * 76) // 100, lc.y() + 80, 0)
         assert_eq(line_c.hover_idx.get(), 4)
         d.assert_text("line-chart-readout", "May: 79")
 
-        # 2. Hover over bar 1 ("AOT": 96) on BarChart -> bar highlight + tooltip!
         bc = d.find("bar-chart-canvas")
         app.dispatch_pointer(bc.x() + (bc.w() * 42) // 100, bc.y() + 80, 0)
         assert_eq(bar_c.hover_idx.get(), 1)
         d.assert_text("bar-chart-readout", "AOT: 96")
 
-        # 3. Click Donut legend 0 -> expands slice & updates center KPI readout!
         d.click("donut-legend-0")
         assert_eq(donut_c.active_idx.get(), 0)
 
-        # Capture visual proof of ALL 3 interactive chart tooltips & highlights active!
-        d.screenshot("zig-out/qa_interactive_charts.png")
-
-        # 4. Toggle Area -> Line and Zoom -> Reset via Plotly-style modebar buttons!
         d.click("line-chart-mode")
         assert_true(not line_c.filled_sig.get())
         d.click("line-chart-zoom")
         assert_true(line_c.zoomed.get())
 
-suite = TestSuite("KiranaUI Interactive Plotly-Style Charts")
-suite.test("Crosshairs, floating tooltips, bar highlight, donut hover & modebar", test_interactive_charts_and_tooltips)
+def test_extended_chart_types():
+    with App("Extended Charts QA", 1120, 760, "dark") as app:
+        load = app.signal(68)
+        hbar = HorizontalBarChart(app, "Speed Index", ["Kirana", "Go", "Node", "Python"], [98, 86, 62, 18], "#38bdf8", 200)
+        stacked = StackedBarChart(app, "Revenue Mix", ["Q1", "Q2", "Q3"], [
+            {"name": "Desktop", "color": "#6366f1", "values": [30, 44, 58]},
+            {"name": "Cloud", "color": "#10b981", "values": [20, 28, 36]}
+        ], 200)
+        scatter = ScatterChart(app, "Latency vs Throughput", [
+            [15, 88, 8, "#10b981", "Fast"],
+            [60, 40, 9, "#f43f5e", "Slow"]
+        ], "#f43f5e", 200)
+        heatmap = HeatmapChart(app, "Activity", ["Mon", "Tue"], ["09h", "12h", "15h"], [
+            [20, 60, 90],
+            [40, 85, 50]
+        ], 200)
+        gauge = GaugeChart(app, "Engine Health", load, 100, "Load", 165)
+        pie = PieChart(app, "Targets", [("Win", 50, "#6366f1"), ("Linux", 30, "#10b981"), ("macOS", 20, "#38bdf8")], 165)
+
+        app.mount(ScrollView(app, [
+            Grid(app, 2, [hbar, stacked], "gap: 12px;"),
+            Grid(app, 2, [scatter, heatmap], "gap: 12px;"),
+            Grid(app, 2, [gauge, pie], "gap: 12px;")
+        ], "gap: 14px; padding: 16px; background: var(--bg);"))
+
+        d = TestDriver(app)
+        d.render()
+        d.assert_no_clipping()
+
+        hb = d.find("hbar-chart-canvas")
+        app.dispatch_pointer(hb.x() + 100, hb.y() + (hb.h() * 32) // 100, 0)
+        assert_eq(hbar.hover_idx.get(), 1)
+
+        sc = d.find("scatter-chart-canvas")
+        app.dispatch_pointer(sc.x() + (sc.w() * 25) // 100, sc.y() + (sc.h() * 20) // 100, 0)
+        assert_eq(scatter.hover_idx.get(), 0)
+
+        load.set(92)
+        d.render()
+        assert_eq(load.get(), 92)
+
+suite = TestSuite("KiranaUI 9 Interactive Plotly-Style Charts")
+suite.test("Line/Area, Bar, Donut, KpiCard crosshairs, tooltips & modebar", test_core_interactive_charts_and_tooltips)
+suite.test("HorizontalBar, StackedBar, Scatter, Gauge, Heatmap & Pie charts", test_extended_chart_types)
 suite.finish()

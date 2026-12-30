@@ -1,0 +1,55 @@
+# kirana: language=en
+# Studio Page 5: Sortable DataTable, Collapsible Accordions, Reactive For/Show, Alerts & Overlays.
+
+from kiranaui.components import (
+    Column, Row, Card, Heading, Text, Badge, Button,
+    DataTable, Accordion, Alert, Show, For
+)
+
+def build_data_and_overlays_page(app, st):
+    rows = [
+        ["Typography", "Noto Sans + stb_truetype", "Embedded TTF", "Production"],
+        ["Vector Charts", "9 Interactive Plotly-Style Charts", "Pure Zig", "Production"],
+        ["PageRouter", "Zero-Bloat Active-Page Mounting", "Signals Store", "Production"],
+        ["Text Editing", "Drag Select + Shift + ContextMenu", "Native OS Clip", "Production"],
+        ["Window Chrome", "Frameless Win32 + Aero Snap", "1% OS Shim", "Production"],
+        ["Headless QA", "Semantic JSON + PNG Export", "Built-in", "Production"]
+    ]
+    table_card = Card(app, [
+        Heading(app, "Sortable & Filterable DataTable", 16),
+        DataTable(app, ["Subsystem", "Implementation", "Dependencies", "Status"], rows, true)
+    ], "padding: 16px 18px;")
+
+    acc_card = Card(app, [
+        Heading(app, "Collapsible Accordions", 16),
+        Accordion(app, "How does KiranaUI handle 50+ page enterprise apps with minimal RAM?", [
+            Text(app, "PageRouter mounts ONLY the active page's UI tree and destroys hidden pages (recycling native Zig node slots and FFI callbacks). Persistent state lives in lightweight Signals (~1 KB).", "font-size: 13px; color: var(--text-muted); white-space: normal;")
+        ], true),
+        Accordion(app, "Do I need to pass kiranaui.dll on the command line?", [
+            Text(app, "No! App('My App', 1140, 760, 'dark') automatically locates kiranaui.dll / libkiranaui.so / libkiranaui.dylib next to the executable or in zig-out/bin/.", "font-size: 13px; color: var(--text-muted); white-space: normal;")
+        ], false)
+    ], "padding: 16px 18px;")
+
+    tags_card = Card(app, [
+        Row(app, [
+            Heading(app, "Reactive For / Show Dynamic List", 16, "flex: 1;"),
+            Button(app, "Add Tag", lambda: st.add_tag(), "primary", "padding: 6px 12px; font-size: 12px;", "plus").test_id("btn-add-tag"),
+            Button(app, "Clear", lambda: st.clear_tags(), "ghost", "padding: 6px 12px; font-size: 12px;")
+        ], "gap: 8px;"),
+        Show(app, st.has_tags,
+            lambda: For(app, st.tags, lambda item, idx: Badge(app, item, "muted"), "flex-direction: row; flex-wrap: wrap; gap: 8px;"),
+            lambda: Text(app, "All tags cleared.", "font-size: 13px; color: var(--text-muted);"))
+    ], "padding: 16px 18px;")
+
+    overlays_card = Card(app, [
+        Heading(app, "Alerts, Modal Dialog & Toast Notifications", 16),
+        Alert(app, "Zero-Dependency Native Engine", "Compiles to a standalone native .exe with embedded Noto Sans and zero WebView.", "info"),
+        Alert(app, "Deterministic Cleanup", "Recursive FFI callback teardown prevents memory leaks across page switches.", "success"),
+        Row(app, [
+            Button(app, "Open Modal Dialog", lambda: st.modal_open.set(true), "primary", "", "layers").test_id("feedback-open-modal"),
+            Button(app, "Show Toast", lambda: st.show_toast("Changes saved cleanly!"), "success", "", "check").test_id("feedback-toast-ok"),
+            Button(app, "Dismiss Toast", lambda: st.toast_msg.set(""), "outline")
+        ], "gap: 10px;")
+    ], "padding: 16px 18px;")
+
+    return Column(app, [table_card, acc_card, tags_card, overlays_card], "gap: 14px;")

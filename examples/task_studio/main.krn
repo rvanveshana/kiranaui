@@ -1,13 +1,11 @@
 # kirana: language=en
 # Kirana Task Studio — Production-Style Reactive Desktop Application in KiranaLang.
-# Showcases Reactive Store (Angular/SolidJS Signals + Computed + batch),
-# Tabs, Input+Enter submit, Checkboxes, Dark/Light Theme Toggle, Priority Slider,
-# Progress Bar, ScrollView, For, and Show.
+# Automatically locates kiranaui.dll / .so / .dylib (no DLL argument required).
 #
 # Launch native desktop window:
-#   kirana run examples/task_studio.krn
+#   kirana run examples/task_studio/main.krn
 # Run automated headless verification:
-#   kirana run examples/task_studio.krn -- zig-out/bin/kiranaui.dll --headless
+#   kirana run examples/task_studio/main.krn -- --headless
 
 from kirana.sys import argv
 from kirana.buffers import get
@@ -118,14 +116,12 @@ def render_empty(app):
 
 def main():
     args = argv()
-    lib_path = "zig-out/bin/kiranaui.dll"
     headless = false
-    if args.length() >= 1:
-        lib_path = args[0]
-    if args.length() >= 2 and args[1] == "--headless":
-        headless = true
+    for a in args:
+        if a == "--headless":
+            headless = true
 
-    with App(lib_path, "Kirana Task Studio", 860, 620, "dark") as app:
+    with App("Kirana Task Studio", 860, 620, "dark") as app:
         store = app.provide("tasks", TaskStore(app))
         app.effect(lambda: app.set_theme("dark" if store.dark_mode.get() else "light"))
 
@@ -172,22 +168,15 @@ def main():
         if headless:
             buf_dark = app.render_rgba()
             dark_bg_r = get(buf_dark, 0)
-
-            # 1. Focus input, type "Ship v1", press Enter -> adds 4th task reactively
             app.click_node(task_input)
             for ch in [83, 104, 105, 112, 32, 118, 49]:
                 app.dispatch_key(ch)
             app.press_enter()
-
-            # 2. Switch Dark -> Light theme via Toggle click
             app.click_node(theme_toggle)
             buf_light = app.render_rgba()
             light_bg_r = get(buf_light, 0)
-
-            # 3. Filter to Active tasks only -> should show 2 active tasks
             store.active_tab.set("active")
             active_len = store.visible_tasks.get().length()
-
             print(f"TaskStudio OK | v{app.version()} | total={store.total_count.get()} done={store.done_count.get()} pct={store.completion_pct.get()}% | active={active_len} | dark_r={dark_bg_r} light_r={light_bg_r}")
         else:
             app.run()

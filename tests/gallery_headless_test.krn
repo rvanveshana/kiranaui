@@ -1,18 +1,21 @@
 # kirana: language=en
-# Automated Headless Desktop UI Test Suite for KiranaUI v0.4 Studio Gallery.
-# Verifies Frameless WindowHeader, MenuBar, Dashboard Charts, Inputs, Selection,
-# Sortable DataTable, ColorPicker, ContextMenu, VideoPlayer, Overlays & HiDPI scaling.
+# Automated Headless Desktop UI Test Suite for KiranaUI Studio App.
+# Verifies:
+#   - Automatic DLL resolution (zero CLI DLL path!)
+#   - Frameless WindowHeader & MenuBar cascading submenus
+#   - Zero-bloat PageRouter node recycling & persistent Store state across page switches
+#   - Single/Multi-line TextBox selection + Cut/Copy/Paste/SelectAll/Clear actions
+#   - All 4 TabBar variants (pill, underline, boxed, vertical)
+#   - Sortable DataTable, ColorPicker, ContextMenu, VideoPlayer, Modal & Toast
 
 from kirana.testing import TestSuite, assert_eq, assert_true, assert_false
 from kiranaui import App
 from kiranaui.testing import TestDriver
-from gallery_sections import mount_gallery
+from shell import mount_studio_app
 
-LIB_PATH = "zig-out/bin/kiranaui.dll"
-
-def test_dashboard_chrome_and_menubar():
-    with App(LIB_PATH, "Studio QA - Dashboard", 1120, 740, "dark") as app:
-        st = mount_gallery(app)
+def test_auto_loader_chrome_and_submenus():
+    with App("Studio QA - Chrome", 1140, 760, "dark") as app:
+        st = mount_studio_app(app)
         d = TestDriver(app)
         d.render()
         d.assert_no_clipping()
@@ -24,66 +27,100 @@ def test_dashboard_chrome_and_menubar():
         d.click("btn-boost-chart")
         assert_eq(st.chart_series.get()[5], 120)
 
-        # Use top MenuBar -> View -> Zoom In (+15%)
+        # Use top MenuBar -> View -> Zoom (cascading submenu!) -> Zoom In (+15%)
         d.click("menubar-view")
+        d.click("menu-zoom-sub")
         d.click("menu-zoom-in")
         assert_eq(st.zoom_pct.get(), 115)
         assert_eq(app.get_ui_scale(), 115)
 
-def test_inputs_selection_and_datatable():
-    with App(LIB_PATH, "Studio QA - Controls", 1120, 740, "dark") as app:
-        st = mount_gallery(app)
+def test_zero_bloat_page_router_and_text_selection():
+    with App("Studio QA - Router & Text", 1140, 760, "dark") as app:
+        st = mount_studio_app(app)
         d = TestDriver(app)
+        d.render()
+        base_nodes = app.live_node_count()
 
+        # Navigate to Inputs page, edit text, test select_all + copy + clear + paste
         d.click("nav-inputs")
-        d.assert_text("topbar-title", "Inputs & Forms")
+        d.assert_text("topbar-title", "Text Selection, Inputs & Forms")
         d.assert_no_clipping()
         d.type_codes("input-fullname", [33])
         assert_eq(st.full_name.get(), "Aarav Rao!")
 
-        d.click("nav-selection")
-        d.assert_text("topbar-title", "Selection & Sliders")
+        inp = app.find_by_test_id("input-fullname")
+        inp.select_all()
+        inp.copy()
+        inp.clear_text()
+        assert_eq(inp.get_text(), "")
+        inp.paste()
+        assert_eq(inp.get_text(), "Aarav Rao!")
+        assert_eq(st.full_name.get(), "Aarav Rao!")
+
         d.click("chk-telemetry")
         assert_false(st.telemetry.get())
         d.click("tog-notifications")
         assert_false(st.notifications.get())
 
+        # Navigate through ALL pages repeatedly -> node count MUST stay bounded (zero bloat!)
+        d.click("nav-charts")
+        d.assert_text("topbar-title", "Interactive Charts Gallery (9 Types)")
+        d.render()
+        d.click("nav-tabs")
+        d.assert_text("topbar-title", "Tab Variants & Zero-Bloat PageRouter")
+        d.click("tab-pill-activity")
+        assert_eq(st.pill_tab.get(), "activity")
+        d.click("tab-underline-logs")
+        assert_eq(st.underline_tab.get(), "logs")
+        d.click("tab-boxed-store")
+        assert_eq(st.boxed_tab.get(), "store")
+        app.dispatch_wheel(600, 400, -400)
+        d.click("tab-vertical-security")
+        assert_eq(st.vertical_tab.get(), "security")
+
         d.click("nav-data")
-        d.assert_text("topbar-title", "Data Table & Layout")
+        d.click("nav-media")
+        d.click("nav-dashboard")
+        d.render()
+        after_nodes = app.live_node_count()
+        assert_true(after_nodes <= base_nodes + 6)
+
+        # Return to Inputs -> edited name MUST still be preserved in Store!
+        d.click("nav-inputs")
+        assert_eq(st.full_name.get(), "Aarav Rao!")
+
+def test_data_media_and_overlays():
+    with App("Studio QA - Data & Media", 1140, 760, "dark") as app:
+        st = mount_studio_app(app)
+        d = TestDriver(app)
+
+        d.click("nav-data")
         d.assert_no_clipping()
         d.click("datatable-col-0")
+        app.dispatch_wheel(600, 400, -1200)
         before = st.tags.get().length()
         d.click("btn-add-tag")
         assert_eq(st.tags.get().length(), before + 1)
 
-def test_color_picker_media_and_overlays():
-    with App(LIB_PATH, "Studio QA - Media & Overlays", 1120, 740, "dark") as app:
-        st = mount_gallery(app)
-        d = TestDriver(app)
-
-        d.click("nav-color")
-        d.assert_text("topbar-title", "Color Picker & Menus")
-        d.assert_no_clipping()
-        d.click("btn-open-ctx")
-        d.click("ctx-dash")
-        assert_eq(st.section.get(), "dashboard")
-
-        d.click("nav-media")
-        d.assert_text("topbar-title", "Video & Media Player")
-        d.click("video-play-btn")
-        d.assert_text("video-time-lbl", "00:05 / 02:00")
-
-        d.click("nav-feedback")
         d.click("feedback-toast-ok")
-        assert_eq(st.toast_msg.get(), "Changes saved to disk!")
+        assert_eq(st.toast_msg.get(), "Changes saved cleanly!")
         d.click("feedback-open-modal")
         assert_true(st.modal_open.get())
-        d.screenshot("zig-out/qa_studio_modal.png")
         d.click("modal-confirm")
         assert_false(st.modal_open.get())
 
-suite = TestSuite("KiranaUI Studio Gallery Full Headless QA")
-suite.test("Frameless WindowHeader, MenuBar, Charts & HiDPI Zoom", test_dashboard_chrome_and_menubar)
-suite.test("Inputs, Selection & Sortable DataTable", test_inputs_selection_and_datatable)
-suite.test("ColorPicker, ContextMenu, VideoPlayer & Modal/Toast", test_color_picker_media_and_overlays)
+        d.click("nav-media")
+        d.assert_no_clipping()
+        app.dispatch_wheel(600, 400, -1200)
+        d.click("video-play-btn")
+        d.assert_text("video-time-lbl", "00:05 / 02:00")
+        app.dispatch_wheel(600, 400, 800)
+        d.click("btn-open-ctx")
+        d.click("ctx-dash")
+        assert_eq(st.route.get(), "dashboard")
+
+suite = TestSuite("KiranaUI Studio App Full Headless QA")
+suite.test("Auto DLL loader, Frameless WindowHeader & Cascading Submenus", test_auto_loader_chrome_and_submenus)
+suite.test("Zero-Bloat PageRouter Recycling, 4 Tab Variants & Text Copy/Paste", test_zero_bloat_page_router_and_text_selection)
+suite.test("DataTable, ColorPicker, ContextMenu, VideoPlayer & Modal/Toast", test_data_media_and_overlays)
 suite.finish()

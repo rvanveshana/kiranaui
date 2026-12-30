@@ -101,6 +101,7 @@ pub const Node = struct {
     password: bool = false,
     window_drag: bool = false,
     cursor_pos: usize = 0,
+    sel_anchor: usize = 0,
     value: i64 = 0,
     min_value: i64 = 0,
     max_value: i64 = 100,
@@ -141,6 +142,7 @@ pub const Node = struct {
         self.password = false;
         self.window_drag = false;
         self.cursor_pos = 0;
+        self.sel_anchor = 0;
         self.value = 0;
         self.min_value = 0;
         self.max_value = 100;
@@ -172,6 +174,18 @@ pub const Node = struct {
 
     pub fn isInteractive(self: *const Node) bool {
         return self.kind.isFocusable() or self.on_click_cb != 0 or self.on_hover_cb != 0 or self.on_context_cb != 0;
+    }
+
+    pub fn hasSelection(self: *const Node) bool {
+        return self.sel_anchor != self.cursor_pos;
+    }
+
+    pub fn selStart(self: *const Node) usize {
+        return @min(@min(self.sel_anchor, self.cursor_pos), self.text.items.len);
+    }
+
+    pub fn selEnd(self: *const Node) usize {
+        return @min(@max(self.sel_anchor, self.cursor_pos), self.text.items.len);
     }
 
     pub fn recomputeStyle(self: *Node, vars: ?VarLookup) void {

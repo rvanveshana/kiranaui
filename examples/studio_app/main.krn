@@ -1,0 +1,42 @@
+# kirana: language=en
+# KiranaUI Studio — Full Modular Native Desktop Application.
+# Automatically locates kiranaui.dll / .so / .dylib (ZERO CLI DLL path required!).
+#
+# Run (VM):
+#   kirana run examples/studio_app/main.krn
+# Build native executable:
+#   kirana build examples/studio_app/main.krn -o zig-out/bin/studio_app.exe
+#   .\zig-out\bin\studio_app.exe
+# Headless verification:
+#   .\zig-out\bin\studio_app.exe --headless
+
+from kirana.sys import argv
+from kiranaui import App
+from shell import mount_studio_app
+
+def main():
+    args = argv()
+    headless = false
+    for a in args:
+        if a == "--headless":
+            headless = true
+
+    with App("KiranaUI Studio", 1140, 760, "dark") as app:
+        st = mount_studio_app(app)
+        if headless:
+            app.render_rgba()
+            n0 = app.live_node_count()
+            st.route.set("charts")
+            app.render_rgba()
+            n1 = app.live_node_count()
+            st.route.set("tabs")
+            app.render_rgba()
+            n2 = app.live_node_count()
+            st.route.set("dashboard")
+            app.render_rgba()
+            n3 = app.live_node_count()
+            print(f"StudioApp OK | v{app.version()} | route={st.route.get()} | nodes=[{n0},{n1},{n2},{n3}]")
+        else:
+            app.run()
+
+main()

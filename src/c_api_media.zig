@@ -1,4 +1,5 @@
-//! Extended C99 ABI exports for Image & Video Frame media nodes (bounds-checked zero-copy buffer upload).
+//! Extended C99 ABI exports for Image/Video Frame media nodes, text clipboard/selection actions,
+//! and live scene-node telemetry (for PageRouter zero-bloat verification).
 
 const std = @import("std");
 const core = @import("kiranaui_core");
@@ -46,4 +47,19 @@ export fn kui_media_upload_rgba(raw: ?*anyopaque, pixels: ?[*]const u8, byte_len
         a.needs_present = true;
     }
     return if (ok) 1 else 0;
+}
+
+export fn kui_app_live_node_count(raw: ?*anyopaque) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    var count: i64 = 0;
+    for (a.tree.nodes.items) |*n| {
+        if (n.alive) count += 1;
+    }
+    return count;
+}
+
+export fn kui_node_text_action(raw: ?*anyopaque, node_id: i64, action: i64) callconv(.c) i64 {
+    const a = toApp(raw) orelse return 0;
+    if (node_id <= 0) return 0;
+    return if (core.events.performTextAction(a, @intCast(node_id), action)) 1 else 0;
 }

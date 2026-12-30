@@ -1,0 +1,57 @@
+# kirana: language=en
+# Reactive Counter Demo in KiranaLang using KiranaUI Signals & Declarative Components.
+# Run:         kirana run examples/counter/main.krn
+# Headless CI: kirana run examples/counter/main.krn -- --headless
+
+from kirana.sys import argv
+from kirana.buffers import get, length
+from kiranaui import App, POINTER_DOWN, POINTER_UP
+from kiranaui.components import Column, Row, Card, Heading, Badge, Button, Toggle
+
+def main():
+    args = argv()
+    headless = false
+    for a in args:
+        if a == "--headless":
+            headless = true
+
+    with App("KiranaUI Reactive Counter", 520, 360, "dark") as app:
+        count = app.signal(0)
+        dark_mode = app.signal(true)
+        doubled = app.computed(lambda: count.get() * 2)
+        app.effect(lambda: app.set_theme("dark" if dark_mode.get() else "light"))
+
+        count_text = Heading(app, lambda: f"Count: {count.get()}", 28)
+        inc_btn = Button(app, "+ Increment", lambda: count.update(lambda c: c + 1), "primary", "width: 150px;")
+        dec_btn = Button(app, "- Decrement", lambda: count.update(lambda c: c - 1), "secondary", "width: 150px;")
+
+        root = Column(app, [
+            Card(app, [
+                Row(app, [
+                    Heading(app, "KiranaUI Reactive", 18),
+                    Toggle(app, dark_mode, "Dark", "margin-left: 16px;")
+                ], "justify-content: space-between;"),
+                count_text,
+                Row(app, [
+                    Badge(app, lambda: f"Doubled: {doubled.get()}", "accent"),
+                    Badge(app, lambda: "Even" if count.get() % 2 == 0 else "Odd", "success")
+                ], "gap: 10px; justify-content: center;"),
+                Row(app, [dec_btn, inc_btn], "gap: 12px; justify-content: center; margin-top: 8px;")
+            ], "width: 380px; align-items: center;")
+        ], "justify-content: center; align-items: center; padding: 24px; background: var(--bg);")
+
+        app.mount(root)
+
+        if headless:
+            buf = app.render_rgba()
+            bx = inc_btn.x() + 20
+            by = inc_btn.y() + 14
+            app.dispatch_pointer(bx, by, POINTER_DOWN)
+            app.dispatch_pointer(bx, by, POINTER_UP)
+            app.dispatch_pointer(bx, by, POINTER_DOWN)
+            app.dispatch_pointer(bx, by, POINTER_UP)
+            print(f"KiranaUI v{app.version()} | rendered={length(buf)}B | {count_text.get_text()} | doubled={doubled.get()} | bg_r={get(buf, 0)}")
+        else:
+            app.run()
+
+main()

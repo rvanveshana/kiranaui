@@ -1,0 +1,36 @@
+# kirana: language=en
+# Studio Page 6: Live ColorPicker, Vector SVG Icons, IconButtons, ContextMenu & VideoPlayer.
+
+from kiranaui.components import (
+    Column, Row, Grid, Card, Heading, Text, Icon, Badge, Button, Alert,
+    IconButton, ColorPicker, VideoPlayer
+)
+
+def build_media_and_color_page(app, st, ctx_menu):
+    cp = ColorPicker(app, st.accent_color, "Live App Accent Color", lambda hex_c: app.customize_theme({"--accent": hex_c, "--accent-hover": hex_c}))
+
+    icon_names = ["home", "bar_chart", "palette", "film", "sliders", "layers", "table", "bell", "star", "zap", "search", "user"]
+    icon_tiles = []
+    for name in icon_names:
+        icon_tiles.append(Column(app, [
+            Icon(app, name, 20, "var(--accent)"),
+            Text(app, name, "font-size: 11px; color: var(--text-muted);")
+        ], "align-items: center; gap: 6px; padding: 10px 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;"))
+
+    icons_card = Card(app, [
+        Row(app, [Heading(app, "Built-in Vector SVG Icon Set & IconButtons", 15, "flex: 1;"), Badge(app, "Pure-Zig Rasterizer", "info")], "gap: 10px;"),
+        Grid(app, 6, icon_tiles, "gap: 8px;"),
+        Row(app, [
+            IconButton(app, "home", lambda: st.show_toast("Home clicked"), 38, 17, "secondary"),
+            IconButton(app, "search", lambda: st.show_toast("Search opened"), 38, 17, "secondary"),
+            IconButton(app, "palette", lambda: st.show_toast("Palette active"), 38, 17, "primary"),
+            IconButton(app, "settings", lambda: st.show_toast("Settings opened"), 38, 17, "secondary"),
+            IconButton(app, "bell", lambda: st.show_toast("No unread alerts"), 38, 17, "ghost"),
+            Button(app, "Open Context Menu", lambda: ctx_menu.open_at(380, 220), "outline", "", "more").test_id("btn-open-ctx")
+        ], "gap: 10px; margin-top: 6px;")
+    ], "padding: 16px;")
+
+    player = VideoPlayer(app, "KiranaUI Modular Video Surface (Zero-Copy RGBA Stream)", 120, 230)
+    info = Alert(app, "Pluggable Decoder Architecture", "Core engine blits RGBA frames with rounded clipping & aspect-ratio fit. Plug in FFmpeg, Media Foundation, or camera streams via node.upload_frame().", "info")
+
+    return Column(app, [cp, icons_card, player, info], "gap: 14px;")

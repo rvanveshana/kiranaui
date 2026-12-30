@@ -1,0 +1,139 @@
+# kirana: language=en
+# KiranaUI Studio Application Shell:
+# - Frameless cross-OS WindowHeader
+# - MenuBar with cascading submenus ("submenu": [...])
+# - Workspace ContextMenu & TextBox Right-Click ContextMenu (Cut / Copy / Paste / Select All / Clear)
+# - Sidebar + Zero-Bloat Lazy PageRouter (only active page mounted!)
+
+from kiranaui.components import (
+    Column, Row, ScrollView, Sidebar, WindowHeader,
+    Heading, Text, Icon, Button, Tabs, NavItem,
+    MenuBar, ContextMenu, Modal, Toast, PageRouter
+)
+from store import StudioStore
+from pages.dashboard import build_dashboard_page
+from pages.charts_gallery import build_charts_gallery_page
+from pages.inputs_and_text import build_inputs_page
+from pages.tabs_and_router import build_tabs_and_router_page
+from pages.data_and_overlays import build_data_and_overlays_page
+from pages.media_and_color import build_media_and_color_page
+
+def _run_text_action(st, kind: str):
+    target = st.active_text_node[0]
+    if target is none:
+        return none
+    if kind == "cut":
+        target.cut()
+        st.show_toast("Cut selection to clipboard")
+    elif kind == "copy":
+        target.copy()
+        st.show_toast("Copied selection to clipboard")
+    elif kind == "paste":
+        target.paste()
+        st.show_toast("Pasted from clipboard")
+    elif kind == "select_all":
+        target.select_all()
+    elif kind == "clear":
+        target.clear_text()
+        st.show_toast("Cleared text field")
+    return none
+
+def mount_studio_app(app):
+    st = app.provide("studio", StudioStore(app))
+    app.effect(lambda: app.set_theme(st.theme.get()))
+
+    ctx_menu = ContextMenu(app, [
+        {"label": "Dashboard", "icon": "bar_chart", "test_id": "ctx-dash", "on_click": lambda: st.route.set("dashboard")},
+        {"label": "Charts Gallery (9 Types)", "icon": "zap", "on_click": lambda: st.route.set("charts")},
+        {"label": "Tabs & PageRouter", "icon": "layers", "on_click": lambda: st.route.set("tabs")},
+        {"sep": true},
+        {"label": "Zoom In", "shortcut": "Ctrl++", "on_click": lambda: st.adjust_zoom(15)},
+        {"label": "Reset Zoom", "shortcut": "Ctrl+0", "on_click": lambda: st.adjust_zoom(100 - st.zoom_pct.get())}
+    ], "studio-context-menu")
+
+    text_ctx_menu = ContextMenu(app, [
+        {"label": "Cut", "shortcut": "Ctrl+X", "test_id": "txt-ctx-cut", "on_click": lambda: _run_text_action(st, "cut")},
+        {"label": "Copy", "shortcut": "Ctrl+C", "test_id": "txt-ctx-copy", "on_click": lambda: _run_text_action(st, "copy")},
+        {"label": "Paste", "shortcut": "Ctrl+V", "test_id": "txt-ctx-paste", "on_click": lambda: _run_text_action(st, "paste")},
+        {"sep": true},
+        {"label": "Select All", "shortcut": "Ctrl+A", "test_id": "txt-ctx-all", "on_click": lambda: _run_text_action(st, "select_all")},
+        {"label": "Clear", "test_id": "txt-ctx-clear", "on_click": lambda: _run_text_action(st, "clear")}
+    ], "text-context-menu")
+
+    menubar = MenuBar(app, [
+        {"label": "File", "items": [
+            {"label": "Navigate To", "icon": "layers", "test_id": "menu-nav-sub", "submenu": [
+                {"label": "Analytics Dashboard", "icon": "bar_chart", "test_id": "sub-dash", "on_click": lambda: st.route.set("dashboard")},
+                {"label": "Charts Gallery (9 Types)", "icon": "zap", "test_id": "sub-charts", "on_click": lambda: st.route.set("charts")},
+                {"label": "Inputs & Text Selection", "icon": "type", "test_id": "sub-inputs", "on_click": lambda: st.route.set("inputs")},
+                {"label": "Tabs & Lazy PageRouter", "icon": "sliders", "test_id": "sub-tabs", "on_click": lambda: st.route.set("tabs")}
+            ]},
+            {"label": "Open Modal", "icon": "layers", "shortcut": "Ctrl+M", "on_click": lambda: st.modal_open.set(true)},
+            {"sep": true},
+            {"label": "Exit", "shortcut": "Alt+F4", "on_click": lambda: app.close_window()}
+        ]},
+        {"label": "View", "items": [
+            {"label": "Zoom", "icon": "search", "test_id": "menu-zoom-sub", "submenu": [
+                {"label": "Zoom In (+15%)", "shortcut": "Ctrl++", "test_id": "menu-zoom-in", "on_click": lambda: st.adjust_zoom(15)},
+                {"label": "Zoom Out (-15%)", "shortcut": "Ctrl+-", "on_click": lambda: st.adjust_zoom(-15)},
+                {"label": "Reset Zoom (100%)", "shortcut": "Ctrl+0", "on_click": lambda: st.adjust_zoom(100 - st.zoom_pct.get())}
+            ]},
+            {"label": "Theme", "icon": "palette", "submenu": [
+                {"label": "Dark Studio", "icon": "moon", "on_click": lambda: st.theme.set("dark")},
+                {"label": "Light Daylight", "icon": "sun", "on_click": lambda: st.theme.set("light")},
+                {"label": "Emerald Pine", "icon": "palette", "on_click": lambda: st.theme.set("emerald")}
+            ]}
+        ]}
+    ])
+
+    logo_badge = Row(app, [
+        app.box("width: 24px; height: 24px; border-radius: 6px; background: var(--accent); display: flex; align-items: center; justify-content: center;").add(Icon(app, "zap", 14, "#ffffff")),
+        Heading(app, "KiranaUI Studio", 13)
+    ], "gap: 7px;")
+
+    zoom_ctrl = Row(app, [
+        Button(app, "-", lambda: st.adjust_zoom(-15), "ghost", "padding: 3px 8px; font-size: 12px;"),
+        Text(app, lambda: f"{st.zoom_pct.get()}%", "font-size: 12px; color: var(--text-muted);"),
+        Button(app, "+", lambda: st.adjust_zoom(15), "ghost", "padding: 3px 8px; font-size: 12px;")
+    ], "gap: 2px;")
+
+    win_hdr = WindowHeader(app, "", [logo_badge, menubar], [
+        Text(app, st.page_title, "font-size: 12px; color: var(--text-muted);").test_id("topbar-title")
+    ], [
+        zoom_ctrl,
+        Tabs(app, [("dark", "Dark"), ("light", "Light"), ("emerald", "Emerald")], st.theme, "padding: 2px;")
+    ], 44, true)
+
+    sidebar = Sidebar(app, [
+        NavItem(app, "dashboard", "Dashboard", "bar_chart", st.route, "nav-dashboard"),
+        NavItem(app, "charts", "Charts (9 Types)", "zap", st.route, "nav-charts"),
+        NavItem(app, "inputs", "Inputs & Text", "type", st.route, "nav-inputs"),
+        NavItem(app, "tabs", "Tabs & Router", "layers", st.route, "nav-tabs"),
+        NavItem(app, "data", "Data & Overlays", "table", st.route, "nav-data"),
+        NavItem(app, "media", "Color & Media", "palette", st.route, "nav-media")
+    ], 220)
+
+    router = PageRouter(app, st.route, [
+        ("dashboard", lambda: build_dashboard_page(app, st)),
+        ("charts", lambda: build_charts_gallery_page(app, st)),
+        ("inputs", lambda: build_inputs_page(app, st, text_ctx_menu)),
+        ("tabs", lambda: build_tabs_and_router_page(app, st)),
+        ("data", lambda: build_data_and_overlays_page(app, st)),
+        ("media", lambda: build_media_and_color_page(app, st, ctx_menu))
+    ], "width: 100%;")
+
+    content_area = ScrollView(app, [router], "flex: 1; padding: 18px 22px;")
+    content_area.on_context_menu(lambda ev, nid: ctx_menu.open_at(app.pointer_x(), app.pointer_y()))
+
+    shell = Row(app, [sidebar, content_area], "flex: 1; align-items: stretch;")
+    modal = Modal(app, st.modal_open, "KiranaUI Modal Dialog", [
+        Text(app, "Rendered on a sorted z-index overlay layer above the frameless desktop workspace.", "font-size: 13px; color: var(--text-muted); white-space: normal;")
+    ], [
+        Button(app, "Cancel", lambda: st.modal_open.set(false), "outline").test_id("modal-cancel"),
+        Button(app, "Confirm", lambda: st.modal_open.set(false), "primary", "", "check").test_id("modal-confirm")
+    ], "studio-modal")
+    toast = Toast(app, st.toast_msg, "success", "studio-toast")
+
+    root = Column(app, [win_hdr, shell, menubar.overlay_host(), ctx_menu, text_ctx_menu, modal, toast], "background: var(--bg);")
+    app.mount(root)
+    return st

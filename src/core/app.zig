@@ -32,6 +32,7 @@ pub const App = struct {
     fonts: FontEngine,
     css_vars: std.StringHashMapUnmanaged([]u8) = .empty,
     framebuffer: std.ArrayListUnmanaged(u8) = .empty,
+    clipboard_buf: std.ArrayListUnmanaged(u8) = .empty,
     callback: ?CallbackFn = null,
     window: ?platform.Window = null,
     needs_present: bool = true,
@@ -64,8 +65,25 @@ pub const App = struct {
         }
         self.css_vars.deinit(self.allocator);
         self.framebuffer.deinit(self.allocator);
+        self.clipboard_buf.deinit(self.allocator);
         self.allocator.free(self.title);
         self.allocator.destroy(self);
+    }
+
+    pub fn setClipboardText(self: *App, text: []const u8) void {
+        self.clipboard_buf.clearRetainingCapacity();
+        self.clipboard_buf.appendSlice(self.allocator, text) catch {};
+        if (self.window) |*win| win.setClipboard(text);
+    }
+
+    pub fn getClipboardText(self: *App, out: []u8) usize {
+        if (self.window) |*win| {
+            const n = win.getClipboard(out);
+            if (n > 0) return n;
+        }
+        const n = @min(self.clipboard_buf.items.len, out.len);
+        if (n > 0) @memcpy(out[0..n], self.clipboard_buf.items[0..n]);
+        return n;
     }
 
     pub fn setTitle(self: *App, new_title: []const u8) !void {

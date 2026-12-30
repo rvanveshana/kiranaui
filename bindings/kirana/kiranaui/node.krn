@@ -1,0 +1,183 @@
+# kirana: language=en
+# Native UI Node wrapper for KiranaUI (`kiranaui.node`).
+
+from kirana.ffi import call_ptr_i64_i64, call_ptr_i64_i64_i64
+from kirana.ffi import call_ptr_i64_cstr_i64, call_ptr_i64_cstr_ret, call_ptr_buf_i64
+
+class Node:
+    def __init__(app_ctx, node_id: int):
+        self.app = app_ctx
+        self.id = node_id
+        self._cb_ids = []
+        self._children = []
+        self._cleanups = []
+
+    def on_dispose(fn):
+        self._cleanups.append(fn)
+        return self
+
+    def release_handles():
+        for ch in self._children:
+            ch.release_handles()
+        self._children.clear()
+        for fn in self._cleanups:
+            fn()
+        self._cleanups.clear()
+        for cid in self._cb_ids:
+            if self.app.registry.handlers.contains(cid):
+                self.app.registry.handlers.remove(cid)
+        self._cb_ids.clear()
+
+    def text(value: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_text", self.app.handle, self.id, value)
+        return self
+
+    def placeholder(value: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_placeholder", self.app.handle, self.id, value)
+        return self
+
+    def test_id(tid: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_test_id", self.app.handle, self.id, tid)
+        return self
+
+    def svg(xml: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_svg", self.app.handle, self.id, xml)
+        return self
+
+    def load_image(path: str) -> bool:
+        return call_ptr_i64_cstr_i64(self.app.lib, "kui_node_load_image", self.app.handle, self.id, path) == 1
+
+    def upload_frame(rgba_buf, width: int, height: int) -> bool:
+        if call_ptr_i64_i64_i64(self.app.lib, "kui_media_prepare", self.app.handle, self.id, width, height) != 1:
+            return false
+        return call_ptr_buf_i64(self.app.lib, "kui_media_upload_rgba", self.app.handle, rgba_buf) == 1
+
+    def get_text() -> str:
+        return call_ptr_i64_cstr_ret(self.app.lib, "kui_node_get_text", self.app.handle, self.id)
+
+    def style(css: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_style", self.app.handle, self.id, css)
+        return self
+
+    def hover_style(css: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_hover_style", self.app.handle, self.id, css)
+        return self
+
+    def active_style(css: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_active_style", self.app.handle, self.id, css)
+        return self
+
+    def focus_style(css: str):
+        call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_focus_style", self.app.handle, self.id, css)
+        return self
+
+    def set_value(val: int):
+        call_ptr_i64_i64(self.app.lib, "kui_node_set_value", self.app.handle, self.id, val)
+        return self
+
+    def get_value() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_node_get_value", self.app.handle, self.id, 0)
+
+    def set_range(min_val: int, max_val: int):
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_set_range", self.app.handle, self.id, min_val, max_val)
+        return self
+
+    def flags(disabled: bool = false, password: bool = false):
+        d = 1 if disabled else 0
+        p = 1 if password else 0
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_set_flags", self.app.handle, self.id, d, p)
+        return self
+
+    def add(child):
+        target = child.node() if type(child) != "Node" else child
+        self._children.append(target)
+        call_ptr_i64_i64(self.app.lib, "kui_node_append", self.app.handle, self.id, target.id)
+        return self
+
+    def remove(child):
+        target = child.node() if type(child) != "Node" else child
+        call_ptr_i64_i64(self.app.lib, "kui_node_remove", self.app.handle, self.id, target.id)
+        return self
+
+    def clear():
+        for ch in self._children:
+            ch.release_handles()
+        self._children.clear()
+        call_ptr_i64_i64(self.app.lib, "kui_node_clear", self.app.handle, self.id, 0)
+        return self
+
+    def destroy():
+        self.release_handles()
+        call_ptr_i64_i64(self.app.lib, "kui_node_destroy", self.app.handle, self.id, 0)
+
+    def on_click(handler):
+        cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 1, cid)
+        return self
+
+    def on_hover(handler):
+        cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 2, cid)
+        return self
+
+    def on_change(handler):
+        cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 3, cid)
+        return self
+
+    def drag_region(enabled: bool = true):
+        call_ptr_i64_i64(self.app.lib, "kui_node_set_drag_region", self.app.handle, self.id, 1 if enabled else 0)
+        return self
+
+    def on_context_menu(handler):
+        cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 8, cid)
+        return self
+
+    def cut():
+        call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 1)
+        self.app.registry.dispatch_all()
+        return self
+
+    def copy():
+        call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 2)
+        return self
+
+    def paste():
+        call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 3)
+        self.app.registry.dispatch_all()
+        return self
+
+    def select_all():
+        call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 4)
+        return self
+
+    def clear_text():
+        call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 5)
+        self.app.registry.dispatch_all()
+        return self
+
+    def on_submit(handler):
+        cid = self.app.registry.register(handler)
+        self._cb_ids.append(cid)
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 4, cid)
+        return self
+
+    def x() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_node_get_x", self.app.handle, self.id, 0)
+
+    def y() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_node_get_y", self.app.handle, self.id, 0)
+
+    def w() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_node_get_w", self.app.handle, self.id, 0)
+
+    def h() -> int:
+        return call_ptr_i64_i64(self.app.lib, "kui_node_get_h", self.app.handle, self.id, 0)
+
+    def __str__() -> str:
+        return f"Node(id={self.id})"

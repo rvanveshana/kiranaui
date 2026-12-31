@@ -42,14 +42,14 @@ examples/
 
 | Guide | Topics Covered |
 |---|---|
-| [Architecture](docs/architecture.md) | Layered Zig engine, zero-bloat `PageRouter`, HiDPI pipeline, zero-copy BGRA, frameless chrome |
-| [Reactivity & Lifecycle](docs/reactivity-and-lifecycle.md) | `signal`, `computed`, `effect`, `batch`, `provide`/`inject`, `Element` & `OverlayElement` OOP lifecycle |
-| [Components & Media](docs/components.md) | Text selection & right-click menu, cascading submenus, 4 `TabBar` variants, `PageRouter`, 38+ controls |
-| [Charts & Dashboards](docs/charts-and-dashboards.md) | All 9 interactive Plotly-style charts, `Sparkline`, `KpiCard`, hover tooltips & `NODE_CANVAS` |
-| [Studio Widgets & Virtualization](docs/studio-and-virtualization.md) | `VirtualGrid` (10k+ items), synced `ImageViewport`, `HistogramView`, `CommandPalette`, `ShortcutManager`, OS dialogs |
-| [CLI Scaffolder (`new` & `generate`)](docs/cli-scaffolder.md) | Angular-style project templates (`minimal`, `app`, `studio`) & schematic generators honoring `kirana.json` |
+| [Getting Started & Architecture](docs/getting-started-and-architecture.md) | Installation, CLI scaffolder (`new`/`generate`), frameless `WindowHeader`, HiDPI scaling & `kirana build` |
+| [Reactivity & Lifecycle](docs/reactivity-and-lifecycle.md) | `Signal`, `Computed`, `Effect`, `batch`, `untrack`, `on_cleanup`, DI, `Element`/`OverlayElement`, `Show` & `For` |
+| [Layout, CSS & Theming](docs/layout-css-and-theming.md) | Flexbox/Grid props, `:hover`/`:active`/`:focus`, CSS variables, 4 themes, `customize_theme()` & Indic/Kannada OpenType fonts |
+| [Widget Showcase & Props](docs/widget-showcase-and-props.md) | Real desktop screenshots & prop tables for `Button`, `Input`, `TextArea`, `Slider`, `Select`, `ColorPicker`, `Spinner`, `DataTable`, `Tooltip` & more |
+| [Navigation, Overlays & Dialogs](docs/navigation-overlays-and-dialogs.md) | `Tabs`, `TabBar`, lazy `PageRouter`, `Breadcrumb`, cascading `MenuBar`, `ContextMenu`, `ModalDialog`, `ConfirmDialog`, `ProgressDialog`, `Toast`, `CommandPalette` & `ShortcutManager` |
+| [Charts, Media & Virtualization](docs/charts-media-and-virtualization.md) | All 9 interactive vector charts, `Sparkline`, `KpiCard`, `Image`, `VideoPlayer`, synced `ImageViewport`, `HistogramView` & `VirtualGrid` (10k+ items) |
+| [Testing & Error Boundaries](docs/testing-and-error-boundaries.md) | Headless CI `TestDriver`, `assert_no_clipping`, PNG snapshots, `app.on_error()` & `app.on_close_request()` |
 | [Use Cases & Advantages](docs/use-cases-and-advantages.md) | Benchmarks vs Electron/Tauri/Qt/Flutter, zero-WebView architecture & polyglot C-ABI |
-| [Testing & Building `.exe`](docs/testing-and-building.md) | Headless `TestDriver`, zero-arg `kirana build` standalone `.exe`, Python & WASM |
 
 ## Quick Start
 

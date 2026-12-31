@@ -6,14 +6,17 @@
                      "v0.1"
                  ],
     "versionGranularity":  "minor",
-    "description":  "Zero-WebView, reactive CSS-styled native desktop UI engine for KiranaLang.",
+    "description":  "Zero-WebView, reactive CSS-styled native desktop UI framework for KiranaLang.",
+    "author":  "Ravikirana Byadarahalli",
+    "sponsorName":  "RV Anveshana",
+    "sponsorUrl":  "https://rvanveshana.com",
     "repoUrl":  "https://github.com/rvanveshana/kiranaui",
     "baseUrl":  "https://rvanveshana.github.io/kiranaui",
     "docsDir":  "docs",
+    "assetsDir":  "docs/assets",
     "sources":  [
                     "lib"
                 ],
     "outDir":  "site",
-    "accent":  "#14b8a6",
-    "customFooterHtml":  "Built with KiranaDoc \u0026middot; Author: Ravikirana Byadarahalli \u0026middot; Sponsored by \u003ca href=\"https://rvanveshana.com\" target=\"_blank\" rel=\"noopener\"\u003eRV Anveshana\u003c/a\u003e"
+    "accent":  "#6366f1"
 }

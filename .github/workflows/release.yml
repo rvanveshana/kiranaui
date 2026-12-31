@@ -1,0 +1,72 @@
+name: Release kiranaui Package
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: false
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Build & Package (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+          - os: windows-latest
+            target: windows-x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build Native Core & Package Kirana Library
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build -Doptimize=ReleaseSafe
+          mkdir -p dist/pkg
+          cp -r lib dist/pkg/
+          cp -r zig-out/lib/* dist/pkg/ 2>/dev/null || true
+          cp -r zig-out/bin/* dist/pkg/ 2>/dev/null || true
+          cp README.md kirana.json dist/pkg/ 2>/dev/null || true
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path dist/pkg/* -DestinationPath dist/kiranaui-${{ matrix.target }}.zip -Force"
+          else
+            tar -czf "dist/kiranaui-${{ matrix.target }}.tar.gz" -C dist/pkg .
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiranaui-${{ matrix.target }}
+          path: |
+            dist/kiranaui-*.tar.gz
+            dist/kiranaui-*.zip
+          if-no-files-found: ignore
+
+  publish:
+    needs: [package]
+    runs-on: ubuntu-latest
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: artifacts
+        run: sha256sum * > SHA256SUMS.txt || true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/*

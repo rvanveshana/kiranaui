@@ -4,7 +4,9 @@
 
 **Author:** Ravikirana Byadarahalli · **Sponsor:** [RV Anveshana](https://rvanveshana.com) · **[Documentation & API Reference](https://rvanveshana.github.io/kiranaui/)**
 
-> **Reactive, CSS-styled, OS-independent native desktop UI engine** built from scratch in pure Zig — zero Electron, zero WebView, zero Qt/GTK/WinUI widget dependencies.
+![KiranaUI Studio Native Desktop Dashboard](docs/assets/ui_dashboard_dark.jpg)
+
+> **Reactive, CSS-styled, OS-independent native desktop UI engine** built for **KiranaLang** with a lightweight native rendering core — zero Electron, zero WebView, zero Qt/GTK/WinUI widget dependencies.
 
 ## Highlights
 

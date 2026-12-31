@@ -3,6 +3,7 @@
 ## `ShortcutManager`, `IconBtn`, `CommandPalette` (Ctrl+K launcher/semantic search),
 ## and `HistogramView` (live RGB + luminance canvas histogram).
 
+from kirana.buffers import get as buf_get
 from kiranaui.element import Element
 from kiranaui.icons import get_icon
 
@@ -231,17 +232,27 @@ class HistogramView(Element):
         b = 0
         while b < 64:
             base = b * 4
-            luma = __kirana_buf_get(hist_i32_buf, 768 + base) + __kirana_buf_get(hist_i32_buf, 769 + base) + __kirana_buf_get(hist_i32_buf, 770 + base) + __kirana_buf_get(hist_i32_buf, 771 + base)
+            luma = (
+                buf_get(hist_i32_buf, 768 + base)
+                + buf_get(hist_i32_buf, 769 + base)
+                + buf_get(hist_i32_buf, 770 + base)
+                + buf_get(hist_i32_buf, 771 + base)
+            )
             if luma > max_v:
                 max_v = luma
             b = b + 1
         b = 0
         while b < 64:
             base = b * 4
-            r = __kirana_buf_get(hist_i32_buf, base) + __kirana_buf_get(hist_i32_buf, base + 1)
-            g = __kirana_buf_get(hist_i32_buf, 256 + base) + __kirana_buf_get(hist_i32_buf, 257 + base)
-            bl = __kirana_buf_get(hist_i32_buf, 512 + base) + __kirana_buf_get(hist_i32_buf, 513 + base)
-            l = __kirana_buf_get(hist_i32_buf, 768 + base) + __kirana_buf_get(hist_i32_buf, 769 + base) + __kirana_buf_get(hist_i32_buf, 770 + base) + __kirana_buf_get(hist_i32_buf, 771 + base)
+            r = buf_get(hist_i32_buf, base) + buf_get(hist_i32_buf, base + 1)
+            g = buf_get(hist_i32_buf, 256 + base) + buf_get(hist_i32_buf, 257 + base)
+            bl = buf_get(hist_i32_buf, 512 + base) + buf_get(hist_i32_buf, 513 + base)
+            l = (
+                buf_get(hist_i32_buf, 768 + base)
+                + buf_get(hist_i32_buf, 769 + base)
+                + buf_get(hist_i32_buf, 770 + base)
+                + buf_get(hist_i32_buf, 771 + base)
+            )
             x = (b * 1000) // 64
             rh = ((r * 2) * 900) // max_v
             gh = ((g * 2) * 900) // max_v

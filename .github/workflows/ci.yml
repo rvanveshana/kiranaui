@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  native:
+    name: Build & Test (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+          - os: windows-latest
+            target: windows-x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build Native Core (ReleaseSafe)
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build -Doptimize=ReleaseSafe -Dcpu=baseline
+      - name: Run Native Unit Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build test -Dcpu=baseline
+      - name: Build WebAssembly Renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build wasm
+      - name: Check Source File Size Budgets
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: ./tools/check_src_sizes.ps1

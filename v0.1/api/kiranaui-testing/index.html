@@ -63,52 +63,52 @@ dumps, clipping checks, and pixel-exact PNG screenshot capture for CI visual reg
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>__init__</strong>(<span class="args">app</span>)</div>
 <div class="kdoc-summary"><p>Attaches a headless test driver to an initialized <code>App</code>.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>app</code></td><td>Mounted `KiranaUI` `App` instance.</td></tr>
+<tr><td><code>app</code></td><td>Mounted <code>KiranaUI</code> <code>App</code> instance.</td></tr>
 </tbody></table></div></div>
 </div>
 <div class="method-item" id="TestDriver.render">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>render</strong>(<span class="args"></span>)</div>
 <div class="kdoc-summary"><p>Executes layout and renders the current UI tree into the offscreen RGBA framebuffer.</p></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (`TestDriver`) for fluent chaining.</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (<code>TestDriver</code>) for fluent chaining.</span></div>
 </div>
 <div class="method-item" id="TestDriver.find">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>find</strong>(<span class="args">tid: str</span>)</div>
 <div class="kdoc-summary"><p>Locates a mounted widget by its <code>test_id</code> attribute.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>tid</code></td><td>Unique `test_id` assigned via `.test_id(&quot;...&quot;)`.</td></tr>
+<tr><td><code>tid</code></td><td>Unique <code>test_id</code> assigned via <code>.test_id(&quot;...&quot;)</code>.</td></tr>
 </tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Matching `Node` handle.</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Matching <code>Node</code> handle.</span></div>
 <div class="kdoc-sec"><h4>Raises</h4><ul class="param-list">
-<li><code class="err-ty">RuntimeError</code> &mdash; If no node with `tid` is mounted in the active tree.</li>
+<li><code class="err-ty">RuntimeError</code> &mdash; If no node with <code>tid</code> is mounted in the active tree.</li>
 </ul></div>
 </div>
 <div class="method-item" id="TestDriver.click">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>click</strong>(<span class="args">tid: str</span>)</div>
 <div class="kdoc-summary"><p>Dispatches a synthetic pointer click at the center of the widget matching <code>tid</code>.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>tid</code></td><td>Target widget `test_id`.</td></tr>
+<tr><td><code>tid</code></td><td>Target widget <code>test_id</code>.</td></tr>
 </tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (`TestDriver`).</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (<code>TestDriver</code>).</span></div>
 </div>
 <div class="method-item" id="TestDriver.type_codes">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>type_codes</strong>(<span class="args">tid: str, codes</span>)</div>
 <div class="kdoc-summary"><p>Focuses the widget matching <code>tid</code> and dispatches Unicode key codepoints sequentially.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>tid</code></td><td>Target input or textarea `test_id`.</td></tr>
+<tr><td><code>tid</code></td><td>Target input or textarea <code>test_id</code>.</td></tr>
 <tr><td><code>codes</code></td><td>List of integer Unicode codepoints.</td></tr>
 </tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (`TestDriver`).</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (<code>TestDriver</code>).</span></div>
 </div>
 <div class="method-item" id="TestDriver.press_enter">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>press_enter</strong>(<span class="args"></span>)</div>
 <div class="kdoc-summary"><p>Dispatches an Enter/Submit key event to the focused widget.</p></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (`TestDriver`).</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (<code>TestDriver</code>).</span></div>
 </div>
 <div class="method-item" id="TestDriver.get_text">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>get_text</strong>(<span class="args">tid: str</span>) <span class="arr">-&gt;</span> <span class="ty">str</span></div>
 <div class="kdoc-summary"><p>Reads the rendered text content of the widget matching <code>tid</code>.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>tid</code></td><td>Target widget `test_id`.</td></tr>
+<tr><td><code>tid</code></td><td>Target widget <code>test_id</code>.</td></tr>
 </tbody></table></div></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Text string.</span></div>
 </div>
@@ -116,7 +116,7 @@ dumps, clipping checks, and pixel-exact PNG screenshot capture for CI visual reg
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>get_value</strong>(<span class="args">tid: str</span>) <span class="arr">-&gt;</span> <span class="ty">int</span></div>
 <div class="kdoc-summary"><p>Reads the numeric value (e.g., slider position or checkbox state) of widget <code>tid</code>.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>tid</code></td><td>Target widget `test_id`.</td></tr>
+<tr><td><code>tid</code></td><td>Target widget <code>test_id</code>.</td></tr>
 </tbody></table></div></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Integer value.</span></div>
 </div>
@@ -134,9 +134,9 @@ dumps, clipping checks, and pixel-exact PNG screenshot capture for CI visual reg
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>screenshot</strong>(<span class="args">path: str</span>)</div>
 <div class="kdoc-summary"><p>Saves the rendered headless framebuffer to a PNG file on disk for visual inspection or documentation.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>path</code></td><td>Destination `.png` path.</td></tr>
+<tr><td><code>path</code></td><td>Destination <code>.png</code> path.</td></tr>
 </tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (`TestDriver`).</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (<code>TestDriver</code>).</span></div>
 <div class="kdoc-sec"><h4>Raises</h4><ul class="param-list">
 <li><code class="err-ty">RuntimeError</code> &mdash; If saving the PNG file fails.</li>
 </ul></div>
@@ -145,32 +145,32 @@ dumps, clipping checks, and pixel-exact PNG screenshot capture for CI visual reg
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>assert_text</strong>(<span class="args">tid: str, expected: str</span>)</div>
 <div class="kdoc-summary"><p>Asserts that widget <code>tid</code>'s text equals <code>expected</code>.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>tid</code></td><td>Target widget `test_id`.</td></tr>
+<tr><td><code>tid</code></td><td>Target widget <code>test_id</code>.</td></tr>
 <tr><td><code>expected</code></td><td>Expected text string.</td></tr>
 </tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (`TestDriver`).</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (<code>TestDriver</code>).</span></div>
 <div class="kdoc-sec"><h4>Raises</h4><ul class="param-list">
-<li><code class="err-ty">AssertionError</code> &mdash; If actual text differs from `expected`.</li>
+<li><code class="err-ty">AssertionError</code> &mdash; If actual text differs from <code>expected</code>.</li>
 </ul></div>
 </div>
 <div class="method-item" id="TestDriver.assert_value">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>assert_value</strong>(<span class="args">tid: str, expected: int</span>)</div>
 <div class="kdoc-summary"><p>Asserts that widget <code>tid</code>'s numeric value equals <code>expected</code>.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>tid</code></td><td>Target widget `test_id`.</td></tr>
+<tr><td><code>tid</code></td><td>Target widget <code>test_id</code>.</td></tr>
 <tr><td><code>expected</code></td><td>Expected integer value.</td></tr>
 </tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (`TestDriver`).</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (<code>TestDriver</code>).</span></div>
 <div class="kdoc-sec"><h4>Raises</h4><ul class="param-list">
-<li><code class="err-ty">AssertionError</code> &mdash; If actual value differs from `expected`.</li>
+<li><code class="err-ty">AssertionError</code> &mdash; If actual value differs from <code>expected</code>.</li>
 </ul></div>
 </div>
 <div class="method-item" id="TestDriver.assert_no_clipping">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <strong>assert_no_clipping</strong>(<span class="args"></span>)</div>
 <div class="kdoc-summary"><p>Verifies that zero visible widgets overflow or clip outside the viewport bounds.</p></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (`TestDriver`).</span></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Self (<code>TestDriver</code>).</span></div>
 <div class="kdoc-sec"><h4>Raises</h4><ul class="param-list">
-<li><code class="err-ty">AssertionError</code> &mdash; If any visible node has `clipped_viewport: true`.</li>
+<li><code class="err-ty">AssertionError</code> &mdash; If any visible node has <code>clipped_viewport: true</code>.</li>
 </ul></div>
 </div>
 </div>

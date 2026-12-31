@@ -1,17 +1,28 @@
 # kirana: language=en
-# KiranaUI Headless Testing & AI-Agent Inspection Driver (Playwright / Qt Test style).
-# Runs 100% headlessly in < 5ms per scenario with semantic JSON dumps & PNG screenshots.
+## kiranaui.testing — Headless UI Testing & AI-Agent Inspection Driver.
+##
+## Runs 100% headlessly in under 5 ms per scenario with layout assertions, semantic JSON tree
+## dumps, clipping checks, and pixel-exact PNG screenshot capture for CI visual regressions.
 
 from kirana.json import decode
 
+## Playwright / Qt-Test style headless driver operating directly on a `KiranaUI` `App` instance.
 class TestDriver:
+    ## Attaches a headless test driver to an initialized `App`.
+    ## @param app: Mounted `KiranaUI` `App` instance.
     def __init__(app):
         self.app = app
 
+    ## Executes layout and renders the current UI tree into the offscreen RGBA framebuffer.
+    ## @returns Self (`TestDriver`) for fluent chaining.
     def render():
         self.app.render_rgba()
         return self
 
+    ## Locates a mounted widget by its `test_id` attribute.
+    ## @param tid: Unique `test_id` assigned via `.test_id("...")`.
+    ## @returns Matching `Node` handle.
+    ## @raises RuntimeError: If no node with `tid` is mounted in the active tree.
     def find(tid: str):
         self.app.layout()
         node = self.app.find_by_test_id(tid)
@@ -19,12 +30,19 @@ class TestDriver:
             raise f"TestDriver: node with test_id='{tid}' not found"
         return node
 
+    ## Dispatches a synthetic pointer click at the center of the widget matching `tid`.
+    ## @param tid: Target widget `test_id`.
+    ## @returns Self (`TestDriver`).
     def click(tid: str):
         node = self.find(tid)
         self.app.click_node(node)
         self.app.layout()
         return self
 
+    ## Focuses the widget matching `tid` and dispatches Unicode key codepoints sequentially.
+    ## @param tid: Target input or textarea `test_id`.
+    ## @param codes: List of integer Unicode codepoints.
+    ## @returns Self (`TestDriver`).
     def type_codes(tid: str, codes):
         node = self.find(tid)
         self.app.click_node(node)
@@ -33,41 +51,70 @@ class TestDriver:
         self.app.layout()
         return self
 
+    ## Dispatches an Enter/Submit key event to the focused widget.
+    ## @returns Self (`TestDriver`).
     def press_enter():
         self.app.press_enter()
         self.app.layout()
         return self
 
+    ## Reads the rendered text content of the widget matching `tid`.
+    ## @param tid: Target widget `test_id`.
+    ## @returns Text string.
     def get_text(tid: str) -> str:
         return self.find(tid).get_text()
 
+    ## Reads the numeric value (e.g., slider position or checkbox state) of widget `tid`.
+    ## @param tid: Target widget `test_id`.
+    ## @returns Integer value.
     def get_value(tid: str) -> int:
         return self.find(tid).get_value()
 
+    ## Serializes the full rendered layout tree (bounds, roles, styles, clipping flags) as raw JSON.
+    ## @returns JSON string.
     def dump_tree_raw() -> str:
         return self.app.dump_tree_json()
 
+    ## Returns the decoded semantic layout tree as a Kirana dictionary.
+    ## @returns Decoded tree dictionary.
     def dump_tree():
         return decode(self.app.dump_tree_json())
 
+    ## Saves the rendered headless framebuffer to a PNG file on disk for visual inspection or documentation.
+    ## @param path: Destination `.png` path.
+    ## @returns Self (`TestDriver`).
+    ## @raises RuntimeError: If saving the PNG file fails.
     def screenshot(path: str):
         ok = self.app.save_png(path)
         if not ok:
             raise f"TestDriver: failed to save screenshot to '{path}'"
         return self
 
+    ## Asserts that widget `tid`'s text equals `expected`.
+    ## @param tid: Target widget `test_id`.
+    ## @param expected: Expected text string.
+    ## @returns Self (`TestDriver`).
+    ## @raises AssertionError: If actual text differs from `expected`.
     def assert_text(tid: str, expected: str):
         actual = self.get_text(tid)
         if actual != expected:
             raise f"TestDriver assert_text('{tid}'): expected '{expected}', got '{actual}'"
         return self
 
+    ## Asserts that widget `tid`'s numeric value equals `expected`.
+    ## @param tid: Target widget `test_id`.
+    ## @param expected: Expected integer value.
+    ## @returns Self (`TestDriver`).
+    ## @raises AssertionError: If actual value differs from `expected`.
     def assert_value(tid: str, expected: int):
         actual = self.get_value(tid)
         if actual != expected:
             raise f"TestDriver assert_value('{tid}'): expected {expected}, got {actual}"
         return self
 
+    ## Verifies that zero visible widgets overflow or clip outside the viewport bounds.
+    ## @returns Self (`TestDriver`).
+    ## @raises AssertionError: If any visible node has `clipped_viewport: true`.
     def assert_no_clipping():
         raw = self.dump_tree_raw()
         if raw.find("\"clipped_viewport\":true") >= 0:

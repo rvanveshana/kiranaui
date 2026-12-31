@@ -1,6 +1,7 @@
 # kirana: language=en
-# Extended Interactive Chart Components inheriting from Element:
-# HorizontalBarChart, StackedBarChart, ScatterChart, GaugeChart, HeatmapChart, PieChart.
+## Extended interactive vector chart components inheriting from `Element`:
+## `HorizontalBarChart`, `StackedBarChart`, `ScatterChart`, `GaugeChart`,
+## `HeatmapChart`, and `PieChart`.
 
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, Card, merge_css
@@ -16,7 +17,16 @@ def _read_cval(src):
         return src.get()
     return src
 
+## Interactive horizontal bar chart for ranked category comparisons with row hover readouts.
 class HorizontalBarChart(Element):
+    ## Initializes a `HorizontalBarChart` card with a reactive hover badge and vector canvas.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param title: Chart heading displayed in the card header.
+    ## @param labels_src: List or reactive `Signal`/`Computed` of category labels.
+    ## @param values_src: List or reactive `Signal`/`Computed` of numeric values.
+    ## @param color: Hex bar fill color (default `"#38bdf8"`).
+    ## @param height: Canvas height in pixels (default `210`).
+    ## @param css: Optional extra CSS merged into the outer card container.
     def __init__(app, title: str, labels_src, values_src, color: str = "#38bdf8", height: int = 210, css: str = ""):
         self._labels = labels_src
         self._values = values_src
@@ -31,6 +41,8 @@ class HorizontalBarChart(Element):
         self.add(self._canvas)
         self.track_effect(lambda: self.redraw())
 
+    ## Formats the header readout badge for the currently hovered horizontal bar.
+    ## @returns `"label: value"` string for the hovered row, or `"Ranked"` when idle.
     def badge_text() -> str:
         lbls = _read_cval(self._labels)
         vals = _read_cval(self._values)
@@ -39,6 +51,8 @@ class HorizontalBarChart(Element):
             return f"{lbls[i]}: {vals[i]}"
         return "Ranked"
 
+    ## Maps pointer Y position inside the canvas to the hovered bar index.
+    ## @returns `none`.
     def on_move():
         vals = _read_cval(self._values)
         n = vals.length()
@@ -53,10 +67,20 @@ class HorizontalBarChart(Element):
             idx = n - 1
         self.hover_idx.set(idx)
 
+    ## Rebuilds and submits horizontal bar vector commands to the canvas.
+    ## @returns `none`.
     def redraw():
         self._canvas.svg(build_hbar_cmds(_read_cval(self._labels), _read_cval(self._values), self._color, self.hover_idx.get()))
 
+## Interactive multi-series stacked vertical bar chart with color-coded header legend.
 class StackedBarChart(Element):
+    ## Initializes a `StackedBarChart` card displaying stacked series totals per category.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param title: Chart heading displayed in the card header.
+    ## @param labels_src: List or reactive `Signal`/`Computed` of X-axis category labels.
+    ## @param series_src: List or reactive source of series dicts (`{"name", "color", "values"}`).
+    ## @param height: Canvas height in pixels (default `215`).
+    ## @param css: Optional extra CSS merged into the outer card container.
     def __init__(app, title: str, labels_src, series_src, height: int = 215, css: str = ""):
         self._labels = labels_src
         self._series = series_src
@@ -75,6 +99,8 @@ class StackedBarChart(Element):
         self.add(self._canvas)
         self.track_effect(lambda: self.redraw())
 
+    ## Maps pointer X position inside the canvas to the hovered category column index.
+    ## @returns `none`.
     def on_move():
         n = _read_cval(self._labels).length()
         cw = self._canvas.w()
@@ -88,10 +114,20 @@ class StackedBarChart(Element):
             idx = n - 1
         self.hover_idx.set(idx)
 
+    ## Rebuilds and submits stacked bar vector commands to the canvas.
+    ## @returns `none`.
     def redraw():
         self._canvas.svg(build_stacked_bar_cmds(_read_cval(self._labels), _read_cval(self._series), self.hover_idx.get()))
 
+## Interactive 2D scatter and bubble chart with nearest-point crosshair hover inspection.
 class ScatterChart(Element):
+    ## Initializes a `ScatterChart` card with Euclidean nearest-point hover detection.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param title: Chart heading displayed in the card header.
+    ## @param points_src: List or reactive source of `[x, y]` or `[x, y, radius, color, label]` tuples.
+    ## @param color: Default hex point color when omitted per point (default `"#f43f5e"`).
+    ## @param height: Canvas height in pixels (default `215`).
+    ## @param css: Optional extra CSS merged into the outer card container.
     def __init__(app, title: str, points_src, color: str = "#f43f5e", height: int = 215, css: str = ""):
         self._points = points_src
         self._color = color
@@ -105,6 +141,8 @@ class ScatterChart(Element):
         self.add(self._canvas)
         self.track_effect(lambda: self.redraw())
 
+    ## Finds the plotted point closest to the pointer in normalized canvas coordinates and updates `hover_idx`.
+    ## @returns `none`.
     def on_move():
         pts = _read_cval(self._points)
         n = pts.length()
@@ -136,10 +174,21 @@ class ScatterChart(Element):
             i = i + 1
         self.hover_idx.set(best)
 
+    ## Rebuilds and submits scatter/bubble vector commands to the canvas.
+    ## @returns `none`.
     def redraw():
         self._canvas.svg(build_scatter_cmds(_read_cval(self._points), self._color, self.hover_idx.get()))
 
+## Radial 240-degree gauge widget displaying percentage utilization with threshold coloring.
 class GaugeChart(Element):
+    ## Initializes a `GaugeChart` card that reactively redraws as `value_src` changes.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param title: Chart heading displayed above the gauge.
+    ## @param value_src: Numeric value or reactive `Signal`/`Computed` representing the current level.
+    ## @param max_val: Maximum scale value corresponding to 100% (default `100`).
+    ## @param subtitle: Caption rendered below the percentage readout (default `"System Load"`).
+    ## @param size: Square canvas width and height in pixels (default `180`).
+    ## @param css: Optional extra CSS merged into the outer card container.
     def __init__(app, title: str, value_src, max_val: int = 100, subtitle: str = "System Load", size: int = 180, css: str = ""):
         self._val = value_src
         self._max = max_val
@@ -151,7 +200,16 @@ class GaugeChart(Element):
         self.add(self._canvas)
         self.track_effect(lambda: self._canvas.svg(build_gauge_cmds(int(_read_cval(self._val)), self._max, self._sub)))
 
+## Interactive 2D matrix heatmap with intensity-scaled tiles and live cell hover readouts.
 class HeatmapChart(Element):
+    ## Initializes a `HeatmapChart` card with row/column labels and hover cell tracking.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param title: Chart heading displayed in the card header.
+    ## @param row_labels: List of row header strings along the Y-axis.
+    ## @param col_labels: List of column header strings along the X-axis.
+    ## @param matrix_src: 2D list of numeric cell values or reactive source returning one.
+    ## @param height: Canvas height in pixels (default `210`).
+    ## @param css: Optional extra CSS merged into the outer card container.
     def __init__(app, title: str, row_labels, col_labels, matrix_src, height: int = 210, css: str = ""):
         self._rl = row_labels
         self._cl = col_labels
@@ -166,6 +224,8 @@ class HeatmapChart(Element):
         self.add(self._canvas)
         self.track_effect(lambda: self.redraw())
 
+    ## Formats the header badge string for the currently hovered heatmap cell.
+    ## @returns `"row col: value"` string for the active cell, or `"Matrix"` when idle.
     def cell_label() -> str:
         mat = _read_cval(self._mat)
         r = self.hover_r.get()
@@ -174,6 +234,8 @@ class HeatmapChart(Element):
             return f"{self._rl[r]} {self._cl[c]}: {mat[r][c]}"
         return "Matrix"
 
+    ## Resolves pointer coordinates to matrix `(row, col)` indices and updates `hover_r` and `hover_c`.
+    ## @returns `none`.
     def on_move():
         mat = _read_cval(self._mat)
         rows = mat.length()
@@ -192,6 +254,8 @@ class HeatmapChart(Element):
             self.hover_r.set(r)
             self.hover_c.set(c)
 
+    ## Rebuilds and submits heatmap cell vector commands to the canvas.
+    ## @returns `none`.
     def redraw():
         self._canvas.svg(build_heatmap_cmds(self._rl, self._cl, _read_cval(self._mat), self.hover_r.get(), self.hover_c.get()))
 
@@ -204,7 +268,14 @@ def _pie_legend_row(app, idx: int, s, active_sig):
     row.on_hover(lambda ev, nid: active_sig.set(idx))
     return row
 
+## Interactive solid pie chart with hover-expanded slices driven by a side legend.
 class PieChart(Element):
+    ## Initializes a `PieChart` card with a square pie canvas and interactive legend rows.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param title: Chart heading displayed at the top of the card.
+    ## @param slices_src: List or reactive `Signal`/`Computed` of `[label, value, hex_color]` slices.
+    ## @param size: Square canvas width and height in pixels (default `175`).
+    ## @param css: Optional extra CSS merged into the outer card container.
     def __init__(app, title: str, slices_src, size: int = 175, css: str = ""):
         self._slices = slices_src
         self.active_idx = app.signal(-1)

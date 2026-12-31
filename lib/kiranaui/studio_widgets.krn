@@ -1,6 +1,7 @@
 # kirana: language=en
-# kiranaui/studio_widgets.krn — Icon-First Studio Buttons, ShortcutManager,
-# Ctrl+K Command Palette & Live RGB/Luma Histogram Widget.
+## Studio workflow widgets and keyboard utilities for KiranaUI:
+## `ShortcutManager`, `IconBtn`, `CommandPalette` (Ctrl+K launcher/semantic search),
+## and `HistogramView` (live RGB + luminance canvas histogram).
 
 from kiranaui.element import Element
 from kiranaui.icons import get_icon
@@ -55,16 +56,26 @@ def _key_code_to_name(code: int) -> str:
         return digits[idx:idx + 1]
     return ""
 
+## Global keyboard shortcut dispatcher mapping normalized key names to zero-argument handlers.
 class ShortcutManager:
+    ## Initializes a `ShortcutManager` and registers a global key listener on `app`.
+    ## @param app: Active KiranaUI `App` instance.
     def __init__(app):
         self.app = app
         self.bindings = {}
         app.on_global_key(lambda code: self.handle_key(code))
 
+    ## Binds a normalized key name (such as `"ctrl+k"`, `"esc"`, `"space"`, `"left"`) to `handler`.
+    ## @param key_name: Case-insensitive key name string.
+    ## @param handler: Zero-argument callback executed when the key is pressed.
+    ## @returns `self` for method chaining.
     def bind(key_name: str, handler):
         self.bindings[key_name.lower()] = handler
         return self
 
+    ## Translates a raw native key code and dispatches any registered binding.
+    ## @param code: Integer key code emitted by `app.on_global_key`.
+    ## @returns `none`.
     def handle_key(code: int):
         k = _key_code_to_name(code)
         if k != "" and self.bindings.contains(k):
@@ -72,7 +83,17 @@ class ShortcutManager:
             fn()
         return none
 
+## Icon-first studio toolbar button with hover tooltip broadcast and reactive active state.
 class IconBtn(Element):
+    ## Initializes an `IconBtn` with optional shortcut tooltip, click action, and active highlight signal.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param icon_svg: Built-in icon name resolved via `get_icon()`, or `""` for an empty button.
+    ## @param tooltip: Base tooltip label describing the button action.
+    ## @param shortcut: Optional shortcut hint appended in brackets (e.g., `"Ctrl+Z"`).
+    ## @param on_click: Optional zero-argument click callback.
+    ## @param active_sig: Optional reactive boolean `Signal` highlighting the button when `true`.
+    ## @param tooltip_sig: Optional reactive `Signal` updated with `self.tooltip` on hover.
+    ## @param size: Outer square button width and height in pixels (default `34`).
     def __init__(app, icon_svg: str, tooltip: str, shortcut: str = "", on_click = none,
                  active_sig = none, tooltip_sig = none, size: int = 34):
         self.app = app
@@ -96,10 +117,15 @@ class IconBtn(Element):
         if active_sig != none:
             app.effect(lambda: self.sync_active(size))
 
+    ## Publishes this button's formatted tooltip string into `tooltip_sig` when configured.
+    ## @returns `none`.
     def show_tip():
         if self.tooltip_sig != none:
             self.tooltip_sig.set(self.tooltip)
 
+    ## Reactive effect callback synchronizing border and fill styling with `active_sig`.
+    ## @param size: Button width and height in pixels.
+    ## @returns `none`.
     def sync_active(size: int):
         on = self.active_sig.get()
         if on:
@@ -109,7 +135,13 @@ class IconBtn(Element):
             self.node().style("width: " + str(size) + "; height: " + str(size) + "; align-items: center; justify-content: center; border-radius: 8; border: 1px solid transparent; background: transparent;")
             self.node().hover_style("background: var(--surface-hover); border: 1px solid var(--border);")
 
+## Filterable Ctrl+K command launcher with optional semantic search submission fallback.
 class CommandPalette(Element):
+    ## Initializes a `CommandPalette` bound to `open_sig` and a list of executable commands.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param open_sig: Reactive boolean `Signal` closed on Esc, command execution, or search submit.
+    ## @param commands: List of command dicts containing `"label"`, `"shortcut"`, and `"action"` callable.
+    ## @param on_semantic_search: Optional callback `(query)` invoked when pressing Enter with non-empty text.
     def __init__(app, open_sig, commands: list, on_semantic_search = none):
         self.app = app
         self.open_sig = open_sig
@@ -135,6 +167,8 @@ class CommandPalette(Element):
         root.add(self.results_box)
         app.effect(lambda: self.render_results())
 
+    ## Submits the trimmed query to `on_semantic_search` when non-empty and closes the palette.
+    ## @returns `none`.
     def run_top_or_search():
         q = self.query.get().strip()
         if q != "" and self.on_semantic_search != none:
@@ -142,6 +176,8 @@ class CommandPalette(Element):
             fn(q)
             self.open_sig.set(false)
 
+    ## Re-renders up to 6 command rows matching the current `query` signal and disposes old row nodes.
+    ## @returns `none`.
     def render_results():
         q = self.query.get().lower().strip()
         self.results_box.clear()
@@ -166,11 +202,19 @@ class CommandPalette(Element):
                 if shown >= 6:
                     break
 
+    ## Closes the palette and executes the chosen command callback.
+    ## @param action: Zero-argument callable associated with the selected command.
+    ## @returns `none`.
     def exec_cmd(action):
         self.open_sig.set(false)
         action()
 
+## Live 64-bin RGB and luminance histogram canvas widget for studio color and exposure inspection.
 class HistogramView(Element):
+    ## Initializes a `HistogramView` vector canvas with fixed dimensions.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param width: Canvas width in pixels (default `240`).
+    ## @param height: Canvas height in pixels (default `84`).
     def __init__(app, width: int = 240, height: int = 84):
         self.app = app
         self.hw = width
@@ -178,6 +222,9 @@ class HistogramView(Element):
         cv = app.canvas("width: " + str(width) + "; height: " + str(height) + "; background: #0a0b0e; border: 1px solid var(--border); border-radius: 6;")
         super.__init__(app, cv)
 
+    ## Redraws the R, G, B, and luma histogram bars from a 1024-entry `i32` histogram buffer.
+    ## @param hist_i32_buf: Native integer buffer containing 256 bins each for R (`0..255`), G (`256..511`), B (`512..767`), and Luma (`768..1023`).
+    ## @returns `self` for method chaining.
     def update_bins(hist_i32_buf):
         cmds = ["rect 0 0 1000 1000 4 #0a0b0e 1.0"]
         max_v = 1

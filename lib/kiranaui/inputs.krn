@@ -1,10 +1,25 @@
 # kirana: language=en
-# KiranaUI Interactive Inputs: Button, Input, TextArea, NumberInput, Checkbox, Toggle, RadioGroup, Slider, Select.
+## kiranaui.inputs — Reactive interactive form controls and input widgets.
+##
+## Provides theme-aware, signal-bound controls: `Button`, `Input`, `TextArea`,
+## `NumberInput`, `Checkbox`, `Toggle`, `RadioGroup`, `Slider`, and `Select`.
 
 from kiranaui.reactive import read_reactive
 from kiranaui.layout import merge_css, Row, Column
 from kiranaui.icons import get_icon
 
+## Creates a themed interactive button with optional leading SVG icon and reactive label.
+##
+## Supports `"primary"`, `"success"`, `"danger"`, `"outline"`, `"ghost"`, and secondary
+## (default fallback) visual variants with hover and active styles.
+##
+## @param app: Active `App` instance.
+## @param label: Button text string or reactive source (`Signal`, `Computed`, function, or closure).
+## @param on_click: Optional zero-argument click callback invoked when the button is clicked.
+## @param variant: Style variant (`"primary"`, `"success"`, `"danger"`, `"outline"`, `"ghost"`, or `"secondary"`).
+## @param css: Optional extra inline CSS rules merged onto the button node.
+## @param icon: Optional built-in icon name (or raw SVG XML) rendered before `label` inside a flex box.
+## @returns Configured button `Node` (or flex box `Node` when `icon` is specified).
 def Button(app, label, on_click = none, variant: str = "primary", css: str = "", icon: str = ""):
     base = "display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; padding: 9px 16px; border-radius: 8px; font-size: 14px; font-weight: bold;"
     hover = ""
@@ -62,6 +77,18 @@ def Button(app, label, on_click = none, variant: str = "primary", css: str = "",
         n.on_click(lambda ev, nid: on_click())
     return n
 
+## Creates a two-way reactive single-line text input field.
+##
+## Synchronizes display text with `value_sig` via an effect and writes user edits back
+## to `value_sig` on `on_change`.
+##
+## @param app: Active `App` instance.
+## @param value_sig: Reactive `Signal` holding the current string value.
+## @param placeholder: Optional placeholder text shown when the input is empty.
+## @param on_submit: Optional callback `(text)` invoked when the user presses Enter.
+## @param password: When `true`, masks typed characters as a password field (default `false`).
+## @param css: Optional extra inline CSS rules merged onto the input node.
+## @returns Configured input `Node`.
 def Input(app, value_sig, placeholder: str = "", on_submit = none, password: bool = false, css: str = ""):
     base = "height: 38px; padding: 8px 12px; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 14px;"
     n = app.input(merge_css(base, css))
@@ -75,6 +102,15 @@ def Input(app, value_sig, placeholder: str = "", on_submit = none, password: boo
         n.on_submit(lambda ev, nid: on_submit(n.get_text()))
     return n
 
+## Creates a two-way reactive multi-line text area (`height: 92px; white-space: normal;`).
+##
+## Synchronizes text content with `value_sig` via an effect and updates `value_sig` on edit.
+##
+## @param app: Active `App` instance.
+## @param value_sig: Reactive `Signal` holding the current multi-line string value.
+## @param placeholder: Optional placeholder text shown when empty.
+## @param css: Optional extra inline CSS rules merged onto the textarea node.
+## @returns Configured textarea `Node`.
 def TextArea(app, value_sig, placeholder: str = "", css: str = ""):
     base = "height: 92px; padding: 10px 12px; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 14px; white-space: normal;"
     n = app.textarea(merge_css(base, css))
@@ -92,6 +128,15 @@ def _step_num(sig, delta: int, min_v: int, max_v: int):
         nv = max_v
     sig.set(nv)
 
+## Creates a reactive numeric stepper control (`-`, value readout, `+`) clamped to `[min_val, max_val]`.
+##
+## @param app: Active `App` instance.
+## @param value_sig: Reactive integer `Signal` holding the current numeric value.
+## @param min_val: Minimum allowed integer value (default `0`).
+## @param max_val: Maximum allowed integer value (default `100`).
+## @param step: Increment/decrement step size applied per button click (default `1`).
+## @param css: Optional extra inline CSS rules merged onto the outer stepper `Row`.
+## @returns Configured `Row` `Node` containing decrement button, reactive label, and increment button.
 def NumberInput(app, value_sig, min_val: int = 0, max_val: int = 100, step: int = 1, css: str = ""):
     dec = Button(app, "-", lambda: _step_num(value_sig, 0 - step, min_val, max_val), "secondary", "width: 34px; height: 34px; padding: 0px;")
     inc = Button(app, "+", lambda: _step_num(value_sig, step, min_val, max_val), "secondary", "width: 34px; height: 34px; padding: 0px;")
@@ -99,12 +144,26 @@ def NumberInput(app, value_sig, min_val: int = 0, max_val: int = 100, step: int 
     app.effect(lambda: val_lbl.text(str(value_sig.get())))
     return Row(app, [dec, val_lbl, inc], merge_css("gap: 6px; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px;", css))
 
+## Creates a two-way reactive checkbox control.
+##
+## @param app: Active `App` instance.
+## @param checked_sig: Reactive boolean `Signal` representing the checked state.
+## @param label: Optional text label displayed beside the checkbox.
+## @param css: Optional extra inline CSS rules merged onto the checkbox node.
+## @returns Configured checkbox `Node`.
 def Checkbox(app, checked_sig, label: str = "", css: str = ""):
     n = app.checkbox(label, merge_css("font-size: 14px; color: var(--text);", css))
     app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
     n.on_change(lambda ev, nid: checked_sig.set(n.get_value() != 0))
     return n
 
+## Creates a two-way reactive toggle switch control.
+##
+## @param app: Active `App` instance.
+## @param checked_sig: Reactive boolean `Signal` representing the on/off state.
+## @param label: Optional text label displayed beside the toggle switch.
+## @param css: Optional extra inline CSS rules merged onto the toggle node.
+## @returns Configured toggle `Node`.
 def Toggle(app, checked_sig, label: str = "", css: str = ""):
     n = app.toggle(label, merge_css("font-size: 14px; color: var(--text);", css))
     app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
@@ -115,6 +174,14 @@ def _bind_radio(app, rnode, key, active_sig):
     app.effect(lambda: rnode.set_value(1 if active_sig.get() == key else 0))
     rnode.on_change(lambda ev, nid: active_sig.set(key))
 
+## Creates a group of mutually exclusive reactive radio buttons.
+##
+## @param app: Active `App` instance.
+## @param options: List of `[key, label]` pairs defining each radio choice.
+## @param active_sig: Reactive `Signal` storing the currently selected option key.
+## @param direction: Layout axis (`"column"` default, or `"row"` for horizontal layout).
+## @param css: Optional extra inline CSS rules merged onto the group container.
+## @returns Configured `Column` or `Row` `Node` containing the radio controls.
 def RadioGroup(app, options, active_sig, direction: str = "column", css: str = ""):
     items = []
     for opt in options:
@@ -127,6 +194,14 @@ def RadioGroup(app, options, active_sig, direction: str = "column", css: str = "
         return Row(app, items, merge_css("gap: 16px;", css))
     return Column(app, items, merge_css("gap: 8px;", css))
 
+## Creates a two-way reactive horizontal range slider control.
+##
+## @param app: Active `App` instance.
+## @param value_sig: Reactive integer `Signal` holding the slider's current value.
+## @param min_val: Minimum slider range value (default `0`).
+## @param max_val: Maximum slider range value (default `100`).
+## @param css: Optional extra inline CSS rules merged onto the slider node.
+## @returns Configured slider `Node`.
 def Slider(app, value_sig, min_val: int = 0, max_val: int = 100, css: str = ""):
     n = app.slider(min_val, max_val, merge_css("height: 26px;", css))
     app.effect(lambda: n.set_value(int(value_sig.get())))
@@ -145,6 +220,16 @@ def _find_option_label(options, cur) -> str:
             return opt[1]
     return str(cur)
 
+## Creates a reactive dropdown select menu with a clickable trigger and collapsible option list.
+##
+## Displays the label matching `value_sig` in the trigger row and updates `value_sig`
+## while closing the dropdown when an option is selected.
+##
+## @param app: Active `App` instance.
+## @param options: List of `[key, label]` pairs defining the selectable options.
+## @param value_sig: Reactive `Signal` storing the selected option key.
+## @param css: Optional extra inline CSS rules merged onto the wrapper `Column`.
+## @returns Configured wrapper `Column` `Node` containing the trigger and dropdown menu.
 def Select(app, options, value_sig, css: str = ""):
     is_open = app.signal(false)
     wrap = Column(app, [], merge_css("gap: 4px;", css))

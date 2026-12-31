@@ -1,6 +1,17 @@
 # kirana: language=en
-# KiranaUI Theme System — Built-in Modern Palettes (Dark, Light, Ocean, Emerald) + Custom Overrides.
+## kiranaui.theme — Built-in CSS custom property palettes and theme application utilities.
+##
+## Provides four built-in themes (`"dark"`, `"light"`, `"studio"`, and `"emerald"`)
+## as semantic CSS variables (`--bg`, `--surface`, `--accent`, `--text`, etc.) plus
+## arbitrary custom token overrides.
 
+## Returns the CSS custom property palette dictionary for a built-in theme mode.
+##
+## Supports `"dark"`, `"light"`, `"studio"`, and `"emerald"`. Unrecognized mode names
+## fall back to the default `"dark"` palette.
+##
+## @param mode: Theme preset identifier (`"dark"`, `"light"`, `"studio"`, or `"emerald"`).
+## @returns Dictionary mapping CSS variable names (e.g. `"--bg"`, `"--accent"`) to color strings.
 def get_theme_tokens(mode: str = "dark") -> dict:
     if mode == "studio":
         return {
@@ -94,12 +105,27 @@ def get_theme_tokens(mode: str = "dark") -> dict:
         "--input-bg": "#0f1523"
     }
 
+## Applies a built-in theme palette to an `App` instance via CSS custom properties.
+##
+## Iterates over all tokens from `get_theme_tokens(mode)` and sets each with `app.set_var()`.
+##
+## @param app: Target `App` instance to style.
+## @param mode: Theme preset identifier (`"dark"`, `"light"`, `"studio"`, or `"emerald"`).
+## @returns The `app` instance for chaining.
 def apply_theme(app, mode: str = "dark"):
     tokens = get_theme_tokens(mode)
     for k in tokens.keys():
         app.set_var(k, tokens[k])
     return app
 
+## Applies custom CSS variable overrides onto an `App` instance.
+##
+## Sets each key-value pair in `overrides` via `app.set_var()`, leaving unspecified
+## theme variables intact.
+##
+## @param app: Target `App` instance to update.
+## @param overrides: Dictionary mapping CSS variable names (e.g. `"--accent"`) to CSS values.
+## @returns The `app` instance for chaining.
 def apply_custom_theme(app, overrides: dict):
     for k in overrides.keys():
         app.set_var(k, overrides[k])

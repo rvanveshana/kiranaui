@@ -1,11 +1,20 @@
 # kirana: language=en
-# Modern OOP Base Element Hierarchy & Deterministic Lifecycle for KiranaUI.
-# Every rich widget/overlay inherits from `Element` or `OverlayElement`, guaranteeing:
-#   - Uniform lifecycle hooks: on_init(), on_mount(), on_update(), on_unmount()
-#   - Automatic effect disposal & callback cleanup when unmounted (zero leaks)
-#   - Seamless composition inside Node.add(), Column(), Row(), Card(), and App.mount()
+## kiranaui.element — OOP base element hierarchy and deterministic component lifecycle.
+##
+## Every rich widget and overlay inherits from `Element` or `OverlayElement`, providing:
+## - Uniform lifecycle hooks (`on_init`, `on_mount`, `on_update`, `on_unmount`).
+## - Automatic reactive effect disposal and callback cleanup on unmount (zero leaks).
+## - Seamless composition inside `Node.add()`, `Column()`, `Row()`, `Card()`, and `App.mount()`.
 
+## Base OOP component class wrapping a native `Node` with deterministic lifecycle management.
+##
+## Registers an unmount disposal callback on `root_node`, tracks child `Element`s and
+## reactive `Effect`s, and delegates common styling and event methods to `self.root`.
 class Element:
+    ## Initializes the element around a root native `Node` and invokes `on_init()`.
+    ##
+    ## @param app: Active `App` instance owning this element.
+    ## @param root_node: Underlying native `Node` that represents this element in the UI tree.
     def __init__(app, root_node):
         self.app = app
         self.root = root_node
@@ -15,26 +24,44 @@ class Element:
         self.root.on_dispose(lambda: self.unmount_lifecycle())
         self.on_init()
 
+    ## Lifecycle hook called once at the end of `__init__` before mounting.
     def on_init():
         pass
 
+    ## Lifecycle hook called when the element is mounted into the live UI tree.
     def on_mount():
         pass
 
+    ## Lifecycle hook called when the element updates its reactive presentation state.
     def on_update():
         pass
 
+    ## Lifecycle hook called after tracked effects and child elements are disposed on unmount.
     def on_unmount():
         pass
 
+    ## Returns the underlying root native `Node` for FFI mounting and composition.
+    ##
+    ## @returns The root `Node` backing this element.
     def node():
         return self.root
 
+    ## Creates a reactive effect owned by this element and automatically disposed on unmount.
+    ##
+    ## @param fn: Zero-argument reactive callback passed to `app.effect(fn)`.
+    ## @returns The created `Effect` instance.
     def track_effect(fn):
         eff = self.app.effect(fn)
         self._effects.append(eff)
         return eff
 
+    ## Appends a child `Node` or `Element` to this element's root node.
+    ##
+    ## If `child` is an `Element`, registers it for lifecycle propagation and immediately
+    ## calls `child.mount_lifecycle()` when this element is already mounted.
+    ##
+    ## @param child: Child `Node` or `Element` to append.
+    ## @returns This `Element` instance for method chaining.
     def add(child):
         if type(child) != "Node":
             self._sub_elements.append(child)
@@ -43,42 +70,83 @@ class Element:
             child.mount_lifecycle()
         return self
 
+    ## Sets the base inline CSS style string on the root node.
+    ##
+    ## @param css: Inline CSS declarations string.
+    ## @returns This `Element` instance for method chaining.
     def style(css: str):
         self.root.style(css)
         return self
 
+    ## Sets the hover-state CSS override string on the root node.
+    ##
+    ## @param css: Inline CSS declarations applied while hovered.
+    ## @returns This `Element` instance for method chaining.
     def hover_style(css: str):
         self.root.hover_style(css)
         return self
 
+    ## Sets the active/pressed-state CSS override string on the root node.
+    ##
+    ## @param css: Inline CSS declarations applied while pressed.
+    ## @returns This `Element` instance for method chaining.
     def active_style(css: str):
         self.root.active_style(css)
         return self
 
+    ## Sets the focused-state CSS override string on the root node.
+    ##
+    ## @param css: Inline CSS declarations applied while focused.
+    ## @returns This `Element` instance for method chaining.
     def focus_style(css: str):
         self.root.focus_style(css)
         return self
 
+    ## Assigns a test automation identifier (`test_id`) to the root node.
+    ##
+    ## @param tid: Unique test identifier queryable via `app.find_by_test_id(tid)`.
+    ## @returns This `Element` instance for method chaining.
     def test_id(tid: str):
         self.root.test_id(tid)
         return self
 
+    ## Marks or unmarks the root node as a frameless window drag region.
+    ##
+    ## @param enabled: `true` to enable dragging the native window from this element (default `true`).
+    ## @returns This `Element` instance for method chaining.
     def drag_region(enabled: bool = true):
         self.root.drag_region(enabled)
         return self
 
+    ## Attaches a click event handler to the root node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on click.
+    ## @returns This `Element` instance for method chaining.
     def on_click(handler):
         self.root.on_click(handler)
         return self
 
+    ## Attaches a hover event handler to the root node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on hover change.
+    ## @returns This `Element` instance for method chaining.
     def on_hover(handler):
         self.root.on_hover(handler)
         return self
 
+    ## Attaches a context-menu (right-click) event handler to the root node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on context menu trigger.
+    ## @returns This `Element` instance for method chaining.
     def on_context_menu(handler):
         self.root.on_context_menu(handler)
         return self
 
+    ## Marks the element as mounted, invokes `on_mount()`, and recursively mounts child elements.
+    ##
+    ## Idempotent: subsequent calls after the element is already mounted return immediately.
+    ##
+    ## @returns This `Element` instance for method chaining.
     def mount_lifecycle():
         if self.mounted:
             return self
@@ -88,6 +156,7 @@ class Element:
             sub.mount_lifecycle()
         return self
 
+    ## Recursively unmounts child elements, disposes all tracked effects, and invokes `on_unmount()`.
     def unmount_lifecycle():
         if not self.mounted and self._effects.length() == 0:
             return
@@ -100,10 +169,21 @@ class Element:
         self.mounted = false
         self.on_unmount()
 
+    ## Destroys the underlying root node and triggers deterministic unmount cleanup.
     def dispose():
         self.root.destroy()
 
+## Base element for reactive show/hide overlays such as modals, drawers, and popovers.
+##
+## Synchronizes the root node's CSS between `visible_css` and `"display: none;"`
+## whenever `self.open_sig` changes.
 class OverlayElement(Element):
+    ## Initializes the overlay element and binds its reactive visibility effect.
+    ##
+    ## @param app: Active `App` instance.
+    ## @param root_node: Root `Node` for the overlay container or backdrop.
+    ## @param open_sig: Optional boolean `Signal` controlling visibility; creates a closed signal if `none`.
+    ## @param visible_css: Inline CSS applied when open; when non-empty, auto-tracks `sync_visibility()`.
     def __init__(app, root_node, open_sig = none, visible_css: str = ""):
         self.open_sig = open_sig if open_sig is not none else app.signal(false)
         self._visible_css = visible_css
@@ -111,6 +191,7 @@ class OverlayElement(Element):
         if visible_css != "":
             self.track_effect(lambda: self.sync_visibility())
 
+    ## Applies `self._visible_css` and calls `on_update()` when open, or hides the root with `display: none;`.
     def sync_visibility():
         if self.open_sig.get():
             self.root.style(self._visible_css)
@@ -118,17 +199,29 @@ class OverlayElement(Element):
         else:
             self.root.style("display: none;")
 
+    ## Returns whether the overlay is currently open (tracks `self.open_sig`).
+    ##
+    ## @returns `true` if `open_sig` is currently truthy, otherwise `false`.
     def is_open() -> bool:
         return self.open_sig.get()
 
+    ## Opens the overlay by setting `open_sig` to `true`.
+    ##
+    ## @returns This `OverlayElement` instance for method chaining.
     def show():
         self.open_sig.set(true)
         return self
 
+    ## Closes the overlay by setting `open_sig` to `false`.
+    ##
+    ## @returns This `OverlayElement` instance for method chaining.
     def hide():
         self.open_sig.set(false)
         return self
 
+    ## Toggles the overlay open state between visible and hidden.
+    ##
+    ## @returns This `OverlayElement` instance for method chaining.
     def toggle_open():
         if self.open_sig.get():
             self.hide()

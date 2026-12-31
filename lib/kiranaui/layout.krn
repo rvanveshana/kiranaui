@@ -1,6 +1,15 @@
 # kirana: language=en
-# KiranaUI Layout Primitives: Column, Row, Grid, Card, ScrollView, Divider, Spacer, Sidebar.
+## kiranaui.layout — Declarative Flexbox, Grid, and structural layout primitives.
+##
+## Provides `Column`, `Row`, `Grid`, `Card`, `ScrollView`, `Divider`, `Spacer`,
+## `Sidebar`, and helper utilities (`merge_css`, `append_children`) for composing
+## responsive KiranaUI node hierarchies.
 
+## Concatenates a base CSS rule string with optional extra override rules.
+##
+## @param base: Default inline CSS rules for a component.
+## @param extra: Optional caller-supplied CSS rules appended after `base`.
+## @returns Combined CSS string separated by a space, or the non-empty string if one is empty.
 def merge_css(base: str, extra: str) -> str:
     if extra == "":
         return base
@@ -8,6 +17,13 @@ def merge_css(base: str, extra: str) -> str:
         return extra
     return base + " " + extra
 
+## Appends a list of child nodes or elements to a parent container.
+##
+## Safely ignores `none` lists and `none` items within `children`.
+##
+## @param node: Parent `Node` or `Element` supporting `.add(child)`.
+## @param children: Optional list of child `Node` or `Element` instances to attach.
+## @returns The parent `node` after attaching all non-`none` children.
 def append_children(node, children):
     if children is none:
         return node
@@ -16,28 +32,85 @@ def append_children(node, children):
             node.add(ch)
     return node
 
+## Creates a vertical Flexbox container (`display: flex; flex-direction: column;`).
+##
+## @param app: Active `App` instance.
+## @param children: Optional list of child nodes or elements to append.
+## @param css: Optional extra inline CSS rules merged onto the column box.
+## @returns Configured box `Node` containing `children`.
 def Column(app, children = none, css: str = ""):
     return append_children(app.box(merge_css("display: flex; flex-direction: column;", css)), children)
 
+## Creates a horizontal Flexbox container with cross-axis centering
+## (`display: flex; flex-direction: row; align-items: center;`).
+##
+## @param app: Active `App` instance.
+## @param children: Optional list of child nodes or elements to append.
+## @param css: Optional extra inline CSS rules merged onto the row box.
+## @returns Configured box `Node` containing `children`.
 def Row(app, children = none, css: str = ""):
     return append_children(app.box(merge_css("display: flex; flex-direction: row; align-items: center;", css)), children)
 
+## Creates a CSS Grid container with a fixed column count
+## (`display: grid; grid-template-columns: {cols};`).
+##
+## @param app: Active `App` instance.
+## @param cols: Number of equal-width columns in the grid template.
+## @param children: Optional list of child nodes or elements to append.
+## @param css: Optional extra inline CSS rules merged onto the grid box.
+## @returns Configured grid box `Node` containing `children`.
 def Grid(app, cols: int, children = none, css: str = ""):
     return append_children(app.box(merge_css(f"display: grid; grid-template-columns: {cols};", css)), children)
 
+## Creates a themed vertical surface card with padding, border, and rounded corners.
+##
+## Defaults to `display: flex; flex-direction: column; gap: 12px; padding: 18px;
+## background: var(--surface); border: 1px solid var(--border); border-radius: 12px;`.
+##
+## @param app: Active `App` instance.
+## @param children: Optional list of child nodes or elements to append.
+## @param css: Optional extra inline CSS rules merged onto the card box.
+## @returns Configured card `Node` containing `children`.
 def Card(app, children = none, css: str = ""):
     base = "display: flex; flex-direction: column; gap: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;"
     return append_children(app.box(merge_css(base, css)), children)
 
+## Creates a scrollable vertical Flexbox container
+## (`display: flex; flex-direction: column; gap: 10px; overflow: scroll;`).
+##
+## @param app: Active `App` instance.
+## @param children: Optional list of child nodes or elements to append.
+## @param css: Optional extra inline CSS rules merged onto the scroll container.
+## @returns Configured scroll `Node` containing `children`.
 def ScrollView(app, children = none, css: str = ""):
     return append_children(app.scroll(merge_css("display: flex; flex-direction: column; gap: 10px; overflow: scroll;", css)), children)
 
+## Creates a 1px horizontal divider line styled with `background: var(--border);`.
+##
+## @param app: Active `App` instance.
+## @param css: Optional extra inline CSS rules (e.g. margin or custom color).
+## @returns Configured divider box `Node`.
 def Divider(app, css: str = ""):
     return app.box(merge_css("height: 1px; background: var(--border);", css))
 
+## Creates an empty square spacer box with equal width and height in pixels.
+##
+## @param app: Active `App` instance.
+## @param size: Width and height of the spacer in pixels (default `12`).
+## @returns Empty spacer box `Node`.
 def Spacer(app, size: int = 12):
     return app.box(f"width: {size}px; height: {size}px;")
 
+## Creates a vertical navigation sidebar container with a right border and surface fill.
+##
+## Defaults to `display: flex; flex-direction: column; gap: 6px; width: {width}px;
+## padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--border);`.
+##
+## @param app: Active `App` instance.
+## @param children: Optional list of navigation items or child elements.
+## @param width: Fixed sidebar width in pixels (default `220`).
+## @param css: Optional extra inline CSS rules merged onto the sidebar box.
+## @returns Configured sidebar box `Node` containing `children`.
 def Sidebar(app, children = none, width: int = 220, css: str = ""):
     base = f"display: flex; flex-direction: column; gap: 6px; width: {width}px; padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--border);"
     return append_children(app.box(merge_css(base, css)), children)

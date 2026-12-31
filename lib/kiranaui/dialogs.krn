@@ -1,13 +1,19 @@
 # kirana: language=en
-# kiranaui/dialogs.krn — Production Modals (Backdrop/Blocking Props), ConfirmDialog,
-# ProgressDialog with Live Status & Cancel, and Animated SDF Spinner Loader.
+## Production modal dialog suite and animated SDF loader for KiranaUI:
+## `Spinner`, `ModalDialog` (with backdrop/dismissible guards), `ConfirmDialog`, and `ProgressDialog`.
 
 from kirana.time import now_ms
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, Card
 from kiranaui.feedback import Heading, Text, Icon
 
+## Animated 8-dot orbital loading spinner rendered on a pure SDF vector canvas.
 class Spinner(Element):
+    ## Initializes a `Spinner` and registers a 90 ms frame tick callback with `app`.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param size: Canvas width and height in pixels (default `24`).
+    ## @param color: Hex color string for the orbital dots (default `"#14b8a6"`).
+    ## @param active_sig: Optional boolean `Signal` that pauses animation when `false`.
     def __init__(app, size: int = 24, color: str = "#14b8a6", active_sig = none):
         self.app = app
         self.size = size
@@ -20,6 +26,8 @@ class Spinner(Element):
         self.draw_frame(0)
         app.on_tick(lambda: self.tick())
 
+    ## Advances the orbital phase every 90 ms while mounted and active.
+    ## @returns `none`.
     def tick():
         if not self.mounted:
             return none
@@ -32,6 +40,9 @@ class Spinner(Element):
             self.draw_frame(self._phase)
         return none
 
+    ## Renders the 8 orbital SDF circles for the given rotation phase into the canvas.
+    ## @param phase: Current step index in `0..7` designating the brightest leading dot.
+    ## @returns `none`.
     def draw_frame(phase: int):
         # 8-dot circular orbital loader (pure SDF Canvas, 0% CPU when hidden)
         pts = [
@@ -49,7 +60,18 @@ class Spinner(Element):
             i = i + 1
         self.root.text("\n".join(cmds))
 
+## Configurable modal overlay dialog with backdrop dimming, dismiss controls, and click isolation.
 class ModalDialog(Element):
+    ## Initializes a `ModalDialog` controlled by `open_sig`.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param open_sig: Reactive boolean `Signal` toggling dialog visibility.
+    ## @param title: Header heading text displayed at the top of the modal card.
+    ## @param body_children: List of child elements placed inside the modal body column.
+    ## @param footer_children: Optional list of right-aligned footer action elements.
+    ## @param close_on_backdrop: When `true` (and `dismissible` is `true`), backdrop clicks close the dialog.
+    ## @param dismissible: When `true`, displays a header close (`x`) button and allows user dismissal.
+    ## @param width: Modal card width in pixels (default `440`).
+    ## @param test_id: Test identifier attached to the backdrop node (default `"modal"`).
     def __init__(app, open_sig, title: str, body_children, footer_children = none,
                  close_on_backdrop: bool = true, dismissible: bool = true, width: int = 440, test_id: str = "modal"):
         self.open_sig = open_sig
@@ -83,9 +105,13 @@ class ModalDialog(Element):
 
         self.track_effect(lambda: self.sync_open())
 
+    ## Flags that the current click originated inside the dialog card so the backdrop ignores it.
+    ## @returns `none`.
     def mark_inside():
         self._inside_click[0] = true
 
+    ## Closes the dialog on backdrop click unless the click bubbled from inside the card or dismissal is disabled.
+    ## @returns `none`.
     def handle_backdrop_click():
         if self._inside_click[0]:
             self._inside_click[0] = false
@@ -94,6 +120,8 @@ class ModalDialog(Element):
             self.open_sig.set(false)
         return none
 
+    ## Reactive effect callback toggling the backdrop overlay between full-screen flex and `display: none`.
+    ## @returns `none`.
     def sync_open():
         if self.open_sig.get():
             self.root.style("display: flex; flex-direction: column; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 950; justify-content: center; align-items: center; background: rgba(0, 0, 0, 0.62);")
@@ -107,6 +135,17 @@ def _dlg_btn(app, label: str, bg: str, fg: str, on_click):
     btn.on_click(lambda ev, nid: on_click())
     return btn
 
+## Builds a two-button confirmation modal dialog with optional danger emphasis.
+## @param app: Active KiranaUI `App` instance.
+## @param open_sig: Reactive boolean `Signal` controlling dialog visibility.
+## @param title: Confirmation dialog heading.
+## @param message: Body prompt describing the action to confirm.
+## @param on_confirm: Zero-argument callback invoked after closing the dialog upon confirmation.
+## @param confirm_label: Text for the confirm button (default `"Confirm"`).
+## @param cancel_label: Text for the cancel button (default `"Cancel"`).
+## @param danger: When `true`, renders the confirm button with danger styling.
+## @param close_on_backdrop: When `true`, allows clicking outside the card to cancel.
+## @returns A configured `ModalDialog` element (`test_id="confirm-dialog"`).
 def ConfirmDialog(app, open_sig, title: str, message: str, on_confirm,
                   confirm_label: str = "Confirm", cancel_label: str = "Cancel",
                   danger: bool = false, close_on_backdrop: bool = false):
@@ -123,6 +162,15 @@ def ConfirmDialog(app, open_sig, title: str, message: str, on_confirm,
     ]
     return ModalDialog(app, open_sig, title, body, footer, close_on_backdrop, true, 420, "confirm-dialog")
 
+## Builds a non-dismissible blocking progress dialog with live spinner, status label, and progress bar.
+## @param app: Active KiranaUI `App` instance.
+## @param open_sig: Reactive boolean `Signal` controlling visibility and pausing the spinner when closed.
+## @param title: Progress dialog heading.
+## @param status_sig: Reactive `Signal` or getter providing the live status text.
+## @param pct_sig: Reactive `Signal` providing integer completion percentage (`0..100`).
+## @param cancellable: When `true` and `on_cancel` is supplied, adds a Cancel footer button.
+## @param on_cancel: Optional zero-argument callback invoked when the user clicks Cancel.
+## @returns A configured `ModalDialog` element (`test_id="progress-dialog"`).
 def ProgressDialog(app, open_sig, title: str, status_sig, pct_sig,
                    cancellable: bool = true, on_cancel = none):
     spin = Spinner(app, 26, "#14b8a6", open_sig)

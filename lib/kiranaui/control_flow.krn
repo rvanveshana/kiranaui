@@ -1,9 +1,25 @@
 # kirana: language=en
-# Fine-grained reactive structural control flow: Show & For with deterministic node disposal.
+## kiranaui.control_flow — Fine-grained reactive structural control flow (`Show` and `For`).
+##
+## Dynamically mounts and unmounts UI subtrees in response to reactive signals or
+## computed expressions, deterministically destroying native nodes and disposing
+## `Element` lifecycles to prevent leaks.
 
 from kiranaui.reactive import read_reactive
 from kiranaui.layout import merge_css
 
+## Conditionally renders a reactive UI branch with deterministic cleanup.
+##
+## Evaluates `when_fn` inside an effect; when truthy, mounts `render_fn()`, otherwise
+## mounts `fallback_fn()` if provided. Whenever the condition updates, any previously
+## mounted `Node` is destroyed or `Element` is disposed before mounting the new branch.
+##
+## @param app: Active `App` instance.
+## @param when_fn: Reactive condition (`Signal`, `Computed`, zero-arg function/closure, or static value).
+## @param render_fn: Zero-argument callback returning the `Node` or `Element` to show when truthy.
+## @param fallback_fn: Optional zero-argument callback returning the fallback `Node` or `Element` when falsy.
+## @param css: Optional extra inline CSS rules merged onto the flex-column host container.
+## @returns Host box `Node` whose child updates reactively.
 def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     host = app.box(merge_css("display: flex; flex-direction: column;", css))
     mounted = [none]
@@ -34,6 +50,17 @@ def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     app.effect(update)
     return host
 
+## Reactively renders a list of items into a vertical container with deterministic cleanup.
+##
+## Subscribes to `each_fn` inside an effect; on each change, clears and disposes all
+## previously mounted items, then invokes `render_fn(item, idx)` for every item in the
+## list and calls `mount_lifecycle()` for `Element` children.
+##
+## @param app: Active `App` instance.
+## @param each_fn: Reactive collection (`Signal`, `Computed`, zero-arg function/closure, or list).
+## @param render_fn: Callback `(item, index)` returning a `Node`, `Element`, or `none` per item.
+## @param css: Optional extra inline CSS rules merged onto the host container (`gap: 8px;`).
+## @returns Host box `Node` whose children stay synchronized with `each_fn`.
 def For(app, each_fn, render_fn, css: str = ""):
     host = app.box(merge_css("display: flex; flex-direction: column; gap: 8px;", css))
     mounted = []

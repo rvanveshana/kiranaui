@@ -1,5 +1,6 @@
 # kirana: language=en
-# Dashboard-grade Sortable & Filterable DataTable inheriting from Element.
+## Dashboard-grade sortable and filterable `DataTable` component inheriting from `Element`.
+## Supports reactive row sources, live full-row substring search, and click-to-sort columns.
 
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, merge_css
@@ -83,7 +84,14 @@ def _render_data_row(app, cols: int, rdata, idx: int):
         row_box.add(Text(app, str(cell), "font-size: 13px; color: var(--text); padding: 10px 12px; text-overflow: ellipsis;"))
     return row_box
 
+## Interactive data table with live substring search, row-count badge, and per-column sorting.
 class DataTable(Element):
+    ## Initializes a `DataTable` with sortable column headers and optional search toolbar.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param headers: List of column header labels.
+    ## @param rows_src: Static list of row lists, or a reactive `Signal`/`Computed` yielding rows.
+    ## @param searchable: When `true`, renders a live filter input and matched-row count badge.
+    ## @param css: Optional extra CSS merged into the outer wrapper column.
     def __init__(app, headers, rows_src, searchable: bool = true, css: str = ""):
         self.headers = headers
         self.rows_src = rows_src
@@ -120,6 +128,8 @@ class DataTable(Element):
         frame = Column(app, [hdr_row, body], "border: 1px solid var(--border); border-radius: 10px; overflow: hidden;")
         self.add(frame)
 
+    ## Computes the filtered and sorted row list from `rows_src`, `query`, `sort_col`, and `sort_asc`.
+    ## @returns List of matching row lists ordered by the active sort column and direction.
     def compute_rows():
         t = type(self.rows_src)
         raw = self.rows_src.get() if (t == "Signal" or t == "Computed") else self.rows_src

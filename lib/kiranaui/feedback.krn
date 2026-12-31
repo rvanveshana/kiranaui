@@ -1,11 +1,24 @@
 # kirana: language=en
-# KiranaUI Display, Navigation, Data & Overlay Controls:
-# Text, Heading, Badge, Icon, Progress, Alert, Tabs, NavItem, Accordion, Table, Modal, Toast.
+## kiranaui.feedback — Display, navigation, data presentation, and overlay feedback controls.
+##
+## Provides reactive typography, iconography, status indicators, navigation bars,
+## collapsible sections, data tables, modals, and toast notifications:
+## `Text`, `Heading`, `Icon`, `Badge`, `Progress`, `Alert`, `Tabs`, `NavItem`,
+## `Accordion`, `Table`, `Modal`, and `Toast`.
 
 from kiranaui.reactive import read_reactive
 from kiranaui.layout import merge_css, Row, Column, Card
 from kiranaui.icons import get_icon
 
+## Creates a text node supporting either static strings or reactive text sources.
+##
+## Defaults to `font-size: 14px; color: var(--text);`. When `content` is a `Signal`,
+## `Computed`, function, or closure, an effect keeps the rendered text synchronized.
+##
+## @param app: Active `App` instance.
+## @param content: Static value or reactive source (`Signal`, `Computed`, function, or closure).
+## @param css: Optional extra inline CSS rules merged onto the text node.
+## @returns Configured text `Node`.
 def Text(app, content, css: str = ""):
     n = app.text("", merge_css("font-size: 14px; color: var(--text);", css))
     t = type(content)
@@ -15,13 +28,35 @@ def Text(app, content, css: str = ""):
         n.text(str(content))
     return n
 
+## Creates a bold heading text node with configurable font size.
+##
+## @param app: Active `App` instance.
+## @param content: Static string or reactive source (`Signal`, `Computed`, function, or closure).
+## @param size: Font size in pixels (default `22`).
+## @param css: Optional extra inline CSS rules merged onto the heading node.
+## @returns Configured heading text `Node`.
 def Heading(app, content, size: int = 22, css: str = ""):
     return Text(app, content, merge_css(f"font-size: {size}px; font-weight: bold; color: var(--text);", css))
 
+## Creates an SVG icon node from a built-in icon name or raw `<svg>` XML string.
+##
+## @param app: Active `App` instance.
+## @param name_or_svg: Built-in icon name resolved via `get_icon()` or raw `<svg>...</svg>` string.
+## @param size: Square width and height in pixels (default `18`).
+## @param color: CSS color value inherited via `currentColor` (default `"var(--text)"`).
+## @param css: Optional extra inline CSS rules merged onto the SVG node.
+## @returns Configured SVG `Node`.
 def Icon(app, name_or_svg: str, size: int = 18, color: str = "var(--text)", css: str = ""):
     xml = get_icon(name_or_svg)
     return app.svg(xml, merge_css(f"width: {size}px; height: {size}px; color: {color};", css))
 
+## Creates a pill-shaped status badge supporting static or reactive label content.
+##
+## @param app: Active `App` instance.
+## @param content: Static string or reactive source (`Signal`, `Computed`, function, or closure).
+## @param tone: Semantic color tone (`"accent"`, `"success"`, `"danger"`, `"warning"`, `"info"`, or `"muted"`).
+## @param css: Optional extra inline CSS rules merged onto the badge node.
+## @returns Configured badge text `Node`.
 def Badge(app, content, tone: str = "accent", css: str = ""):
     bg = "var(--accent)"
     if tone == "success":
@@ -38,6 +73,13 @@ def Badge(app, content, tone: str = "accent", css: str = ""):
     base = f"padding: 4px 10px; border-radius: 99px; background: {bg}; color: {col}; font-size: 12px; font-weight: bold;"
     return Text(app, content, merge_css(base, css))
 
+## Creates a horizontal progress bar supporting static or reactive integer progress values.
+##
+## @param app: Active `App` instance.
+## @param value_src: Integer value or reactive source (`Signal`, `Computed`, function, or closure) in `[0, max_val]`.
+## @param max_val: Maximum progress value representing 100% completion (default `100`).
+## @param css: Optional extra inline CSS rules merged onto the progress node.
+## @returns Configured progress `Node`.
 def Progress(app, value_src, max_val: int = 100, css: str = ""):
     n = app.progress(max_val, merge_css("height: 10px; background: var(--surface-2); border-radius: 5px;", css))
     t = type(value_src)
@@ -47,6 +89,14 @@ def Progress(app, value_src, max_val: int = 100, css: str = ""):
         n.set_value(int(value_src))
     return n
 
+## Creates a semantic callout banner with an icon, bold title, and wrapped message text.
+##
+## @param app: Active `App` instance.
+## @param title: Bold heading line of the alert.
+## @param message: Body message displayed below the title with line wrapping enabled.
+## @param tone: Semantic severity tone (`"info"`, `"success"`, `"warning"`, or `"danger"`).
+## @param css: Optional extra inline CSS rules merged onto the alert `Row`.
+## @returns Configured alert `Row` `Node`.
 def Alert(app, title: str, message: str, tone: str = "info", css: str = ""):
     accent = "var(--info)"
     soft = "var(--info-soft)"
@@ -82,6 +132,16 @@ def _bind_tab(app, b, k, active_sig):
     app.effect(sync)
     b.on_click(lambda ev, nid: active_sig.set(k))
 
+## Creates a segmented tab bar reactively synchronized with an active tab key signal.
+##
+## Clicking any tab updates `active_sig` to that item's key and highlights the active
+## button with `var(--accent)`.
+##
+## @param app: Active `App` instance.
+## @param items: List of `[key, label]` pairs defining each tab button.
+## @param active_sig: Reactive `Signal` holding the currently selected tab key.
+## @param css: Optional extra inline CSS rules merged onto the tab bar `Row`.
+## @returns Configured tab bar `Row` `Node`.
 def Tabs(app, items, active_sig, css: str = ""):
     bar = Row(app, [], merge_css("gap: 6px; padding: 4px; background: var(--surface-2); border-radius: 10px;", css))
     for item in items:
@@ -90,6 +150,18 @@ def Tabs(app, items, active_sig, css: str = ""):
         bar.add(btn)
     return bar
 
+## Creates a clickable sidebar navigation item with icon, label, and active highlight.
+##
+## Highlights with `var(--accent)` background and white foreground whenever
+## `active_sig.get() == key`, and sets `active_sig` to `key` on click.
+##
+## @param app: Active `App` instance.
+## @param key: Unique route or section key associated with this navigation item.
+## @param label: Visible text label.
+## @param icon_name: Built-in icon name (or raw SVG XML) displayed beside `label`.
+## @param active_sig: Reactive `Signal` tracking the active navigation key.
+## @param test_id: Optional `test_id` assigned to the navigation row when non-empty.
+## @returns Configured navigation item `Row` `Node`.
 def NavItem(app, key: str, label: str, icon_name: str, active_sig, test_id: str = ""):
     ico = Icon(app, icon_name, 17, "var(--text-muted)")
     txt = Text(app, label, "font-size: 14px; font-weight: bold; color: var(--text-muted);")
@@ -112,6 +184,17 @@ def NavItem(app, key: str, label: str, icon_name: str, active_sig, test_id: str 
     row.on_click(lambda ev, nid: active_sig.set(key))
     return row
 
+## Creates a collapsible accordion section with a clickable header and chevron indicator.
+##
+## Manages an internal boolean signal initialized to `initially_open` to toggle visibility
+## of `body_children` and switch between `chevron_right` and `chevron_down`.
+##
+## @param app: Active `App` instance.
+## @param title: Header title text.
+## @param body_children: List of child nodes or elements revealed when expanded.
+## @param initially_open: Whether the accordion starts expanded (default `false`).
+## @param css: Optional extra inline CSS rules merged onto the outer accordion `Column`.
+## @returns Configured accordion `Column` `Node`.
 def Accordion(app, title: str, body_children, initially_open: bool = false, css: str = ""):
     opened = app.signal(initially_open)
     chev = Icon(app, "chevron_right", 16, "var(--text-muted)")
@@ -133,6 +216,13 @@ def Accordion(app, title: str, body_children, initially_open: bool = false, css:
     app.effect(sync)
     return Column(app, [hdr, body], merge_css("border: 1px solid var(--border); border-radius: 10px; background: var(--surface);", css))
 
+## Creates a striped CSS Grid data table with a header row and alternating row backgrounds.
+##
+## @param app: Active `App` instance.
+## @param headers: List of column header labels (also determines the grid column count).
+## @param rows: List of row lists containing cell values converted via `str()`.
+## @param css: Optional extra inline CSS rules merged onto the outer table `Column`.
+## @returns Configured table `Column` `Node`.
 def Table(app, headers, rows, css: str = ""):
     cols = headers.length()
     hdr_cells = []
@@ -153,6 +243,18 @@ def Table(app, headers, rows, css: str = ""):
         r_idx = r_idx + 1
     return Column(app, body_rows, merge_css("border: 1px solid var(--border); border-radius: 10px; overflow: hidden;", css))
 
+## Creates a centered modal dialog overlay with a dark backdrop and close button.
+##
+## Reactively toggles between a full-window overlay (`z-index: 100`) and `display: none;`
+## based on `open_sig`. Assigns `test_id` to the backdrop and `"{test_id}-close"` to the close icon.
+##
+## @param app: Active `App` instance.
+## @param open_sig: Reactive boolean `Signal` controlling modal visibility.
+## @param title: Dialog header title text.
+## @param body_children: List of child nodes or elements rendered in the dialog body.
+## @param footer_children: Optional list of right-aligned action buttons rendered in the footer.
+## @param test_id: Test automation identifier for the modal backdrop (default `"modal"`).
+## @returns Full-viewport modal backdrop `Column` `Node`.
 def Modal(app, open_sig, title: str, body_children, footer_children = none, test_id: str = "modal"):
     close_btn = app.box("padding: 6px; border-radius: 6px; background: transparent;")
     close_btn.hover_style("background: var(--surface-hover);")
@@ -173,6 +275,16 @@ def Modal(app, open_sig, title: str, body_children, footer_children = none, test
     app.effect(lambda: backdrop.style("display: flex; flex-direction: column; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 100; justify-content: center; align-items: center; background: rgba(0, 0, 0, 0.58);" if open_sig.get() else "display: none;"))
     return backdrop
 
+## Creates a floating bottom-right toast notification banner driven by a message signal.
+##
+## Displays automatically (`z-index: 120`) whenever `str(message_sig.get()) != ""`
+## and hides itself with `display: none;` when the message string is empty.
+##
+## @param app: Active `App` instance.
+## @param message_sig: Reactive `Signal` holding the toast text (empty string hides the toast).
+## @param tone: Semantic color tone (`"success"`, `"danger"`, or fallback `"accent"`).
+## @param test_id: Test automation identifier assigned to the toast banner (default `"toast"`).
+## @returns Configured floating toast `Row` `Node`.
 def Toast(app, message_sig, tone: str = "success", test_id: str = "toast"):
     accent = "var(--success)" if tone == "success" else ("var(--danger)" if tone == "danger" else "var(--accent)")
     ico = Icon(app, "check" if tone == "success" else "bell", 16, "#ffffff")

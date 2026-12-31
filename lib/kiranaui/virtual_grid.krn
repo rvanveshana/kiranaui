@@ -1,9 +1,21 @@
 # kirana: language=en
-# kiranaui/virtual_grid.krn — 60fps Virtualized Grid for 10,000+ items with O(visible) live nodes.
+## 60fps virtualized grid (`VirtualGrid`) for 10,000+ item collections, mounting only
+## `O(visible)` rows at a time and recycling off-screen native nodes to prevent memory leaks.
 
 from kiranaui.element import Element
 
+## High-performance virtualized grid mounting only rows within the active scroll viewport plus overscan.
 class VirtualGrid(Element):
+    ## Initializes a `VirtualGrid` with dynamic top/bottom spacers and reactive visible-window recycling.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param total_sig: Reactive `Signal` or `Computed` yielding the total item count.
+    ## @param columns: Number of grid columns per row (defaults to `4` if `<= 0`).
+    ## @param row_height: Fixed height of each row in pixels (defaults to `180` if `<= 20`).
+    ## @param viewport_height: Visible scroll viewport height in pixels (defaults to `600` if `<= 100`).
+    ## @param gap: Pixel gap between grid cells and rows.
+    ## @param render_item_fn: Builder callback `(index)` returning an `Element` or `Node` for item `index`.
+    ## @param overscan: Extra rows rendered above and below the viewport to prevent scroll flicker (default `1`).
+    ## @param on_visible_range: Optional callback `(first_index, last_index)` invoked after each window sync.
     def __init__(app, total_sig, columns: int, row_height: int, viewport_height: int,
                  gap: int, render_item_fn, overscan: int = 1, on_visible_range = none):
         self.app = app
@@ -29,11 +41,16 @@ class VirtualGrid(Element):
         root.on_change(lambda ev, nid: self.on_scroll_change())
         self.track_effect(lambda: self.sync_window())
 
+    ## Reads the native scroll offset on scroll events and updates `scroll_y` when changed.
+    ## @returns `none`.
     def on_scroll_change():
         y = self.node().get_scroll()
         if y != self.scroll_y.get():
             self.scroll_y.set(y)
 
+    ## Updates the column count (clamped to `>= 1`) and re-renders the visible row window.
+    ## @param cols: Desired number of columns per row.
+    ## @returns `self` for method chaining.
     def set_columns(cols: int):
         c = cols if cols > 0 else 1
         if c != self.columns:
@@ -42,6 +59,9 @@ class VirtualGrid(Element):
             self.sync_window()
         return self
 
+    ## Scrolls the grid vertically so the row containing `index` is aligned at the top of the viewport.
+    ## @param index: Zero-based item index to scroll into view.
+    ## @returns `self` for method chaining.
     def scroll_to_index(index: int):
         row = index // self.columns
         stride = self.row_height + self.gap
@@ -50,11 +70,15 @@ class VirtualGrid(Element):
         self.scroll_y.set(y)
         return self
 
+    ## Invalidates the cached visible-range key and forces all visible rows to re-render immediately.
+    ## @returns `self` for method chaining.
     def refresh():
         self.last_range_key = ""
         self.sync_window()
         return self
 
+    ## Reactive effect callback computing visible rows, resizing spacers, recycling old rows, and mounting cells.
+    ## @returns `none`.
     def sync_window():
         total = self.total_sig.get()
         sy = self.scroll_y.get()

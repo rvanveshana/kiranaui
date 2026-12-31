@@ -1,8 +1,16 @@
 # kirana: language=en
-# KiranaUI Fine-Grained Reactive Runtime (SolidJS createRoot + Angular Signals model).
-# Zero Virtual DOM overhead, zero global mutable state, deterministic effect disposal.
+## kiranaui.reactive — Fine-grained reactive runtime (SolidJS `createRoot` + Angular Signals model).
+##
+## Provides `ReactiveRoot`, `Signal`, `Effect`, `Computed`, `create_root`, and
+## `read_reactive` with automatic dependency tracking, batched flushing, context
+## injection, zero Virtual DOM overhead, and deterministic effect disposal.
 
+## Scoped reactive graph owner managing signals, effects, batching, and DI context.
+##
+## Isolates all observer stacks, pending flush queues, error handlers, and owned
+## `Effect`/`Computed` disposals within a single root instance (no global state).
 class ReactiveRoot:
+    ## Initializes an empty reactive root with no active observers or effects.
     def __init__():
         self._observers = []
         self._pending = []
@@ -12,9 +20,15 @@ class ReactiveRoot:
         self._context = {}
         self._error_handler = none
 
+    ## Registers a callback invoked when an `Effect` raises an unhandled exception.
+    ##
+    ## @param handler: Callback accepting a single error message string (`handler(err_txt)`).
     def set_error_handler(handler):
         self._error_handler = handler
 
+    ## Forwards an error message string to the registered error handler, if set.
+    ##
+    ## @param err_txt: String representation of the captured error.
     def report_error(err_txt: str):
         if self._error_handler != none:
             try:
@@ -22,23 +36,39 @@ class ReactiveRoot:
             except:
                 pass
 
+    ## Returns the currently tracking `Effect` at the top of the observer stack.
+    ##
+    ## @returns The active observer `Effect`, or `none` if outside a tracking scope or untracked.
     def current_observer():
         n = self._observers.length()
         if n == 0:
             return none
         return self._observers[n - 1]
 
+    ## Pushes an observer (or `none` to untrack) onto the active dependency tracking stack.
+    ##
+    ## @param obs: `Effect` instance to track dependencies for, or `none` to suppress tracking.
     def push_observer(obs):
         self._observers.append(obs)
 
+    ## Pops the most recently pushed observer from the dependency tracking stack.
     def pop_observer():
         self._observers.pop()
 
+    ## Allocates the next monotonically increasing numeric ID within this reactive root.
+    ##
+    ## @returns Unique positive integer identifier for an `Effect`.
     def alloc_id() -> int:
         nid = self._next_id
         self._next_id = nid + 1
         return nid
 
+    ## Runs or queues a reactive effect when one of its signal dependencies changes.
+    ##
+    ## Inside a `batch()`, deduplicates effects by `eff.id` and defers execution until
+    ## the outermost batch completes; outside a batch, executes `eff.run()` immediately.
+    ##
+    ## @param eff: Target `Effect` instance to schedule.
     def schedule(eff):
         if eff.is_disposed():
             return
@@ -60,6 +90,11 @@ class ReactiveRoot:
                 if not eff.is_disposed():
                     eff.run()
 
+    ## Groups multiple signal updates into a single transaction and flushes effects once at the end.
+    ##
+    ## Supports nested `batch()` calls; effects flush only when the outermost batch finishes.
+    ##
+    ## @param fn: Zero-argument callback performing one or more signal mutations.
     def batch(fn):
         self._batch_depth = self._batch_depth + 1
         try:
@@ -69,6 +104,10 @@ class ReactiveRoot:
             if self._batch_depth == 0:
                 self._flush()
 
+    ## Executes a function without subscribing the current observer to any signals read inside it.
+    ##
+    ## @param fn: Zero-argument callback to run untracked.
+    ## @returns The return value produced by `fn()`.
     def untrack(fn):
         self.push_observer(none)
         try:
@@ -76,33 +115,61 @@ class ReactiveRoot:
         finally:
             self.pop_observer()
 
+    ## Registers a cleanup callback on the currently executing `Effect`, if any.
+    ##
+    ## The cleanup runs before the effect re-executes and when the effect is disposed.
+    ##
+    ## @param fn: Zero-argument cleanup callback.
     def on_cleanup(fn):
         obs = self.current_observer()
         if obs is not none:
             obs.add_cleanup(fn)
 
+    ## Stores a value in this root's dependency-injection context dictionary under `key`.
+    ##
+    ## @param key: Context lookup key.
+    ## @param value: Arbitrary value or signal to provide to descendants.
+    ## @returns The stored `value`.
     def provide(key: str, value):
         self._context[key] = value
         return value
 
+    ## Retrieves a value previously stored via `provide(key, value)`.
+    ##
+    ## @param key: Context lookup key.
+    ## @param default_val: Fallback returned if `key` is not present (default `none`).
+    ## @returns The provided value for `key`, or `default_val` if missing.
     def inject(key: str, default_val = none):
         if key in self._context:
             return self._context[key]
         return default_val
 
+    ## Creates a new reactive `Signal` bound to this root.
+    ##
+    ## @param initial: Initial value stored in the signal.
+    ## @returns Newly created `Signal` instance.
     def signal(initial):
         return Signal(self, initial)
 
+    ## Creates, immediately executes, and tracks a reactive `Effect` owned by this root.
+    ##
+    ## @param fn: Zero-argument callback automatically re-run whenever read signals change.
+    ## @returns Newly created `Effect` instance.
     def effect(fn):
         eff = Effect(self, fn)
         self._effects.append(eff)
         return eff
 
+    ## Creates and tracks a derived `Computed` value owned by this root.
+    ##
+    ## @param fn: Zero-argument computation callback deriving a value from reactive signals.
+    ## @returns Newly created `Computed` instance.
     def computed(fn):
         c = Computed(self, fn)
         self._effects.append(c)
         return c
 
+    ## Disposes all tracked effects and computed values and clears internal queues.
     def dispose():
         for eff in self._effects:
             eff.dispose()
@@ -110,33 +177,58 @@ class ReactiveRoot:
         self._pending.clear()
         self._observers.clear()
 
+## Fine-grained reactive state container that tracks readers and notifies subscribers on change.
 class Signal:
+    ## Initializes a signal with an initial value under a `ReactiveRoot`.
+    ##
+    ## @param rt: Owning `ReactiveRoot` runtime.
+    ## @param initial: Initial signal value.
     def __init__(rt, initial):
         self._rt = rt
         self._value = initial
         self._subscribers = []
 
+    ## Reads the current value and subscribes the active observer effect, if any.
+    ##
+    ## @returns The signal's current value.
     def get():
         obs = self._rt.current_observer()
         if obs is not none:
             self.subscribe(obs)
         return self._value
 
+    ## Reads the current value without registering a reactive dependency.
+    ##
+    ## @returns The signal's current value.
     def peek():
         return self._value
 
+    ## Updates the signal's value and notifies subscribed effects if `next_val != current`.
+    ##
+    ## @param next_val: New value to assign.
     def set(next_val):
         if self._value == next_val:
             return
         self._value = next_val
         self._notify()
 
+    ## Overwrites the signal's stored value without notifying any subscribers.
+    ##
+    ## @param next_val: New value to store silently.
     def set_silent(next_val):
         self._value = next_val
 
+    ## Updates the signal by applying a transformation function to its current value.
+    ##
+    ## @param updater: Single-argument function `(current_val) -> next_val`.
     def update(updater):
         self.set(updater(self._value))
 
+    ## Subscribes an `Effect` to be notified whenever this signal's value changes.
+    ##
+    ## Deduplicates by `eff.id` and records this signal as a source on `eff`.
+    ##
+    ## @param eff: Observer `Effect` to subscribe.
     def subscribe(eff):
         for s in self._subscribers:
             if s.id == eff.id:
@@ -144,6 +236,9 @@ class Signal:
         self._subscribers.append(eff)
         eff.add_source(self)
 
+    ## Removes a subscriber effect from this signal by its numeric effect ID.
+    ##
+    ## @param eff_id: Numeric `Effect.id` to unsubscribe.
     def unsubscribe(eff_id: int):
         kept = []
         for s in self._subscribers:
@@ -158,10 +253,18 @@ class Signal:
         for eff in snapshot:
             self._rt.schedule(eff)
 
+    ## Formats a human-readable string representation of the signal and its value.
+    ##
+    ## @returns String in the form `"Signal(<value>)"`.
     def __str__() -> str:
         return f"Signal({self._value})"
 
+## Reactive side-effect computation that automatically tracks signals read during execution.
 class Effect:
+    ## Creates a reactive effect under `rt` and immediately performs its initial run.
+    ##
+    ## @param rt: Owning `ReactiveRoot` runtime.
+    ## @param fn: Zero-argument side-effect function to execute and re-run on dependency changes.
     def __init__(rt, fn):
         self._rt = rt
         self.id = rt.alloc_id()
@@ -171,12 +274,21 @@ class Effect:
         self._disposed = false
         self.run()
 
+    ## Returns whether this effect has already been disposed.
+    ##
+    ## @returns `true` if `dispose()` has been called, otherwise `false`.
     def is_disposed() -> bool:
         return self._disposed
 
+    ## Records a `Signal` dependency so it can be unsubscribed before re-run or disposal.
+    ##
+    ## @param src: `Signal` instance that this effect subscribed to.
     def add_source(src):
         self._sources.append(src)
 
+    ## Registers a cleanup callback executed before the next re-run or upon disposal.
+    ##
+    ## @param cb: Zero-argument cleanup callback.
     def add_cleanup(cb):
         self._cleanups.append(cb)
 
@@ -190,6 +302,9 @@ class Effect:
             cb()
         self._cleanups = []
 
+    ## Executes cleanups, resets dependencies, pushes this effect as observer, and runs `self._fn`.
+    ##
+    ## No-op if the effect has been disposed. Exceptions are caught and routed to `rt.report_error()`.
     def run():
         if self._disposed:
             return
@@ -203,6 +318,7 @@ class Effect:
         finally:
             self._rt.pop_observer()
 
+    ## Permanently stops this effect, runs registered cleanups, and unsubscribes from all sources.
     def dispose():
         if self._disposed:
             return
@@ -210,13 +326,19 @@ class Effect:
         self._run_cleanups()
         self._clear_deps()
 
+## Derived read-only reactive value automatically recomputed when its dependencies change.
 class Computed:
+    ## Initializes a computed value backed by an internal `Signal` and tracking `Effect`.
+    ##
+    ## @param rt: Owning `ReactiveRoot` runtime.
+    ## @param compute_fn: Zero-argument function computing the derived value.
     def __init__(rt, compute_fn):
         self._compute = compute_fn
         self._signal = Signal(rt, none)
         self._initialized = false
         self._effect = Effect(rt, lambda: self.recompute())
 
+    ## Evaluates `self._compute()` and updates the backing signal (silently on initial run).
     def recompute():
         next_val = self._compute()
         if not self._initialized:
@@ -225,21 +347,41 @@ class Computed:
             return
         self._signal.set(next_val)
 
+    ## Reads the current computed value and subscribes the active observer, if any.
+    ##
+    ## @returns Current derived value.
     def get():
         return self._signal.get()
 
+    ## Reads the current computed value without registering a reactive dependency.
+    ##
+    ## @returns Current derived value.
     def peek():
         return self._signal.peek()
 
+    ## Disposes the internal tracking effect, stopping further recomputation.
     def dispose():
         self._effect.dispose()
 
+    ## Formats a human-readable string representation of the computed value.
+    ##
+    ## @returns String in the form `"Computed(<value>)"`.
     def __str__() -> str:
         return f"Computed({self._signal.peek()})"
 
+## Creates a new isolated `ReactiveRoot` instance.
+##
+## @returns Newly constructed `ReactiveRoot`.
 def create_root() -> ReactiveRoot:
     return ReactiveRoot()
 
+## Resolves a potentially reactive value (`Signal`, `Computed`, function, closure, or static value).
+##
+## Calls `.get()` on `Signal`/`Computed`, invokes zero-argument functions/closures, and
+## returns plain static values unchanged.
+##
+## @param val: Reactive source or static value to read.
+## @returns The resolved current value.
 def read_reactive(val):
     t = type(val)
     if t == "Signal" or t == "Computed":

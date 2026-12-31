@@ -1,6 +1,9 @@
 # kirana: language=en
-# Cross-OS Customizable Frameless Window Chrome (Browser / VS Code / Figma Style).
-# Inherits from Element, enables native frameless Aero Snap + drag regions + theme-synced SVG controls.
+## kiranaui.chrome — Cross-OS customizable frameless window chrome and titlebar components.
+##
+## Provides `WindowControls` and `WindowHeader` inheriting from `Element`, enabling
+## native frameless windows with drag regions, Aero Snap support, and theme-synced SVG
+## window caption controls.
 
 from kiranaui.element import Element
 from kiranaui.layout import Row, append_children
@@ -14,7 +17,14 @@ def _make_win_ctrl(app, icon_name: str, tid: str, hover_bg: str, action_fn, is_c
     btn.test_id(tid)
     return btn
 
+## Standard minimize, maximize/restore, and close window caption buttons.
+##
+## Renders three theme-synced SVG buttons (`win-btn-min`, `win-btn-max`, `win-btn-close`)
+## bound to `app.minimize()`, `app.toggle_maximize()`, and `app.close_window()`.
 class WindowControls(Element):
+    ## Creates a horizontal row of frameless window control buttons.
+    ##
+    ## @param app: Active `App` instance whose window actions are invoked.
     def __init__(app):
         controls = Row(app, [
             _make_win_ctrl(app, "minimize", "win-btn-min", "var(--surface-hover)", lambda: app.minimize()),
@@ -23,7 +33,20 @@ class WindowControls(Element):
         ], "height: 100%; align-items: stretch;")
         super.__init__(app, controls)
 
+## Customizable frameless window titlebar with left, center, and right slots.
+##
+## Enables frameless mode on the host `App`, configures draggable titlebar regions,
+## and optionally appends `WindowControls` on the right edge.
 class WindowHeader(Element):
+    ## Creates a frameless draggable window header bar.
+    ##
+    ## @param app: Active `App` instance (automatically set to frameless mode).
+    ## @param title: Fallback title text rendered as a 14px `Heading` when `left_children` is `none`.
+    ## @param left_children: Optional list of child nodes/elements for the left draggable slot.
+    ## @param center_children: Optional list of child nodes/elements centered in the flexible middle draggable slot.
+    ## @param right_children: Optional list of interactive child nodes/elements placed before the window controls.
+    ## @param height: Header bar height in pixels (default `42`).
+    ## @param show_controls: Whether to append `WindowControls(app)` on the far right (default `true`).
     def __init__(app, title: str = "", left_children = none, center_children = none, right_children = none, height: int = 42, show_controls: bool = true):
         self._title = title
         self._height = height

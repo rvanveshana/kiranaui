@@ -1,7 +1,11 @@
 # kirana: language=en
-# Pure vector canvas command builders for Plotly-style interactive LineChart, BarChart,
-# DonutChart, and Sparkline (hover crosshairs, floating dark tooltips, active highlights).
+## Pure vector canvas command builders for core Plotly-style charts:
+## `LineChart`, `BarChart`, `DonutChart`, and `Sparkline`, including gridlines,
+## hover crosshairs, floating dark tooltips, and active highlight states.
 
+## Returns the maximum numeric value in `vals`, floored at `1.0` to prevent division by zero.
+## @param vals: Iterable of numeric values (ints or floats).
+## @returns Largest float value in `vals`, or `1.0` if all values are `<= 1.0` or empty.
 def max_num(vals) -> float:
     m = 1.0
     for v in vals:
@@ -24,6 +28,14 @@ def _append_tooltip(parts, tx: int, ty: int, title_txt: str, value_txt: str, acc
     parts.append(f"text {bx + 26} {by + 48} 12 #94a3b8 l {title_txt}")
     parts.append(f"text {bx + 26} {by + 104} 14 #f8fafc l {value_txt}")
 
+## Generates semicolon-separated vector draw commands for an interactive line or area chart.
+## @param labels: Sequence of X-axis label strings.
+## @param values: Sequence of numeric Y values (requires at least 2 points).
+## @param color: Hex accent color for strokes, area fills, markers, and tooltips.
+## @param filled: When `true`, renders translucent area polygons beneath the line segments.
+## @param hover_idx: Currently hovered point index (`-1` for none; takes priority over `selected_idx`).
+## @param selected_idx: Currently selected point index (`-1` for none).
+## @returns Semicolon-delimited canvas command string, or `""` when fewer than 2 values exist.
 def build_line_cmds(labels, values, color: str, filled: bool, hover_idx: int, selected_idx: int) -> str:
     n = values.length()
     if n < 2:
@@ -87,6 +99,13 @@ def build_line_cmds(labels, values, color: str, filled: bool, hover_idx: int, se
         _append_tooltip(parts, xs[active], ys[active], lbl, f"Value: {val}{delta_s}", color)
     return "; ".join(parts)
 
+## Generates semicolon-separated vector draw commands for an interactive vertical bar chart.
+## @param labels: Sequence of X-axis category labels.
+## @param values: Sequence of numeric bar values.
+## @param color: Hex fill color for bars and tooltip accent.
+## @param hover_idx: Currently hovered bar index (`-1` for none; takes priority over `selected_idx`).
+## @param selected_idx: Currently selected bar index (`-1` for none).
+## @returns Semicolon-delimited canvas command string, or `""` when `values` is empty.
 def build_bar_cmds(labels, values, color: str, hover_idx: int, selected_idx: int) -> str:
     n = values.length()
     if n == 0:
@@ -136,6 +155,11 @@ def build_bar_cmds(labels, values, color: str, hover_idx: int, selected_idx: int
         _append_tooltip(parts, act_x, act_y, lbl, f"Score: {values[active]}", color)
     return "; ".join(parts)
 
+## Generates semicolon-separated vector draw commands for a donut ring chart with center readout.
+## @param slices: Sequence of `[label, value, hex_color]` slice tuples.
+## @param center_text: Fallback label rendered in the ring center when no slice is active.
+## @param active_idx: Index of the expanded/inspected slice (`-1` for none).
+## @returns Semicolon-delimited canvas command string, or `""` when slice total is `<= 0`.
 def build_donut_cmds(slices, center_text: str, active_idx: int) -> str:
     total = 0.0
     for s in slices:
@@ -161,6 +185,10 @@ def build_donut_cmds(slices, center_text: str, active_idx: int) -> str:
         parts.append(f"text 500 500 18 #f8fafc c {center_text}")
     return "; ".join(parts)
 
+## Generates semicolon-separated vector draw commands for a minimal shaded sparkline.
+## @param values: Sequence of numeric trend points (requires at least 2 points).
+## @param color: Hex stroke and translucent area fill color.
+## @returns Semicolon-delimited canvas command string, or `""` when fewer than 2 values exist.
 def build_spark_cmds(values, color: str) -> str:
     n = values.length()
     if n < 2:

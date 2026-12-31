@@ -1,6 +1,6 @@
 # kirana: language=en
-# kiranaui/viewport.krn — Studio ImageViewport (Pan/Zoom, Synced Multi-Up Compare,
-# Split Before/After Curtain, and AI Face/Focus Bounding Box Overlay).
+## Studio `ImageViewport` and `SyncViewportGroup` for synchronized pan/zoom inspection,
+## split before/after curtain comparison, and AI face/focus quality overlay rendering.
 
 from kiranaui.element import Element
 
@@ -11,7 +11,10 @@ def _clamp_i(v: int, lo: int, hi: int) -> int:
         return hi
     return v
 
+## Shared reactive camera and split-curtain state linking one or more `ImageViewport` instances.
 class SyncViewportGroup:
+    ## Initializes a `SyncViewportGroup` at 100% zoom, centered pan `(0, 0)`, and split mode disabled.
+    ## @param app: Active KiranaUI `App` instance used to allocate reactive signals.
     def __init__(app):
         self.zoom = app.signal(100)       # 25 .. 400 (%)
         self.pan_x = app.signal(0)        # -100 .. +100 (%)
@@ -19,10 +22,14 @@ class SyncViewportGroup:
         self.split_on = app.signal(false)
         self.split_pct = app.signal(50)   # 0 .. 100 (%)
 
+    ## Increases zoom by 25 percentage points, clamped to `[100, 600]`.
+    ## @returns `self` for method chaining.
     def zoom_in():
         self.zoom.set(_clamp_i(self.zoom.get() + 25, 100, 600))
         return self
 
+    ## Decreases zoom by 25 percentage points (clamped to `[100, 600]`) and resets pan at `<= 100%`.
+    ## @returns `self` for method chaining.
     def zoom_out():
         nz = _clamp_i(self.zoom.get() - 25, 100, 600)
         self.zoom.set(nz)
@@ -31,27 +38,46 @@ class SyncViewportGroup:
             self.pan_y.set(0)
         return self
 
+    ## Resets zoom to `100%` and centers pan at `(0, 0)`.
+    ## @returns `self` for method chaining.
     def reset_view():
         self.zoom.set(100)
         self.pan_x.set(0)
         self.pan_y.set(0)
         return self
 
+    ## Centers the viewport camera on normalized image coordinates `(nx_pct, ny_pct)` at `zoom_pct`.
+    ## @param nx_pct: Target horizontal position percentage in `0..100`.
+    ## @param ny_pct: Target vertical position percentage in `0..100`.
+    ## @param zoom_pct: Target zoom percentage clamped to `[25, 400]` (default `200`).
+    ## @returns `self` for method chaining.
     def focus_point(nx_pct: int, ny_pct: int, zoom_pct: int = 200):
         self.zoom.set(_clamp_i(zoom_pct, 25, 400))
         self.pan_x.set(_clamp_i(nx_pct - 50, -50, 50))
         self.pan_y.set(_clamp_i(ny_pct - 50, -50, 50))
         return self
 
+    ## Toggles the split before/after comparison curtain on or off.
+    ## @returns `self` for method chaining.
     def toggle_split():
         self.split_on.set(not self.split_on.get())
         return self
 
+    ## Sets the split curtain divider position, clamped to `[5, 95]` percent.
+    ## @param pct: Desired horizontal split percentage (`5..95`).
+    ## @returns `self` for method chaining.
     def set_split(pct: int):
         self.split_pct.set(_clamp_i(pct, 5, 95))
         return self
 
+## Studio image viewer with native pan/zoom sync, split-curtain HUD, and AI face quality overlays.
 class ImageViewport(Element):
+    ## Initializes an `ImageViewport` with HUD header, native image surface, and vector overlay strip.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param width: Nominal viewport width in pixels (default `640`).
+    ## @param height: Nominal viewport height in pixels (default `420`).
+    ## @param sync_group: Optional shared `SyncViewportGroup` (creates a private one when `none`).
+    ## @param title: Optional header label displayed in the top-left HUD bar.
     def __init__(app, width: int = 640, height: int = 420, sync_group = none, title: str = ""):
         self.app = app
         self.vp_w = width
@@ -81,6 +107,8 @@ class ImageViewport(Element):
         self.overlay_canvas.on_click(lambda ev, nid: self.on_overlay_click())
         self.track_effect(lambda: self.render_hud())
 
+    ## Synchronizes native wheel/drag zoom and pan gestures from `img_node` back into `self.group`.
+    ## @returns `none`.
     def on_native_transform():
         nz = self.img_node.get_media_zoom()
         npx = self.img_node.get_media_pan_x()
@@ -93,25 +121,41 @@ class ImageViewport(Element):
             self.group.pan_y.set(npy)
         return none
 
+    ## Updates the viewport HUD title label.
+    ## @param txt: New title text to display.
+    ## @returns `self` for method chaining.
     def set_title(txt: str):
         self.title = txt
         self.title_lbl.text(txt)
         return self
 
+    ## Decodes and displays an image file from disk inside the viewport.
+    ## @param path: Filesystem path to an image file.
+    ## @returns `true` if loading succeeded, `false` otherwise.
     def load_file(path: str) -> bool:
         ok = self.img_node.load_image(path)
         self.has_image = ok
         return ok
 
+    ## Uploads a raw RGBA8 pixel buffer into the viewport image texture.
+    ## @param w: Frame width in pixels.
+    ## @param h: Frame height in pixels.
+    ## @param rgba_buf: Byte buffer containing `w * h * 4` RGBA pixels.
+    ## @returns `true` if the upload succeeded, `false` otherwise.
     def upload_rgba(w: int, h: int, rgba_buf) -> bool:
         ok = self.img_node.upload_frame(rgba_buf, w, h)
         self.has_image = ok
         return ok
 
+    ## Sets the detected face regions rendered on the viewport overlay strip.
+    ## @param face_list: List of face dicts with keys `"x"`, `"y"`, `"w"`, `"h"` (`0..100`), `"sharp"` (`float`), and `"eyes_open"` (`bool`).
+    ## @returns `self` for method chaining.
     def set_faces(face_list: list):
         self.faces.set(face_list)
         return self
 
+    ## Repositions the split comparison curtain when clicking along the overlay strip in split mode.
+    ## @returns `none`.
     def on_overlay_click():
         if self.group.split_on.get():
             px = self.app.pointer_x() - self.overlay_canvas.x()
@@ -119,6 +163,8 @@ class ImageViewport(Element):
             if w > 10:
                 self.group.set_split((px * 100) // w)
 
+    ## Reactive effect callback applying media transforms, updating the HUD readout, and redrawing overlays.
+    ## @returns `none`.
     def render_hud():
         z = self.group.zoom.get()
         px = self.group.pan_x.get()

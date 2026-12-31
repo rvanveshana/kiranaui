@@ -1,10 +1,22 @@
 # kirana: language=en
-# Native UI Node wrapper for KiranaUI (`kiranaui.node`).
+## kiranaui.node — Native UI `Node` wrapper for the KiranaUI rendering engine.
+##
+## Wraps an FFI node ID with fluent chainable APIs for CSS styling, hover/active/focus
+## pseudo-states, text editing, image/video media frames, zoom/pan transforms, tree
+## manipulation, layout geometry inspection, scroll state, and deterministic cleanup.
 
 from kirana.ffi import call_ptr_i64_i64, call_ptr_i64_i64_i64
 from kirana.ffi import call_ptr_i64_cstr_i64, call_ptr_i64_cstr_ret, call_ptr_buf_i64
 
+## Native UI tree node managed by the KiranaUI C/Zig rendering engine.
+##
+## Tracks child nodes, registered FFI callback IDs, and disposal hooks so that
+## `clear()` and `destroy()` release all Kirana-side handlers without leaking callbacks.
 class Node:
+    ## Wraps an existing native node handle ID belonging to `app_ctx`.
+    ##
+    ## @param app_ctx: Owning `App` instance providing the FFI library, handle, and callback registry.
+    ## @param node_id: Positive integer node ID returned by `kui_node_create` or lookup APIs.
     def __init__(app_ctx, node_id: int):
         self.app = app_ctx
         self.id = node_id
@@ -12,10 +24,15 @@ class Node:
         self._children = []
         self._cleanups = []
 
+    ## Registers a zero-argument cleanup callback invoked when this node's handles are released.
+    ##
+    ## @param fn: Cleanup callback executed during `release_handles()`, `clear()`, or `destroy()`.
+    ## @returns This `Node` instance for method chaining.
     def on_dispose(fn):
         self._cleanups.append(fn)
         return self
 
+    ## Recursively runs disposal cleanups and unregisters all FFI event callbacks for this subtree.
     def release_handles():
         for ch in self._children:
             ch.release_handles()
@@ -28,91 +45,181 @@ class Node:
                 self.app.registry.handlers.remove(cid)
         self._cb_ids.clear()
 
+    ## Sets the text label or input value of this node.
+    ##
+    ## @param value: UTF-8 text string to display or assign.
+    ## @returns This `Node` instance for method chaining.
     def text(value: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_text", self.app.handle, self.id, value)
         return self
 
+    ## Sets the placeholder text displayed when an input or textarea node is empty.
+    ##
+    ## @param value: Placeholder string.
+    ## @returns This `Node` instance for method chaining.
     def placeholder(value: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_placeholder", self.app.handle, self.id, value)
         return self
 
+    ## Assigns a test automation identifier (`test_id`) queryable via `App.find_by_test_id()`.
+    ##
+    ## @param tid: Unique test identifier string.
+    ## @returns This `Node` instance for method chaining.
     def test_id(tid: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_test_id", self.app.handle, self.id, tid)
         return self
 
+    ## Sets the inline `<svg>` XML markup rendered by an SVG node.
+    ##
+    ## @param xml: SVG XML document string.
+    ## @returns This `Node` instance for method chaining.
     def svg(xml: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_svg", self.app.handle, self.id, xml)
         return self
 
+    ## Loads a raster image file from disk into an image node.
+    ##
+    ## @param path: Filesystem path to the image asset.
+    ## @returns `true` if the native engine successfully decoded and loaded the image, else `false`.
     def load_image(path: str) -> bool:
         return call_ptr_i64_cstr_i64(self.app.lib, "kui_node_load_image", self.app.handle, self.id, path) == 1
 
+    ## Uploads a raw RGBA pixel buffer frame into an image, canvas, or video node.
+    ##
+    ## Calls `kui_media_prepare` with `(width, height)` before copying `rgba_buf` via `kui_media_upload_rgba`.
+    ##
+    ## @param rgba_buf: Byte buffer containing `width * height * 4` packed RGBA8 bytes.
+    ## @param width: Frame width in pixels.
+    ## @param height: Frame height in pixels.
+    ## @returns `true` if both preparation and RGBA upload succeeded, otherwise `false`.
     def upload_frame(rgba_buf, width: int, height: int) -> bool:
         if call_ptr_i64_i64_i64(self.app.lib, "kui_media_prepare", self.app.handle, self.id, width, height) != 1:
             return false
         return call_ptr_buf_i64(self.app.lib, "kui_media_upload_rgba", self.app.handle, rgba_buf) == 1
 
+    ## Sets the native viewport zoom percentage and pan offset for a media node.
+    ##
+    ## @param zoom_pct: Zoom percentage (e.g. `100` for 100%, `200` for 2x zoom).
+    ## @param pan_x: Horizontal pan offset in pixels (default `0`).
+    ## @param pan_y: Vertical pan offset in pixels (default `0`).
+    ## @returns This `Node` instance for method chaining.
     def set_media_transform(zoom_pct: int, pan_x: int = 0, pan_y: int = 0):
         packed = (pan_x + 10000) * 65536 + (pan_y + 10000)
         call_ptr_i64_i64_i64(self.app.lib, "kui_media_set_transform", self.app.handle, self.id, zoom_pct, packed)
         return self
 
+    ## Reads the current native zoom percentage of a media node.
+    ##
+    ## @returns Current zoom percentage integer.
     def get_media_zoom() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 0)
 
+    ## Reads the current horizontal pan offset of a media node in pixels.
+    ##
+    ## @returns Current horizontal pan offset in pixels.
     def get_media_pan_x() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 1)
 
+    ## Reads the current vertical pan offset of a media node in pixels.
+    ##
+    ## @returns Current vertical pan offset in pixels.
     def get_media_pan_y() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 2)
 
+    ## Reads the current UTF-8 text content of this node from the native engine.
+    ##
+    ## @returns Current text string stored on the node.
     def get_text() -> str:
         return call_ptr_i64_cstr_ret(self.app.lib, "kui_node_get_text", self.app.handle, self.id)
 
+    ## Applies inline CSS rules to this node's default visual state.
+    ##
+    ## @param css: Inline CSS declarations string (supports `var(--token)` theme variables).
+    ## @returns This `Node` instance for method chaining.
     def style(css: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_style", self.app.handle, self.id, css)
         return self
 
+    ## Sets inline CSS override rules applied while the pointer hovers over this node.
+    ##
+    ## @param css: Inline CSS declarations string for hover state.
+    ## @returns This `Node` instance for method chaining.
     def hover_style(css: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_hover_style", self.app.handle, self.id, css)
         return self
 
+    ## Sets inline CSS override rules applied while this node is actively pressed.
+    ##
+    ## @param css: Inline CSS declarations string for active/pressed state.
+    ## @returns This `Node` instance for method chaining.
     def active_style(css: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_active_style", self.app.handle, self.id, css)
         return self
 
+    ## Sets inline CSS override rules applied while this node holds keyboard focus.
+    ##
+    ## @param css: Inline CSS declarations string for focus state.
+    ## @returns This `Node` instance for method chaining.
     def focus_style(css: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_focus_style", self.app.handle, self.id, css)
         return self
 
+    ## Sets the numeric value of a stateful control (checkbox, toggle, radio, slider, progress).
+    ##
+    ## @param val: Integer value (`0`/`1` for booleans, or numeric position within range).
+    ## @returns This `Node` instance for method chaining.
     def set_value(val: int):
         call_ptr_i64_i64(self.app.lib, "kui_node_set_value", self.app.handle, self.id, val)
         return self
 
+    ## Reads the current numeric value of a stateful control node.
+    ##
+    ## @returns Current integer value stored on the node.
     def get_value() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_value", self.app.handle, self.id, 0)
 
+    ## Configures the minimum and maximum integer bounds of a slider or progress node.
+    ##
+    ## @param min_val: Inclusive minimum bound.
+    ## @param max_val: Inclusive maximum bound.
+    ## @returns This `Node` instance for method chaining.
     def set_range(min_val: int, max_val: int):
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_set_range", self.app.handle, self.id, min_val, max_val)
         return self
 
+    ## Configures boolean behavioral flags on an interactive input node.
+    ##
+    ## @param disabled: When `true`, disables user interaction (default `false`).
+    ## @param password: When `true`, masks entered text characters (default `false`).
+    ## @returns This `Node` instance for method chaining.
     def flags(disabled: bool = false, password: bool = false):
         d = 1 if disabled else 0
         p = 1 if password else 0
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_set_flags", self.app.handle, self.id, d, p)
         return self
 
+    ## Appends a child `Node` or `Element` (unwrapped via `.node()`) to this node.
+    ##
+    ## @param child: Child `Node` or `Element` instance to append.
+    ## @returns This `Node` instance for method chaining.
     def add(child):
         target = child.node() if type(child) != "Node" else child
         self._children.append(target)
         call_ptr_i64_i64(self.app.lib, "kui_node_append", self.app.handle, self.id, target.id)
         return self
 
+    ## Detaches a specific child `Node` or `Element` from this node's native children list.
+    ##
+    ## @param child: Child `Node` or `Element` to remove.
+    ## @returns This `Node` instance for method chaining.
     def remove(child):
         target = child.node() if type(child) != "Node" else child
         call_ptr_i64_i64(self.app.lib, "kui_node_remove", self.app.handle, self.id, target.id)
         return self
 
+    ## Releases handles for all tracked child nodes and removes all children in the native engine.
+    ##
+    ## @returns This `Node` instance for method chaining.
     def clear():
         for ch in self._children:
             ch.release_handles()
@@ -120,85 +227,147 @@ class Node:
         call_ptr_i64_i64(self.app.lib, "kui_node_clear", self.app.handle, self.id, 0)
         return self
 
+    ## Releases all callbacks/cleanups for this subtree and destroys the native node.
     def destroy():
         self.release_handles()
         call_ptr_i64_i64(self.app.lib, "kui_node_destroy", self.app.handle, self.id, 0)
 
+    ## Registers a click (`EVENT_CLICK`) event handler on this node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on click.
+    ## @returns This `Node` instance for method chaining.
     def on_click(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 1, cid)
         return self
 
+    ## Registers a hover (`EVENT_HOVER`) event handler on this node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on hover state change.
+    ## @returns This `Node` instance for method chaining.
     def on_hover(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 2, cid)
         return self
 
+    ## Registers a value/text change (`EVENT_CHANGE`) event handler on this node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` whenever the node's value changes.
+    ## @returns This `Node` instance for method chaining.
     def on_change(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 3, cid)
         return self
 
+    ## Marks or unmarks this node as a native frameless window drag region.
+    ##
+    ## @param enabled: `true` to allow dragging the OS window by clicking and dragging this node (default `true`).
+    ## @returns This `Node` instance for method chaining.
     def drag_region(enabled: bool = true):
         call_ptr_i64_i64(self.app.lib, "kui_node_set_drag_region", self.app.handle, self.id, 1 if enabled else 0)
         return self
 
+    ## Registers a context menu / right-click (`EVENT_CONTEXT_MENU`) event handler on this node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on context menu trigger.
+    ## @returns This `Node` instance for method chaining.
     def on_context_menu(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 8, cid)
         return self
 
+    ## Cuts the selected text from an input/textarea node to the clipboard and dispatches change callbacks.
+    ##
+    ## @returns This `Node` instance for method chaining.
     def cut():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 1)
         self.app.registry.dispatch_all()
         return self
 
+    ## Copies the selected text from an input/textarea node to the clipboard.
+    ##
+    ## @returns This `Node` instance for method chaining.
     def copy():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 2)
         return self
 
+    ## Pastes clipboard text into an input/textarea node and dispatches change callbacks.
+    ##
+    ## @returns This `Node` instance for method chaining.
     def paste():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 3)
         self.app.registry.dispatch_all()
         return self
 
+    ## Selects all text inside an input/textarea node.
+    ##
+    ## @returns This `Node` instance for method chaining.
     def select_all():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 4)
         return self
 
+    ## Clears all text inside an input/textarea node and dispatches change callbacks.
+    ##
+    ## @returns This `Node` instance for method chaining.
     def clear_text():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 5)
         self.app.registry.dispatch_all()
         return self
 
+    ## Registers a submit (`EVENT_SUBMIT`, e.g. Enter key) event handler on this node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on submission.
+    ## @returns This `Node` instance for method chaining.
     def on_submit(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 4, cid)
         return self
 
+    ## Returns the computed layout X coordinate of this node in logical pixels.
+    ##
+    ## @returns Left edge X coordinate after layout.
     def x() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_x", self.app.handle, self.id, 0)
 
+    ## Returns the computed layout Y coordinate of this node in logical pixels.
+    ##
+    ## @returns Top edge Y coordinate after layout.
     def y() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_y", self.app.handle, self.id, 0)
 
+    ## Returns the computed layout width of this node in logical pixels.
+    ##
+    ## @returns Node width in pixels after layout.
     def w() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_w", self.app.handle, self.id, 0)
 
+    ## Returns the computed layout height of this node in logical pixels.
+    ##
+    ## @returns Node height in pixels after layout.
     def h() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_h", self.app.handle, self.id, 0)
 
+    ## Sets the vertical scroll offset of a scroll container node.
+    ##
+    ## @param y: Vertical scroll offset in pixels.
+    ## @returns This `Node` instance for method chaining.
     def set_scroll(y: int):
         call_ptr_i64_i64(self.app.lib, "kui_node_set_scroll", self.app.handle, self.id, y)
         return self
 
+    ## Reads the current vertical scroll offset of a scroll container node.
+    ##
+    ## @returns Vertical scroll offset in pixels.
     def get_scroll() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_scroll", self.app.handle, self.id, 0)
 
+    ## Formats a human-readable debug string identifying this node by its native ID.
+    ##
+    ## @returns String in the form `"Node(id=<id>)"`.
     def __str__() -> str:
         return f"Node(id={self.id})"

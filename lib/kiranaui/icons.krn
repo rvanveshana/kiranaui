@@ -1,7 +1,23 @@
 # kirana: language=en
-# Built-in Lucide-style crisp vector SVG icon catalog (inherits CSS `color` via currentColor).
-# Developers can also pass ANY custom `<svg viewBox="...">...</svg>` string directly to Icon()!
+## kiranaui.icons — Built-in Lucide-style crisp vector SVG icon catalog.
+##
+## Every built-in icon uses `currentColor` so it inherits CSS `color` from its
+## node style. Callers may also pass any raw `<svg viewBox="...">...</svg>` string
+## directly through `get_icon()` or `Icon()`.
 
+## Resolves a built-in icon name to its `<svg>` XML markup string.
+##
+## Supports 45+ built-in Lucide-style icons (`home`, `sliders`, `layers`, `table`,
+## `bell`, `type`, `check`, `plus`, `minus`, `trash`, `search`, `sun`, `moon`,
+## `chevron_down`, `chevron_right`, `chevron_left`, `info`, `alert`, `x`, `star`,
+## `zap`, `user`, `minimize`, `maximize`, `restore`, `palette`, `bar_chart`, `play`,
+## `pause`, `volume`, `film`, `more`, `settings`, `sort`, `grid`, `columns`/`compare`,
+## `sparkles`/`ai`, `folder`/`folder_open`, `undo`, `redo`, `globe`, `download`,
+## `zoom_in`, `zoom_out`, `split`, `eye`, `image`, `refresh`, `filter`). If `name`
+## does not match a built-in key, `name` is returned verbatim so raw SVG strings work.
+##
+## @param name: Built-in icon identifier or raw `<svg>...</svg>` XML string.
+## @returns SVG markup string using `currentColor`, or `name` unchanged if unrecognized.
 def get_icon(name: str) -> str:
     if name == "home":
         return "<svg viewBox='0 0 24 24' stroke-width='2'><path d='M3 10 L12 3 L21 10 V20 H15 V14 H9 V20 H3 Z' fill='none' stroke='currentColor'/></svg>"

@@ -1,8 +1,7 @@
 # kirana: language=en
-# Advanced Navigation Controls inheriting from Element:
-#   - PageRouter: Zero-bloat lazy router — mounts ONLY the active page UI while preserving state!
-#   - TabBar: 4 modern variants ("pill", "underline", "boxed", "vertical") + icons, badges & closable tabs.
-#   - Breadcrumb & Pagination controls for enterprise dashboards.
+## Navigation components inheriting from `Element`:
+## `TabBar` (`"pill"`, `"underline"`, `"boxed"`, `"vertical"` with icons, badges, and closable tabs),
+## lazy-mounting `PageRouter`, and clickable `Breadcrumb` trails.
 
 from kiranaui.element import Element
 from kiranaui.layout import Row, Column, merge_css
@@ -41,7 +40,16 @@ def _bind_tab_item(app, btn, txt, ico, key, active_sig, variant: str):
 def _bind_close_tab(close_btn, key, on_close):
     close_btn.on_click(lambda ev, nid: on_close(key))
 
+## Multi-variant tab bar supporting icons, badges, reactive active state, and optional close buttons.
 class TabBar(Element):
+    ## Initializes a `TabBar` bound to `active_sig`.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param items: List of tab dicts containing `"key"`, `"label"`, and optional `"icon"` and `"badge"`.
+    ## @param active_sig: Reactive `Signal` storing the active tab key.
+    ## @param variant: Visual layout style (`"pill"`, `"underline"`, `"boxed"`, or `"vertical"`).
+    ## @param closable: When `true` and `on_close` is set, displays a close icon on each tab.
+    ## @param on_close: Optional callback `(key)` invoked when a tab's close button is clicked.
+    ## @param css: Optional extra CSS merged into the outer tab bar container.
     def __init__(app, items, active_sig, variant: str = "pill", closable: bool = false, on_close = none, css: str = ""):
         self.items = items
         self.active_sig = active_sig
@@ -83,7 +91,13 @@ class TabBar(Element):
             _bind_tab_item(app, tbtn, txt_node, ico_node, key, active_sig, variant)
             self.add(tbtn)
 
+## Lazy page router that mounts only the active route and destroys previous page trees on navigation.
 class PageRouter(Element):
+    ## Initializes a `PageRouter` observing `route_sig` against `routes`.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param route_sig: Reactive `Signal` holding the active route key string.
+    ## @param routes: List of `[route_key, builder_fn]` pairs where `builder_fn()` returns a page element/node.
+    ## @param css: Optional extra CSS merged into the router host container (default `"flex: 1;"`).
     def __init__(app, route_sig, routes, css: str = "flex: 1;"):
         self.route_sig = route_sig
         self._routes = routes
@@ -93,10 +107,14 @@ class PageRouter(Element):
         super.__init__(app, host)
         self.track_effect(lambda: self.sync_route())
 
+    ## Forces the currently active route to unmount and remount fresh from its builder function.
+    ## @returns `none`.
     def reload():
         self._mounted_key[0] = ""
         self.sync_route()
 
+    ## Reactive effect callback that tears down the previous page and lazily mounts the active route.
+    ## @returns `none`.
     def sync_route():
         key = str(self.route_sig.get())
         if key == self._mounted_key[0] and self._mounted_page[0] is not none:
@@ -123,7 +141,13 @@ class PageRouter(Element):
                     self._mounted_page[0] = page
                 return
 
+## Horizontal hierarchical breadcrumb trail with clickable ancestor segments.
 class Breadcrumb(Element):
+    ## Initializes a `Breadcrumb` row separated by right chevrons.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param items: Ordered list of `[key, label]` pairs; the final entry renders bold as the current location.
+    ## @param on_navigate: Optional callback `(key)` invoked when any non-final crumb is clicked.
+    ## @param css: Optional extra CSS merged into the breadcrumb row container.
     def __init__(app, items, on_navigate = none, css: str = ""):
         row = Row(app, [], merge_css("gap: 6px; align-items: center;", css))
         super.__init__(app, row)

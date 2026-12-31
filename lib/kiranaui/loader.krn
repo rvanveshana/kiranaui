@@ -1,7 +1,9 @@
 # kirana: language=en
-# Automatic cross-OS KiranaUI native engine library resolver.
-# Finds `kiranaui.dll` / `libkiranaui.so` / `libkiranaui.dylib` automatically next to
-# the executable, in CWD, or in zig-out/bin without requiring CLI DLL arguments.
+## kiranaui.loader — Automatic cross-OS KiranaUI native engine library resolver.
+##
+## Locates and loads `kiranaui.dll` (Windows), `libkiranaui.so` (Linux), or
+## `libkiranaui.dylib` (macOS) automatically from common project, distribution,
+## and `zig-out` directories without requiring explicit CLI paths.
 
 from kirana.ffi import open as ffi_open
 
@@ -9,11 +11,26 @@ def _has_lib_ext(s: str) -> bool:
     low = s.lower()
     return low.find(".dll") >= 0 or low.find(".so") >= 0 or low.find(".dylib") >= 0
 
+## Checks whether a constructor argument looks like a native shared library path.
+##
+## Used by `App.__init__` to distinguish legacy `(lib_path, title, ...)` calls from
+## modern `(title, width, height, ...)` calls.
+##
+## @param arg: Argument value to test.
+## @returns `true` if `arg` is a string containing `.dll`, `.so`, or `.dylib`; otherwise `false`.
 def is_library_path_arg(arg) -> bool:
     if type(arg) != "str":
         return false
     return _has_lib_ext(arg)
 
+## Opens the native KiranaUI shared library via FFI.
+##
+## Probes `explicit_path` first when non-empty, then searches standard relative
+## paths across Windows (`.dll`), Linux (`.so`), and macOS (`.dylib`).
+##
+## @param explicit_path: Optional explicit filesystem path to the native library.
+## @returns Non-negative FFI library handle from `kirana.ffi.open`.
+## @raises str: When none of the candidate shared library paths can be opened.
 def open_kiranaui_library(explicit_path: str = "") -> int:
     candidates = []
     if explicit_path != "":

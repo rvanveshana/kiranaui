@@ -1,12 +1,21 @@
 # kirana: language=en
-# Menus (with cascading Submenus), IconButton, Tooltip & Right-Click ContextMenu
-# inheriting from Element.
+## Desktop menu and chrome interaction widgets inheriting from `Element`:
+## `IconButton`, `Tooltip`, `MenuBar` (with cascading submenus), and `ContextMenu`.
 
 from kiranaui.element import Element
 from kiranaui.layout import Row, Column, Divider, merge_css
 from kiranaui.feedback import Text, Icon
 
+## Square icon-only button supporting `"ghost"`, `"secondary"`, and `"primary"` visual tones.
 class IconButton(Element):
+    ## Initializes an `IconButton` with hover/active feedback and optional click handler.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param icon_name: Built-in icon name or inline SVG markup.
+    ## @param on_click: Optional zero-argument click callback.
+    ## @param size: Outer button width and height in pixels (default `34`).
+    ## @param icon_size: Inner icon width and height in pixels (default `16`).
+    ## @param tone: Color style (`"ghost"`, `"secondary"`, or `"primary"`).
+    ## @param css: Optional extra CSS merged onto the button box.
     def __init__(app, icon_name: str, on_click = none, size: int = 34, icon_size: int = 16, tone: str = "ghost", css: str = ""):
         bg = "var(--accent)" if tone == "primary" else ("var(--surface-2)" if tone == "secondary" else "transparent")
         fg = "#ffffff" if tone == "primary" else "var(--text)"
@@ -19,7 +28,12 @@ class IconButton(Element):
             box.on_click(lambda ev, nid: on_click())
         super.__init__(app, box)
 
+## Wrapper element that displays a floating dark tooltip bubble when its child is hovered.
 class Tooltip(Element):
+    ## Initializes a `Tooltip` around `child` displaying `tip_text` on hover and hiding on click.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param child: Child `Element` or `Node` to wrap and attach hover/click listeners to.
+    ## @param tip_text: Text rendered inside the floating tooltip bubble.
     def __init__(app, child, tip_text: str):
         self._tip_text = tip_text
         self._shown = app.signal(false)
@@ -113,7 +127,11 @@ def _render_menubar_dropdown(app, menus, idx: int, active_idx, sub_items_sig, su
         return wrap
     return main_panel
 
+## Horizontal desktop menu bar with clickable triggers, dropdown panels, and cascading submenus.
 class MenuBar(Element):
+    ## Initializes a `MenuBar` from a list of menu specifications.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param menus: List of menu dicts, each containing `"label"` and an `"items"` list of item dicts.
     def __init__(app, menus):
         self.menus = menus
         self.active_idx = app.signal(-1)
@@ -126,6 +144,10 @@ class MenuBar(Element):
             bar.add(_bind_menubar_trigger(app, idx, m["label"], self.active_idx))
             idx = idx + 1
 
+    ## Rebuilds the dropdown and submenu overlay inside `host` whenever menu selection signals change.
+    ## @param host: Full-screen overlay container node created by `overlay_host()`.
+    ## @param mounted: Single-element list holding the previously mounted dropdown node for disposal.
+    ## @returns `none`.
     def sync_overlay(host, mounted):
         prev = mounted[0]
         if prev is not none:
@@ -142,10 +164,14 @@ class MenuBar(Element):
             host.add(panel)
             mounted[0] = panel
 
+    ## Closes any currently open dropdown menu and cascading submenu.
+    ## @returns `none`.
     def close_all():
         self.sub_items.set(none)
         self.active_idx.set(-1)
 
+    ## Creates and wires the full-window overlay container that hosts active dropdown panels.
+    ## @returns Overlay box `Node` to be added at the top level of the application layout.
     def overlay_host():
         host = self.app.box("position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 140;")
         host.on_click(lambda ev, nid: self.close_all())
@@ -153,7 +179,12 @@ class MenuBar(Element):
         self.track_effect(lambda: self.sync_overlay(host, mounted))
         return host
 
+## Positioned right-click popup context menu overlay with backdrop click dismissal.
 class ContextMenu(Element):
+    ## Initializes a hidden `ContextMenu` overlay populated with `items`.
+    ## @param app: Active KiranaUI `App` instance.
+    ## @param items: List of item dicts (`label`, optional `icon`, `shortcut`, `on_click`, `test_id`, or `sep`).
+    ## @param test_id: Test identifier attached to the backdrop node (default `"context-menu"`).
     def __init__(app, items, test_id: str = "context-menu"):
         self._items = items
         self.open_sig = app.signal(false)
@@ -171,6 +202,8 @@ class ContextMenu(Element):
         self.add(self._card)
         self.track_effect(lambda: self.sync_state())
 
+    ## Reactive effect callback synchronizing visibility and `(x, y)` coordinates of the menu card.
+    ## @returns `none`.
     def sync_state():
         if self.open_sig.get():
             self.root.style("display: flex; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 160;")
@@ -178,17 +211,27 @@ class ContextMenu(Element):
         else:
             self.root.style("display: none;")
 
+    ## Returns whether the context menu is currently visible.
+    ## @returns `true` if open, `false` otherwise.
     def is_open() -> bool:
         return self.open_sig.get()
 
+    ## Opens the context menu at its last configured coordinates.
+    ## @returns `self` for method chaining.
     def show():
         self.open_sig.set(true)
         return self
 
+    ## Hides the context menu overlay.
+    ## @returns `self` for method chaining.
     def hide():
         self.open_sig.set(false)
         return self
 
+    ## Positions the context menu at `(x, y)` in pixels and shows it.
+    ## @param x: Horizontal offset in pixels from the left edge.
+    ## @param y: Vertical offset in pixels from the top edge.
+    ## @returns `self` for method chaining.
     def open_at(x: int, y: int):
         self._pos_x.set(x)
         self._pos_y.set(y)

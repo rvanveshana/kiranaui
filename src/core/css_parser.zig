@@ -68,9 +68,47 @@ fn parseEdges(raw: []const u8) ?Edges {
     };
 }
 
+fn nextParenToken(s: []const u8, pos: *usize) ?[]const u8 {
+    while (pos.* < s.len and (s[pos.*] == ' ' or s[pos.*] == '\t')) pos.* += 1;
+    if (pos.* >= s.len) return null;
+    const start = pos.*;
+    var depth: usize = 0;
+    while (pos.* < s.len) : (pos.* += 1) {
+        const ch = s[pos.*];
+        if (ch == '(') {
+            depth += 1;
+        } else if (ch == ')' and depth > 0) {
+            depth -= 1;
+        } else if (depth == 0 and (ch == ' ' or ch == '\t')) {
+            break;
+        }
+    }
+    return s[start..pos.*];
+}
+
+fn nextParenCommaSegment(s: []const u8, pos: *usize) ?[]const u8 {
+    if (pos.* > s.len) return null;
+    if (pos.* == s.len) return null;
+    const start = pos.*;
+    var depth: usize = 0;
+    while (pos.* < s.len) : (pos.* += 1) {
+        const ch = s[pos.*];
+        if (ch == '(') {
+            depth += 1;
+        } else if (ch == ')' and depth > 0) {
+            depth -= 1;
+        } else if (depth == 0 and ch == ',') {
+            const seg = s[start..pos.*];
+            pos.* += 1;
+            return seg;
+        }
+    }
+    return s[start..pos.*];
+}
+
 fn parseBorderShorthand(val: []const u8, vars: ?VarLookup, out_w: *f32, out_c: *Color) void {
-    var it = std.mem.tokenizeAny(u8, val, " \t");
-    while (it.next()) |tok| {
+    var pos: usize = 0;
+    while (nextParenToken(val, &pos)) |tok| {
         const resolved = resolveVar(tok, vars);
         if (Color.parseCss(resolved)) |c| {
             out_c.* = c;
@@ -108,12 +146,19 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
     } else if (std.ascii.eqlIgnoreCase(prop, "overflow") or std.ascii.eqlIgnoreCase(prop, "overflow-y")) {
         if (std.ascii.eqlIgnoreCase(val, "scroll") or std.ascii.eqlIgnoreCase(val, "auto")) style.overflow = .scroll else if (std.ascii.eqlIgnoreCase(val, "hidden")) style.overflow = .hidden else style.overflow = .visible;
     } else if (std.ascii.eqlIgnoreCase(prop, "grid-template-columns") or std.ascii.eqlIgnoreCase(prop, "grid-columns")) {
-        if (std.fmt.parseInt(u16, val, 10)) |cols| {
-            style.grid_columns = cols;
+        if (val.len > 8 and std.ascii.startsWithIgnoreCase(val, "repeat(") and val[val.len - 1] == ')') {
+            const inner = std.mem.trim(u8, val[7 .. val.len - 1], " \t");
+            const comma = std.mem.indexOfScalar(u8, inner, ',') orelse inner.len;
+            const n_str = std.mem.trim(u8, inner[0..comma], " \t");
+            if (std.fmt.parseInt(u16, n_str, 10)) |cols| {
+                if (cols > 0) style.grid_columns = cols;
+            } else |_| {}
+        } else if (std.fmt.parseInt(u16, val, 10)) |cols| {
+            if (cols > 0) style.grid_columns = cols;
         } else |_| {
             var count: u16 = 0;
-            var it = std.mem.tokenizeAny(u8, val, " \t");
-            while (it.next() != null) count += 1;
+            var pos: usize = 0;
+            while (nextParenToken(val, &pos) != null) count += 1;
             if (count > 0) style.grid_columns = count;
         }
     } else if (std.ascii.eqlIgnoreCase(prop, "gap")) {
@@ -168,10 +213,11 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
         if (std.fmt.parseFloat(f32, val)) |v| style.flex_shrink = v else |_| {}
     } else if (std.ascii.eqlIgnoreCase(prop, "background") or std.ascii.eqlIgnoreCase(prop, "background-color")) {
         if (std.mem.startsWith(u8, val, "linear-gradient(") and val[val.len - 1] == ')') {
-            var it = std.mem.splitScalar(u8, val[16 .. val.len - 1], ',');
+            const inner = val[16 .. val.len - 1];
+            var pos: usize = 0;
             var c1: ?Color = null;
             var c2: ?Color = null;
-            while (it.next()) |seg| {
+            while (nextParenCommaSegment(inner, &pos)) |seg| {
                 const col_str = resolveVar(std.mem.trim(u8, seg, " \t"), vars);
                 if (Color.parseCss(col_str)) |parsed| {
                     if (c1 == null) c1 = parsed else c2 = parsed;
@@ -204,8 +250,8 @@ fn applyDeclaration(style: *Style, prop: []const u8, val: []const u8, vars: ?Var
     } else if (std.ascii.eqlIgnoreCase(prop, "box-shadow")) {
         var nums: [3]f32 = .{ 0, 0, 0 };
         var ncount: usize = 0;
-        var it = std.mem.tokenizeAny(u8, val, " \t");
-        while (it.next()) |tok| {
+        var pos: usize = 0;
+        while (nextParenToken(val, &pos)) |tok| {
             const resolved = resolveVar(tok, vars);
             if (Color.parseCss(resolved)) |c| {
                 style.shadow.color = c;

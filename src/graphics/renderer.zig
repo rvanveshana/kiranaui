@@ -30,19 +30,7 @@ pub fn renderTree(tree: *const Tree, fonts: *FontEngine, surf: *Surface) void {
     var overlays: [32]NodeId = undefined;
     var ov_count: usize = 0;
     tree.collectOverlays(tree.root, &overlays, &ov_count);
-    // Insertion sort by z_index ascending so higher z_index paints last (on top)
-    var i: usize = 1;
-    while (i < ov_count) : (i += 1) {
-        const key_id = overlays[i];
-        const key_z = if (tree.getConst(key_id)) |n| n.computed.z_index else 0;
-        var j: usize = i;
-        while (j > 0) : (j -= 1) {
-            const prev_z = if (tree.getConst(overlays[j - 1])) |n| n.computed.z_index else 0;
-            if (prev_z <= key_z) break;
-            overlays[j] = overlays[j - 1];
-        }
-        overlays[j] = key_id;
-    }
+    tree.sortOverlaysByZ(overlays[0..ov_count]);
     for (overlays[0..ov_count]) |oid| {
         renderNode(tree, fonts, oid, surf, viewport, true);
     }

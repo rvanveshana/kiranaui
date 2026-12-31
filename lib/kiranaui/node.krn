@@ -227,6 +227,16 @@ class Node:
         call_ptr_i64_i64(self.app.lib, "kui_node_clear", self.app.handle, self.id, 0)
         return self
 
+    ## Releases handles and destroys all child subtrees in the native engine so slots recycle immediately.
+    ##
+    ## @returns This `Node` instance for method chaining.
+    def clear_destroy():
+        for ch in self._children:
+            ch.release_handles()
+        self._children.clear()
+        call_ptr_i64_i64(self.app.lib, "kui_node_clear_destroy", self.app.handle, self.id, 0)
+        return self
+
     ## Releases all callbacks/cleanups for this subtree and destroys the native node.
     def destroy():
         self.release_handles()

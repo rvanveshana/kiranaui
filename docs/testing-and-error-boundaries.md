@@ -118,17 +118,11 @@ assert_true(app.live_node_count() <= base_nodes + 6)
 ### Running Built-In Test Suites
 
 ```powershell
-# 1. Native Zig engine unit tests (layout, CSS, fonts, SVG, PNG, inspector — 0 leaks)
+# 1. Native Zig engine unit tests (layout, CSS, UTF-8 editing, fonts, SVG, PNG, inspector — 0 leaks)
 zig build test --summary all
 
-# 2. KiranaLang KiranaUI test suites
-$env:KIRANA_LIB_DIRS = "$PWD\lib;$PWD\examples\studio_app"
-kirana test tests/reactive_test.krn
-kirana test tests/lifecycle_test.krn
-kirana test tests/controls_test.krn
-kirana test tests/charts_test.krn
-kirana test tests/media_test.krn
-kirana test tests/gallery_headless_test.krn
+# 2. All 8 KiranaLang test suites (zero manual KIRANA_LIB_DIRS needed!)
+kirana test
 ```
 
 ---
@@ -181,8 +175,8 @@ with App("Resilient Studio", 960, 640, "dark") as app:
 Desktop editors and studio tools must guard against accidental data loss when a user clicks the window close button (`X`), presses `Alt+F4`, or selects **File -> Exit**.
 
 Register an interceptor with **`app.on_close_request(handler)`**:
-- Intercepts **both** OS close signals (`WM_CLOSE` / window caption close) and programmatic `app.close_window()` calls.
-- When the window is safe to close (or after the user confirms), call **`app.force_close()`** to bypass the interceptor and exit cleanly.
+- Intercepts **both** OS close signals (`WM_CLOSE` / window caption close) and programmatic `app.close_window()` calls — keeping the native window open so confirmation dialogs can render and respond cleanly.
+- When the window is safe to close (or after the user confirms), call **`app.force_close()`** to bypass the interceptor and exit immediately.
 
 ```kirana
 from kiranaui import App

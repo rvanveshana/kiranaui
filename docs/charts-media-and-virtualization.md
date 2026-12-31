@@ -175,7 +175,7 @@ pie = PieChart(app, "OS Share", [("Win", 48, "#6366f1"), ("Linux", 28, "#10b981"
 
 ### `Image`
 
-Decodes PNG, JPEG, BMP, and GIF images natively via embedded `stb_image`, or renders raw RGBA8 byte buffers directly from memory (e.g., cameras, AI diffusion models, photo decoders):
+Decodes PNG, JPEG, BMP, and GIF images natively via embedded `stb_image` (with full UTF-8 / Kannada path support via `_wfopen` on Windows), or renders raw RGBA8 byte buffers directly from memory (e.g., cameras, AI pipelines, photo decoders). Destroyed image nodes immediately free their `media_rgba` backing memory:
 
 ```kirana
 Image(app, path: str = "", css: str = "width: 100%; height: 200px; border-radius: 10px;")

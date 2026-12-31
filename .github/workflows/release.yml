@@ -30,15 +30,20 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-      - name: Build Native Core & Package Kirana Library
+      - name: Build & Test Native Core + Package Kirana Library
         shell: bash
         run: |
           set -euo pipefail
-          zig build -Doptimize=ReleaseSafe
-          mkdir -p dist/pkg
+          zig build -Doptimize=ReleaseSafe -Dcpu=baseline
+          zig build test --summary all
+          mkdir -p dist/pkg/include
           cp -r lib dist/pkg/
-          cp -r zig-out/lib/* dist/pkg/ 2>/dev/null || true
-          cp -r zig-out/bin/* dist/pkg/ 2>/dev/null || true
+          cp -r cli dist/pkg/
+          cp include/kiranaui.h dist/pkg/include/
+          cp zig-out/lib/*.so dist/pkg/ 2>/dev/null || true
+          cp zig-out/lib/*.a dist/pkg/ 2>/dev/null || true
+          cp zig-out/lib/*.lib dist/pkg/ 2>/dev/null || true
+          cp zig-out/bin/*.dll dist/pkg/ 2>/dev/null || true
           cp README.md kirana.json dist/pkg/ 2>/dev/null || true
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             pwsh -NoProfile -Command "Compress-Archive -Path dist/pkg/* -DestinationPath dist/kiranaui-${{ matrix.target }}.zip -Force"
@@ -56,7 +61,7 @@ jobs:
   publish:
     needs: [package]
     runs-on: ubuntu-latest
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    if: success() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,7 +77,7 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
           DISPLAY_NAME: KiranaUI
-          TAGLINE: Lightweight, reactive, GPU-accelerated native desktop UI framework for KiranaLang.
+          TAGLINE: Lightweight, reactive, OS-independent native desktop UI framework for KiranaLang.
           DOCS_URL: https://rvanveshana.github.io/kiranaui/latest/
         run: |
           set -euo pipefail

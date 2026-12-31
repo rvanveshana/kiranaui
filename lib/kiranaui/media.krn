@@ -4,7 +4,7 @@
 
 from kirana.buffers import bytes_alloc, set as buf_set
 from kiranaui.element import Element
-from kiranaui.layout import Column, Row, Card, merge_css
+from kiranaui.layout import Row, Card, merge_css
 from kiranaui.inputs import Slider, Button
 from kiranaui.feedback import Text, Heading, Badge
 from kiranaui.menus import IconButton

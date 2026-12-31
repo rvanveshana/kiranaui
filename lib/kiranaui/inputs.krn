@@ -55,7 +55,8 @@ def Button(app, label, on_click = none, variant: str = "primary", css: str = "",
         lbl = app.text("", f"font-size: 14px; font-weight: bold; color: {col};")
         t = type(label)
         if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
-            app.effect(lambda: lbl.text(str(read_reactive(label))))
+            lbl_eff = app.effect(lambda: lbl.text(str(read_reactive(label))))
+            n.on_dispose(lambda: lbl_eff.dispose())
         else:
             lbl.text(str(label))
         n.add(lbl)
@@ -70,7 +71,8 @@ def Button(app, label, on_click = none, variant: str = "primary", css: str = "",
         n.active_style(active)
     t = type(label)
     if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
-        app.effect(lambda: n.text(str(read_reactive(label))))
+        btn_eff = app.effect(lambda: n.text(str(read_reactive(label))))
+        n.on_dispose(lambda: btn_eff.dispose())
     else:
         n.text(str(label))
     if on_click is not none:
@@ -96,7 +98,8 @@ def Input(app, value_sig, placeholder: str = "", on_submit = none, password: boo
         n.placeholder(placeholder)
     if password:
         n.flags(false, true)
-    app.effect(lambda: n.text(str(value_sig.get())))
+    eff = app.effect(lambda: n.text(str(value_sig.get())))
+    n.on_dispose(lambda: eff.dispose())
     n.on_change(lambda ev, nid: value_sig.set(n.get_text()))
     if on_submit is not none:
         n.on_submit(lambda ev, nid: on_submit(n.get_text()))
@@ -116,7 +119,8 @@ def TextArea(app, value_sig, placeholder: str = "", css: str = ""):
     n = app.textarea(merge_css(base, css))
     if placeholder != "":
         n.placeholder(placeholder)
-    app.effect(lambda: n.text(str(value_sig.get())))
+    eff = app.effect(lambda: n.text(str(value_sig.get())))
+    n.on_dispose(lambda: eff.dispose())
     n.on_change(lambda ev, nid: value_sig.set(n.get_text()))
     return n
 
@@ -141,7 +145,8 @@ def NumberInput(app, value_sig, min_val: int = 0, max_val: int = 100, step: int 
     dec = Button(app, "-", lambda: _step_num(value_sig, 0 - step, min_val, max_val), "secondary", "width: 34px; height: 34px; padding: 0px;")
     inc = Button(app, "+", lambda: _step_num(value_sig, step, min_val, max_val), "secondary", "width: 34px; height: 34px; padding: 0px;")
     val_lbl = app.text("", "min-width: 48px; text-align: center; font-size: 14px; font-weight: bold; color: var(--text);")
-    app.effect(lambda: val_lbl.text(str(value_sig.get())))
+    eff = app.effect(lambda: val_lbl.text(str(value_sig.get())))
+    val_lbl.on_dispose(lambda: eff.dispose())
     return Row(app, [dec, val_lbl, inc], merge_css("gap: 6px; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px;", css))
 
 ## Creates a two-way reactive checkbox control.
@@ -153,7 +158,8 @@ def NumberInput(app, value_sig, min_val: int = 0, max_val: int = 100, step: int 
 ## @returns Configured checkbox `Node`.
 def Checkbox(app, checked_sig, label: str = "", css: str = ""):
     n = app.checkbox(label, merge_css("font-size: 14px; color: var(--text);", css))
-    app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
+    eff = app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
+    n.on_dispose(lambda: eff.dispose())
     n.on_change(lambda ev, nid: checked_sig.set(n.get_value() != 0))
     return n
 
@@ -166,12 +172,14 @@ def Checkbox(app, checked_sig, label: str = "", css: str = ""):
 ## @returns Configured toggle `Node`.
 def Toggle(app, checked_sig, label: str = "", css: str = ""):
     n = app.toggle(label, merge_css("font-size: 14px; color: var(--text);", css))
-    app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
+    eff = app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
+    n.on_dispose(lambda: eff.dispose())
     n.on_change(lambda ev, nid: checked_sig.set(n.get_value() != 0))
     return n
 
 def _bind_radio(app, rnode, key, active_sig):
-    app.effect(lambda: rnode.set_value(1 if active_sig.get() == key else 0))
+    eff = app.effect(lambda: rnode.set_value(1 if active_sig.get() == key else 0))
+    rnode.on_dispose(lambda: eff.dispose())
     rnode.on_change(lambda ev, nid: active_sig.set(key))
 
 ## Creates a group of mutually exclusive reactive radio buttons.
@@ -204,7 +212,8 @@ def RadioGroup(app, options, active_sig, direction: str = "column", css: str = "
 ## @returns Configured slider `Node`.
 def Slider(app, value_sig, min_val: int = 0, max_val: int = 100, css: str = ""):
     n = app.slider(min_val, max_val, merge_css("height: 26px;", css))
-    app.effect(lambda: n.set_value(int(value_sig.get())))
+    eff = app.effect(lambda: n.set_value(int(value_sig.get())))
+    n.on_dispose(lambda: eff.dispose())
     n.on_change(lambda ev, nid: value_sig.set(n.get_value()))
     return n
 
@@ -235,7 +244,8 @@ def Select(app, options, value_sig, css: str = ""):
     wrap = Column(app, [], merge_css("gap: 4px;", css))
 
     trigger_lbl = app.text("", "flex: 1; font-size: 14px; color: var(--text);")
-    app.effect(lambda: trigger_lbl.text(_find_option_label(options, value_sig.get())))
+    lbl_eff = app.effect(lambda: trigger_lbl.text(_find_option_label(options, value_sig.get())))
+    trigger_lbl.on_dispose(lambda: lbl_eff.dispose())
 
     trigger = Row(app, [
         trigger_lbl,
@@ -251,6 +261,7 @@ def Select(app, options, value_sig, css: str = ""):
         ob.hover_style("background: var(--surface-hover);")
         _bind_select_option(app, ob, opt[0], value_sig, is_open)
         menu.add(ob)
-    app.effect(lambda: menu.style("display: flex; flex-direction: column; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; gap: 2px;" if is_open.get() else "display: none;"))
+    menu_eff = app.effect(lambda: menu.style("display: flex; flex-direction: column; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; gap: 2px;" if is_open.get() else "display: none;"))
+    menu.on_dispose(lambda: menu_eff.dispose())
     wrap.add(menu)
     return wrap

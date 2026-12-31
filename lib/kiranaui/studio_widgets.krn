@@ -115,7 +115,7 @@ class IconBtn(Element):
         super.__init__(app, box)
 
         if active_sig != none:
-            app.effect(lambda: self.sync_active(size))
+            self.track_effect(lambda: self.sync_active(size))
 
     ## Publishes this button's formatted tooltip string into `tooltip_sig` when configured.
     ## @returns `none`.
@@ -165,7 +165,7 @@ class CommandPalette(Element):
 
         self.results_box = app.box("flex-direction: column; gap: 4;")
         root.add(self.results_box)
-        app.effect(lambda: self.render_results())
+        self.track_effect(lambda: self.render_results())
 
     ## Submits the trimmed query to `on_semantic_search` when non-empty and closes the palette.
     ## @returns `none`.
@@ -176,13 +176,14 @@ class CommandPalette(Element):
             fn(q)
             self.open_sig.set(false)
 
+    def _bind_palette_row(row, action):
+        row.on_click(lambda ev, nid: self.exec_cmd(action))
+
     ## Re-renders up to 6 command rows matching the current `query` signal and disposes old row nodes.
     ## @returns `none`.
     def render_results():
         q = self.query.get().lower().strip()
-        self.results_box.clear()
-        for prev in self.item_nodes:
-            prev.destroy()
+        self.results_box.clear_destroy()
         self.item_nodes = []
 
         shown = 0
@@ -194,8 +195,7 @@ class CommandPalette(Element):
                 t = self.app.text(lbl, "font-size: 12; color: var(--text);")
                 sc = self.app.text(cmd["shortcut"], "font-size: 11; color: var(--text-muted);")
                 row.add(t).add(sc)
-                action = cmd["action"]
-                row.on_click(lambda ev, nid: self.exec_cmd(action))
+                self._bind_palette_row(row, cmd["action"])
                 self.results_box.add(row)
                 self.item_nodes.append(row)
                 shown = shown + 1

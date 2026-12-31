@@ -24,7 +24,12 @@ class Spinner(Element):
         cv = app.canvas(f"width: {size}px; height: {size}px; background: transparent;")
         super.__init__(app, cv)
         self.draw_frame(0)
-        app.on_tick(lambda: self.tick())
+        self._tick_fn = lambda: self.tick()
+        app.on_tick(self._tick_fn)
+
+    ## Detaches the spinner's frame tick callback when unmounted so idle CPU drops back to 0%.
+    def on_unmount():
+        self.app.off_tick(self._tick_fn)
 
     ## Advances the orbital phase every 90 ms while mounted and active.
     ## @returns `none`.
@@ -40,25 +45,34 @@ class Spinner(Element):
             self.draw_frame(self._phase)
         return none
 
+    def _dot_color(dist: int) -> str:
+        c = self.color.strip()
+        if c.length() == 7 and c[0] == 35:
+            aa = "ff" if dist == 0 else ("bf" if dist == 1 else ("85" if dist == 2 else ("52" if dist == 3 else "24")))
+            return c + aa
+        return c
+
     ## Renders the 8 orbital SDF circles for the given rotation phase into the canvas.
     ## @param phase: Current step index in `0..7` designating the brightest leading dot.
     ## @returns `none`.
     def draw_frame(phase: int):
         # 8-dot circular orbital loader (pure SDF Canvas, 0% CPU when hidden)
         pts = [
-            [500, 140], [755, 245], [860, 500], [755, 755],
-            [500, 860], [245, 755], [140, 500], [245, 245]
+            [500, 160], [740, 260], [840, 500], [740, 740],
+            [500, 840], [260, 740], [160, 500], [260, 260]
         ]
+        base_r = self.size // 9
+        if base_r < 2:
+            base_r = 2
         cmds = []
         i = 0
         while i < 8:
             dist = (i - phase + 8) % 8
-            alpha = "1.0" if dist == 0 else ("0.75" if dist == 1 else ("0.52" if dist == 2 else ("0.32" if dist == 3 else "0.14")))
-            rad = "110" if dist == 0 else ("95" if dist == 1 else "80")
+            rad = (base_r + 1) if dist == 0 else (base_r if dist == 1 else (base_r - 1 if base_r > 2 else 1))
             p = pts[i]
-            cmds.append("circle " + str(p[0]) + " " + str(p[1]) + " " + rad + " " + self.color + " " + alpha)
+            cmds.append("circle " + str(p[0]) + " " + str(p[1]) + " " + str(rad) + " " + self._dot_color(dist))
             i = i + 1
-        self.root.text("\n".join(cmds))
+        self.root.svg("; ".join(cmds))
 
 ## Configurable modal overlay dialog with backdrop dimming, dismiss controls, and click isolation.
 class ModalDialog(Element):
@@ -77,7 +91,6 @@ class ModalDialog(Element):
         self.open_sig = open_sig
         self.close_on_backdrop = close_on_backdrop
         self.dismissible = dismissible
-        self._inside_click = [false]
 
         hdr_items = [Heading(app, title, 16, "flex: 1;")]
         if dismissible:
@@ -95,7 +108,7 @@ class ModalDialog(Element):
             card_children.append(Row(app, footer_children, "gap: 8px; justify-content: flex-end; padding-top: 8px;"))
 
         dialog = Card(app, card_children, f"width: {width}px; padding: 18px; gap: 12px; box-shadow: 0px 18px 44px rgba(0, 0, 0, 0.6);")
-        dialog.on_click(lambda ev, nid: self.mark_inside())
+        dialog.on_click(lambda ev, nid: none)
 
         backdrop = app.box("display: none;")
         backdrop.test_id(test_id)
@@ -105,17 +118,9 @@ class ModalDialog(Element):
 
         self.track_effect(lambda: self.sync_open())
 
-    ## Flags that the current click originated inside the dialog card so the backdrop ignores it.
-    ## @returns `none`.
-    def mark_inside():
-        self._inside_click[0] = true
-
-    ## Closes the dialog on backdrop click unless the click bubbled from inside the card or dismissal is disabled.
+    ## Closes the dialog on direct backdrop click when `close_on_backdrop` and `dismissible` are enabled.
     ## @returns `none`.
     def handle_backdrop_click():
-        if self._inside_click[0]:
-            self._inside_click[0] = false
-            return none
         if self.close_on_backdrop and self.dismissible:
             self.open_sig.set(false)
         return none
@@ -177,7 +182,8 @@ def ProgressDialog(app, open_sig, title: str, status_sig, pct_sig,
     status_lbl = Text(app, status_sig, "font-size: 13px; color: var(--text); flex: 1;")
     pct_lbl = Text(app, lambda: str(pct_sig.get()) + "%", "font-size: 12px; font-weight: bold; color: var(--accent);")
     pbar = app.progress(100, "width: 100%; height: 10px; border-radius: 5px;")
-    app.effect(lambda: pbar.set_value(int(pct_sig.get())))
+    pbar_eff = app.effect(lambda: pbar.set_value(int(pct_sig.get())))
+    pbar.on_dispose(lambda: pbar_eff.dispose())
 
     body = [
         Row(app, [spin, status_lbl, pct_lbl], "align-items: center; gap: 10px;"),

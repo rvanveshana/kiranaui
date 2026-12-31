@@ -261,3 +261,65 @@ test "Noto Sans TrueType font, SVG vector icon, PNG encoder, z-index overlay, an
     try std.testing.expect(std.mem.indexOf(u8, json, "\"test_id\":\"check-icon\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"KiranaUI Noto Sans\"") != null);
 }
+
+test "UTF-8 Kannada editing, CSS rgba shadows/gradients/repeat, z-index hitTest, cycle safety, and inspector escaping" {
+    const a = std.testing.allocator;
+    const app = try ui.app.App.create(a, "Audit Hardening", 400, 300);
+    defer app.destroy();
+
+    const root = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(root, "display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; background: linear-gradient(180deg, rgba(10, 20, 30, 1.0), rgba(40, 50, 60, 1.0)); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);", .base);
+    app.tree.root = root;
+
+    const inp = try app.tree.createNode(.input);
+    _ = try app.tree.setStyleCss(inp, "width: 240px; height: 38px;", .base);
+    _ = try app.tree.appendChild(root, inp);
+
+    // Reject duplicate and cyclic appendChild
+    try std.testing.expect(!(try app.tree.appendChild(root, inp)));
+    try std.testing.expect(!(try app.tree.appendChild(inp, root)));
+
+    // Two overlapping overlays: lower z added AFTER higher z -> higher z MUST still win hitTest
+    const ov_hi = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(ov_hi, "position: absolute; top: 10px; left: 10px; width: 80px; height: 40px; z-index: 200;", .base);
+    const ov_lo = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(ov_lo, "position: absolute; top: 10px; left: 10px; width: 80px; height: 40px; z-index: 50;", .base);
+    _ = try app.tree.appendChild(root, ov_hi);
+    _ = try app.tree.appendChild(root, ov_lo);
+
+    app.ensureLayout();
+    const rs = app.tree.getConst(root).?.computed;
+    try std.testing.expectEqual(@as(u16, 3), rs.grid_columns);
+    try std.testing.expect(rs.shadow.color.a > 100);
+    try std.testing.expectEqual(@as(f32, 32.0), rs.shadow.blur);
+    try std.testing.expect(rs.gradient_end != null);
+    try std.testing.expectEqual(ov_hi, app.tree.hitTest(25, 25));
+
+    // Kannada multi-byte UTF-8 input editing: "ಕನ್ನಡ" -> Left, Backspace, Delete must never split codepoints
+    ui.events.setFocus(app, inp);
+    app.dispatchKey(0x0C95); // ಕ
+    app.dispatchKey(0x0CA8); // ನ
+    app.dispatchKey(0x0CA1); // ಡ
+    try std.testing.expect(std.unicode.utf8ValidateSlice(app.tree.getConst(inp).?.text.items));
+    app.dispatchSpecialKey(.left);
+    app.dispatchKey(8); // backspace removes ನ
+    try std.testing.expect(std.unicode.utf8ValidateSlice(app.tree.getConst(inp).?.text.items));
+    try std.testing.expectEqualStrings("ಕಡ", app.tree.getConst(inp).?.text.items);
+    app.dispatchSpecialKey(.delete); // removes ಡ
+    try std.testing.expectEqualStrings("ಕ", app.tree.getConst(inp).?.text.items);
+
+    // Control char escaping in inspector JSON
+    _ = try app.tree.setText(ov_lo, "a\x01b");
+    const json = try app.dumpTreeJson();
+    defer a.free(json);
+    try std.testing.expect(std.mem.indexOf(u8, json, "a\\u0001b") != null);
+
+    // Destroy subtree releases media_rgba backing memory cleanly
+    const img = try app.tree.createNode(.image);
+    _ = try app.tree.appendChild(root, img);
+    const px: [16]u8 = @splat(255);
+    _ = try ui.media.uploadFrame(a, app.tree.get(img).?, &px, 2, 2);
+    try std.testing.expectEqual(@as(usize, 16), app.tree.getConst(img).?.media_rgba.items.len);
+    app.tree.destroySubtree(img);
+    try std.testing.expectEqual(@as(usize, 0), app.tree.nodes.items[img - 1].media_rgba.capacity);
+}

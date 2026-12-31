@@ -314,14 +314,17 @@ fn renderPath(surf: *Surface, d: []const u8, ox: f32, oy: f32, scale: f32, sw: f
 }
 
 fn fillPolygon(surf: *Surface, xs: []const f32, ys: []const f32, col: Color, clip: Rect) void {
-    var min_y = ys[0];
-    var max_y = ys[0];
+    const s = surf.scale;
+    const pclip = surf.scaleRect(clip);
+    var min_y = ys[0] * s;
+    var max_y = ys[0] * s;
     for (ys) |y| {
-        min_y = @min(min_y, y);
-        max_y = @max(max_y, y);
+        const sy = y * s;
+        min_y = @min(min_y, sy);
+        max_y = @max(max_y, sy);
     }
-    const y0: i32 = @max(@as(i32, @intFromFloat(@floor(clip.y))), @as(i32, @intFromFloat(@floor(min_y))));
-    const y1: i32 = @min(@as(i32, @intFromFloat(@ceil(clip.y + clip.h))), @as(i32, @intFromFloat(@ceil(max_y))));
+    const y0: i32 = @max(@as(i32, @intFromFloat(@floor(pclip.y))), @as(i32, @intFromFloat(@floor(min_y))));
+    const y1: i32 = @min(@as(i32, @intFromFloat(@ceil(pclip.y + pclip.h))), @as(i32, @intFromFloat(@ceil(max_y))));
     var hits: [64]f32 = undefined;
     var py: i32 = y0;
     while (py < y1) : (py += 1) {
@@ -329,10 +332,12 @@ fn fillPolygon(surf: *Surface, xs: []const f32, ys: []const f32, col: Color, cli
         var count: usize = 0;
         var j: usize = xs.len - 1;
         for (0..xs.len) |i| {
-            const yi = ys[i];
-            const yj = ys[j];
+            const yi = ys[i] * s;
+            const yj = ys[j] * s;
             if (((yi <= fy and fy < yj) or (yj <= fy and fy < yi)) and count < 64) {
-                hits[count] = xs[i] + (fy - yi) / (yj - yi) * (xs[j] - xs[i]);
+                const xi = xs[i] * s;
+                const xj = xs[j] * s;
+                hits[count] = xi + (fy - yi) / (yj - yi) * (xj - xi);
                 count += 1;
             }
             j = i;
@@ -340,8 +345,8 @@ fn fillPolygon(surf: *Surface, xs: []const f32, ys: []const f32, col: Color, cli
         std.mem.sort(f32, hits[0..count], {}, std.sort.asc(f32));
         var k: usize = 0;
         while (k + 1 < count) : (k += 2) {
-            const x0: i32 = @max(@as(i32, @intFromFloat(@floor(clip.x))), @as(i32, @intFromFloat(@floor(hits[k]))));
-            const x1: i32 = @min(@as(i32, @intFromFloat(@ceil(clip.x + clip.w))), @as(i32, @intFromFloat(@ceil(hits[k + 1]))));
+            const x0: i32 = @max(@as(i32, @intFromFloat(@floor(pclip.x))), @as(i32, @intFromFloat(@floor(hits[k]))));
+            const x1: i32 = @min(@as(i32, @intFromFloat(@ceil(pclip.x + pclip.w))), @as(i32, @intFromFloat(@ceil(hits[k + 1]))));
             var px: i32 = x0;
             while (px < x1) : (px += 1) surf.blendPixel(px, py, col);
         }

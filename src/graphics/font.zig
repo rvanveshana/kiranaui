@@ -93,7 +93,8 @@ pub const FontEngine = struct {
         const owned_name = try self.allocator.dupe(u8, name);
         errdefer self.allocator.free(owned_name);
         const idx: u16 = @intCast(self.faces.items.len);
-        const sf = shaper.ShaperFace.init(data, bold);
+        var sf = shaper.ShaperFace.init(data, bold);
+        errdefer sf.deinit();
         try self.faces.append(self.allocator, .{ .name = owned_name, .data = data, .bold = bold, .handle = h, .shaper_face = sf });
         return idx;
     }
@@ -112,7 +113,8 @@ pub const FontEngine = struct {
         const owned_name = try self.allocator.dupe(u8, name);
         errdefer self.allocator.free(owned_name);
         const idx: u16 = @intCast(self.faces.items.len);
-        const sf = shaper.ShaperFace.init(raw[0..len], bold);
+        var sf = shaper.ShaperFace.init(raw[0..len], bold);
+        errdefer sf.deinit();
         try self.faces.append(self.allocator, .{ .name = owned_name, .data = raw[0..len], .owned_c_buf = raw, .bold = bold, .handle = h, .shaper_face = sf });
         return idx;
     }
@@ -225,8 +227,8 @@ pub const FontEngine = struct {
         const primary = self.resolvePrimaryFont(family, bold);
         if (shaper.needsComplexShaping(line)) return shaper.measureComplexLine(self, primary, line, px);
         var width: f32 = 0;
-        var utf8 = std.unicode.Utf8View.initUnchecked(line).iterator();
-        while (utf8.nextCodepoint()) |cp| {
+        var utf8 = shaper.SafeUtf8Iter{ .bytes = line };
+        while (utf8.next()) |cp| {
             width += self.getGlyph(self.findGlyphFont(primary, cp), cp, px).advance;
         }
         return width;
@@ -363,8 +365,8 @@ pub const FontEngine = struct {
             return;
         }
         var total_w: f32 = 0;
-        var it1 = std.unicode.Utf8View.initUnchecked(line).iterator();
-        while (it1.nextCodepoint()) |raw_cp| {
+        var it1 = shaper.SafeUtf8Iter{ .bytes = line };
+        while (it1.next()) |raw_cp| {
             const cp: u21 = if (masked) '*' else raw_cp;
             total_w += self.getGlyph(self.findGlyphFont(primary, cp), cp, px).advance;
         }
@@ -378,8 +380,8 @@ pub const FontEngine = struct {
         };
         const max_x = rect.x + rect.w - ell_w;
 
-        var it2 = std.unicode.Utf8View.initUnchecked(line).iterator();
-        while (it2.nextCodepoint()) |raw_cp| {
+        var it2 = shaper.SafeUtf8Iter{ .bytes = line };
+        while (it2.next()) |raw_cp| {
             const cp: u21 = if (masked) '*' else raw_cp;
             const g = self.getGlyph(self.findGlyphFont(primary, cp), cp, px);
             if (need_ellipsis and pen_x + g.advance > max_x) {

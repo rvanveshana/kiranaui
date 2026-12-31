@@ -67,10 +67,14 @@ pub const Win32Window = struct {
     };
 
     extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) ?*anyopaque;
+    extern "kernel32" fn GetProcAddress(mod: ?*anyopaque, name: [*:0]const u8) callconv(.winapi) ?*anyopaque;
     extern "kernel32" fn GlobalAlloc(flags: u32, bytes: usize) callconv(.winapi) ?*anyopaque;
     extern "kernel32" fn GlobalLock(mem: ?*anyopaque) callconv(.winapi) ?*anyopaque;
     extern "kernel32" fn GlobalUnlock(mem: ?*anyopaque) callconv(.winapi) i32;
+    extern "kernel32" fn GlobalFree(mem: ?*anyopaque) callconv(.winapi) ?*anyopaque;
     extern "user32" fn SetProcessDPIAware() callconv(.winapi) i32;
+    extern "user32" fn SetCapture(hwnd: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+    extern "user32" fn ReleaseCapture() callconv(.winapi) i32;
     extern "user32" fn GetDpiForWindow(hwnd: ?*anyopaque) callconv(.winapi) u32;
     extern "user32" fn GetDpiForSystem() callconv(.winapi) u32;
     extern "user32" fn GetSystemMetrics(index: i32) callconv(.winapi) i32;
@@ -106,6 +110,7 @@ pub const Win32Window = struct {
     var q_buf: [max_q]InputEvent = undefined;
     var q_head: usize = 0;
     var q_tail: usize = 0;
+    var high_surrogate: u16 = 0;
     var class_registered: bool = false;
     var active_cursor: CursorKind = .arrow;
     var active_frameless: bool = false;
@@ -171,8 +176,15 @@ pub const Win32Window = struct {
 
     fn wndProc(hwnd: ?*anyopaque, msg: u32, wp: usize, lp: isize) callconv(.winapi) isize {
         switch (msg) {
-            0x0010, 0x0002 => {
+            0x0010 => { // WM_CLOSE
                 pushEv(.close_requested);
+                return 0;
+            },
+            0x0002 => { // WM_DESTROY
+                pushEv(.window_destroyed);
+                return 0;
+            },
+            0x8001 => { // WM_APP + 1 wakeup
                 return 0;
             },
             0x0083 => { // WM_NCCALCSIZE: remove native OS titlebar when frameless
@@ -210,10 +222,12 @@ pub const Win32Window = struct {
                 return 0;
             },
             0x0201 => {
+                _ = SetCapture(hwnd);
                 pushEv(.{ .pointer_down = .{ .x = lowI16(lp), .y = highI16(lp) } });
                 return 0;
             },
             0x0202 => {
+                _ = ReleaseCapture();
                 pushEv(.{ .pointer_up = .{ .x = lowI16(lp), .y = highI16(lp) } });
                 return 0;
             },
@@ -267,8 +281,30 @@ pub const Win32Window = struct {
                 return DefWindowProcW(hwnd, msg, wp, lp);
             },
             0x0102 => {
-                const cp: u32 = @truncate(wp);
-                if (cp == 8 or cp >= 32) pushEv(.{ .char_input = cp });
+                const unit: u32 = @truncate(wp);
+                if (unit >= 0xD800 and unit <= 0xDBFF) {
+                    high_surrogate = @intCast(unit);
+                    return 0;
+                }
+                if (unit >= 0xDC00 and unit <= 0xDFFF) {
+                    if (high_surrogate != 0) {
+                        const cp: u32 = 0x10000 + ((@as(u32, high_surrogate - 0xD800) << 10) | (unit - 0xDC00));
+                        high_surrogate = 0;
+                        pushEv(.{ .char_input = cp });
+                    }
+                    return 0;
+                }
+                high_surrogate = 0;
+                const ctrl_down = (GetKeyState(0x11) < 0);
+                if (ctrl_down and unit >= 1 and unit <= 26) {
+                    // Ctrl+A/C/V/X are already dispatched as SpecialKeys in WM_KEYDOWN;
+                    // skip 8/9/13 (BS/TAB/CR) so Ctrl+H/I/M don't mutate text fields.
+                    if (unit != 1 and unit != 3 and unit != 22 and unit != 24 and unit != 8 and unit != 9 and unit != 13) {
+                        pushEv(.{ .char_input = unit });
+                    }
+                } else if (unit >= 32) {
+                    pushEv(.{ .char_input = unit });
+                }
                 return 0;
             },
             0x0005 => {
@@ -286,8 +322,24 @@ pub const Win32Window = struct {
         }
     }
 
-    pub fn open(title: []const u8, w: u32, h: u32, frameless: bool) !Win32Window {
+    fn enableDpiAwareness() void {
+        const SetCtxFn = *const fn (?*anyopaque) callconv(.winapi) i32;
+        const u32_name = std.unicode.utf8ToUtf16LeStringLiteral("user32.dll");
+        if (GetModuleHandleW(u32_name)) |mod| {
+            if (GetProcAddress(mod, "SetProcessDpiAwarenessContext")) |raw| {
+                const f: SetCtxFn = @ptrCast(@alignCast(raw));
+                const per_monitor_v2: ?*anyopaque = @ptrFromInt(@as(usize, @bitCast(@as(isize, -4))));
+                if (f(per_monitor_v2) != 0) return;
+            }
+        }
         _ = SetProcessDPIAware();
+    }
+
+    pub fn open(title: []const u8, w: u32, h: u32, frameless: bool) !Win32Window {
+        enableDpiAwareness();
+        q_head = 0;
+        q_tail = 0;
+        high_surrogate = 0;
         active_frameless = frameless;
         const inst = GetModuleHandleW(null);
         const cls_name = std.unicode.utf8ToUtf16LeStringLiteral("KiranaUISurfaceV3");
@@ -390,12 +442,17 @@ pub const Win32Window = struct {
         var wbuf: [4096]u16 = undefined;
         const wlen = std.unicode.utf8ToUtf16Le(&wbuf, text[0..@min(text.len, 2000)]) catch return;
         const hmem = GlobalAlloc(0x0002, (wlen + 1) * 2) orelse return;
-        const ptr = GlobalLock(hmem) orelse return;
+        const ptr = GlobalLock(hmem) orelse {
+            _ = GlobalFree(hmem);
+            return;
+        };
         const dst: [*]u16 = @ptrCast(@alignCast(ptr));
         @memcpy(dst[0..wlen], wbuf[0..wlen]);
         dst[wlen] = 0;
         _ = GlobalUnlock(hmem);
-        _ = SetClipboardData(13, hmem);
+        if (SetClipboardData(13, hmem) == null) {
+            _ = GlobalFree(hmem);
+        }
     }
 
     pub fn close(self: *Win32Window) void {
@@ -421,7 +478,7 @@ pub const Win32Window = struct {
         if (q_head == q_tail) return null;
         const ev = q_buf[q_head];
         q_head = (q_head + 1) % max_q;
-        if (ev == .close_requested) self.is_open = false;
+        if (ev == .window_destroyed) self.is_open = false;
         if (ev == .resized) {
             self.width = ev.resized.w;
             self.height = ev.resized.h;

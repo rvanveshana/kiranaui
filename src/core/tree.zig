@@ -58,9 +58,21 @@ pub const Tree = struct {
 
     pub fn appendChild(self: *Tree, parent_id: NodeId, child_id: NodeId) !bool {
         if (parent_id == child_id) return false;
+        const parent_const = self.getConst(parent_id) orelse return false;
         const child = self.get(child_id) orelse return false;
-        if (child.parent != invalid_node and child.parent != parent_id) _ = self.removeChild(child.parent, child_id);
+        if (child.parent == parent_id) return false;
+        // Reject cycles: child_id cannot be an ancestor of parent_id
+        var anc = parent_const.parent;
+        var depth: usize = 0;
+        while (anc != invalid_node and depth < 512) : (depth += 1) {
+            if (anc == child_id) return false;
+            anc = (self.getConst(anc) orelse break).parent;
+        }
+        if (child.parent != invalid_node) _ = self.removeChild(child.parent, child_id);
         const parent = self.get(parent_id) orelse return false;
+        for (parent.children.items) |existing| {
+            if (existing == child_id) return false;
+        }
         try parent.children.append(self.allocator, child_id);
         self.nodes.items[child_id - 1].parent = parent_id;
         self.dirty = true;
@@ -90,6 +102,18 @@ pub const Tree = struct {
         return true;
     }
 
+    pub fn clearAndDestroyChildren(self: *Tree, parent_id: NodeId) bool {
+        _ = self.get(parent_id) orelse return false;
+        while (self.nodes.items[parent_id - 1].children.pop()) |cid| {
+            if (cid != invalid_node and cid <= self.nodes.items.len) {
+                self.nodes.items[cid - 1].parent = invalid_node;
+                self.destroySubtree(cid);
+            }
+        }
+        self.dirty = true;
+        return true;
+    }
+
     pub fn destroySubtree(self: *Tree, id: NodeId) void {
         const node = self.get(id) orelse return;
         if (node.parent != invalid_node) _ = self.removeChild(node.parent, id);
@@ -101,6 +125,10 @@ pub const Tree = struct {
             self.nodes.items[cid - 1].parent = invalid_node;
             self.destroySubtree(cid);
         }
+        self.nodes.items[id - 1].media_rgba.deinit(self.allocator);
+        self.nodes.items[id - 1].media_rgba = .empty;
+        self.nodes.items[id - 1].media_w = 0;
+        self.nodes.items[id - 1].media_h = 0;
         self.nodes.items[id - 1].alive = false;
         self.free_ids.append(self.allocator, id) catch {};
         self.dirty = true;
@@ -112,6 +140,9 @@ pub const Tree = struct {
         n.text.clearRetainingCapacity();
         try n.text.appendSlice(self.allocator, value);
         n.cursor_pos = @min(n.cursor_pos, n.text.items.len);
+        while (n.cursor_pos > 0 and n.cursor_pos < n.text.items.len and (n.text.items[n.cursor_pos] & 0xC0) == 0x80) : (n.cursor_pos -= 1) {}
+        n.sel_anchor = @min(n.sel_anchor, n.text.items.len);
+        while (n.sel_anchor > 0 and n.sel_anchor < n.text.items.len and (n.text.items[n.sel_anchor] & 0xC0) == 0x80) : (n.sel_anchor -= 1) {}
         self.dirty = true;
         return true;
     }
@@ -172,11 +203,27 @@ pub const Tree = struct {
         return false;
     }
 
+    pub fn sortOverlaysByZ(self: *const Tree, overlays: []NodeId) void {
+        var i: usize = 1;
+        while (i < overlays.len) : (i += 1) {
+            const key_id = overlays[i];
+            const key_z = if (self.getConst(key_id)) |n| n.computed.z_index else 0;
+            var j: usize = i;
+            while (j > 0) : (j -= 1) {
+                const prev_z = if (self.getConst(overlays[j - 1])) |n| n.computed.z_index else 0;
+                if (prev_z <= key_z) break;
+                overlays[j] = overlays[j - 1];
+            }
+            overlays[j] = key_id;
+        }
+    }
+
     pub fn hitTest(self: *const Tree, px: f32, py: f32) NodeId {
         if (self.root == invalid_node) return invalid_node;
         var overlays: [32]NodeId = undefined;
         var ov_count: usize = 0;
         self.collectOverlays(self.root, &overlays, &ov_count);
+        self.sortOverlaysByZ(overlays[0..ov_count]);
         var oi: usize = ov_count;
         while (oi > 0) {
             oi -= 1;

@@ -1,0 +1,222 @@
+# kirana: language=en
+## kiranaui.app_nodes — Node factory, layout, rendering, inspection, and synthetic input mixin for `App`.
+##
+## Separated from `kiranaui.krn` so every maintained `.krn` module stays well within the
+## 450-line budget while keeping `App`'s public API unified via single inheritance.
+
+from kirana.ffi import call_ptr_cstr_i64, call_ptr_i64, call_ptr_i64_i64
+from kirana.ffi import call_ptr_i64_i64_i64, call_ptr_i64_cstr_ret, call_ptr_buf_i64
+from kirana.buffers import bytes_alloc
+from kiranaui.node import Node
+
+## Base class providing `App`'s retained node builders, offscreen rendering, tree inspection,
+## and synthetic input dispatch helpers for desktop applications and headless testing.
+class AppBase:
+    def _create(kind: int, css: str = "") -> Node:
+        nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, kind, 0)
+        n = Node(self, nid)
+        if css != "":
+            n.style(css)
+        return n
+
+    ## Creates a generic container box node (`NODE_BOX`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created box `Node`.
+    def box(css: str = "") -> Node:
+        return self._create(0, css)
+
+    ## Creates a text node (`NODE_TEXT`) with initial text content.
+    ## @param content: Text string to render.
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created text `Node`.
+    def text(content: str, css: str = "") -> Node:
+        return self._create(1, css).text(content)
+
+    ## Creates a button node (`NODE_BUTTON`) with an initial label.
+    ## @param label: Button text label.
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created button `Node`.
+    def button(label: str, css: str = "") -> Node:
+        return self._create(2, css).text(label)
+
+    ## Creates a single-line text input node (`NODE_INPUT`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created input `Node`.
+    def input(css: str = "") -> Node:
+        return self._create(3, css)
+
+    ## Creates a checkbox node (`NODE_CHECKBOX`) with an optional label.
+    ## @param label: Optional text label displayed beside the checkbox.
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created checkbox `Node`.
+    def checkbox(label: str = "", css: str = "") -> Node:
+        n = self._create(4, css)
+        if label != "":
+            n.text(label)
+        return n
+
+    ## Creates a range slider node (`NODE_SLIDER`) configured with `[min_val, max_val]`.
+    ## @param min_val: Inclusive minimum slider value (default `0`).
+    ## @param max_val: Inclusive maximum slider value (default `100`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created slider `Node`.
+    def slider(min_val: int = 0, max_val: int = 100, css: str = "") -> Node:
+        return self._create(5, css).set_range(min_val, max_val)
+
+    ## Creates a progress bar node (`NODE_PROGRESS`) with range `[0, max_val]`.
+    ## @param max_val: Maximum progress value (default `100`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created progress `Node`.
+    def progress(max_val: int = 100, css: str = "") -> Node:
+        return self._create(6, css).set_range(0, max_val)
+
+    ## Creates a scrollable container node (`NODE_SCROLL`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created scroll `Node`.
+    def scroll(css: str = "") -> Node:
+        return self._create(7, css)
+
+    ## Creates a toggle switch node (`NODE_TOGGLE`) with an optional label.
+    ## @param label: Optional text label displayed beside the toggle.
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created toggle `Node`.
+    def toggle(label: str = "", css: str = "") -> Node:
+        n = self._create(8, css)
+        if label != "":
+            n.text(label)
+        return n
+
+    ## Creates a multi-line text area node (`NODE_TEXTAREA`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created textarea `Node`.
+    def textarea(css: str = "") -> Node:
+        return self._create(9, css)
+
+    ## Creates a radio button node (`NODE_RADIO`) with an optional label.
+    ## @param label: Optional text label displayed beside the radio button.
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created radio `Node`.
+    def radio(label: str = "", css: str = "") -> Node:
+        n = self._create(10, css)
+        if label != "":
+            n.text(label)
+        return n
+
+    ## Creates a vector SVG node (`NODE_SVG`) populated with `xml`.
+    ## @param xml: Inline `<svg>...</svg>` XML markup string.
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created SVG `Node`.
+    def svg(xml: str, css: str = "") -> Node:
+        return self._create(11, css).svg(xml)
+
+    ## Creates a vector canvas node (`NODE_CANVAS`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created canvas `Node`.
+    def canvas(css: str = "") -> Node:
+        return self._create(12, css)
+
+    ## Creates a raster image node (`NODE_IMAGE`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created image `Node`.
+    def image(css: str = "") -> Node:
+        return self._create(13, css)
+
+    ## Creates a video surface node (`NODE_VIDEO`).
+    ## @param css: Optional inline CSS rules applied to the node.
+    ## @returns Newly created video `Node`.
+    def video(css: str = "") -> Node:
+        return self._create(14, css)
+
+    ## Mounts a root `Node` or `Element` as the application's top-level UI tree.
+    ## @param root_node: Top-level `Node` or `Element` to mount.
+    ## @returns This `App` instance for method chaining.
+    def mount(root_node):
+        target = root_node.node() if type(root_node) != "Node" else root_node
+        call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, target.id, 0)
+        if type(root_node) != "Node":
+            root_node.mount_lifecycle()
+        return self
+
+    ## Runs the native Flexbox/Grid layout pass synchronously for the mounted tree.
+    ## @returns This `App` instance for method chaining.
+    def layout():
+        call_ptr_i64(self.lib, "kui_app_layout", self.handle)
+        return self
+
+    ## Renders the current UI frame offscreen into a newly allocated RGBA8 byte buffer.
+    ## @returns Byte buffer of size `width * height * 4` containing rendered RGBA pixels.
+    def render_rgba():
+        buf = bytes_alloc(self.width * self.height * 4)
+        call_ptr_buf_i64(self.lib, "kui_app_render_rgba", self.handle, buf)
+        return buf
+
+    ## Renders the current UI frame and saves it as a PNG file to disk.
+    ## @param path: Destination `.png` file path.
+    ## @returns `true` if the PNG was written successfully, otherwise `false`.
+    def save_png(path: str) -> bool:
+        return call_ptr_cstr_i64(self.lib, "kui_app_save_png", self.handle, path) == 1
+
+    ## Serializes the current native UI node tree and computed layout bounds to JSON.
+    ## @returns JSON string snapshot of the mounted UI tree.
+    def dump_tree_json() -> str:
+        return call_ptr_i64_cstr_ret(self.lib, "kui_app_dump_tree_json", self.handle, 0)
+
+    ## Looks up a mounted UI node by its assigned `test_id`.
+    ## @param tid: Test automation identifier set via `Node.test_id()`.
+    ## @returns Matching `Node` wrapper if found, or `none` if no node matches `tid`.
+    def find_by_test_id(tid: str):
+        nid = call_ptr_cstr_i64(self.lib, "kui_app_find_by_test_id", self.handle, tid)
+        if nid <= 0:
+            return none
+        return Node(self, nid)
+
+    ## Synthetically dispatches a pointer event and drains queued event callbacks.
+    ## @param x: Pointer X coordinate in logical pixels.
+    ## @param y: Pointer Y coordinate in logical pixels.
+    ## @param action: Pointer action constant (`POINTER_MOVE`, `POINTER_DOWN`, or `POINTER_UP`).
+    ## @returns Native node ID hit by the pointer event (`0` if none).
+    def dispatch_pointer(x: int, y: int, action: int) -> int:
+        hit = call_ptr_i64_i64_i64(self.lib, "kui_app_dispatch_pointer", self.handle, x, y, action)
+        self.registry.dispatch_all()
+        return hit
+
+    ## Synthetically dispatches a mouse wheel scroll event at `(x, y)`.
+    ## @param x: Pointer X coordinate in logical pixels.
+    ## @param y: Pointer Y coordinate in logical pixels.
+    ## @param delta: Scroll wheel delta value.
+    ## @returns This `App` instance for method chaining.
+    def dispatch_wheel(x: int, y: int, delta: int):
+        call_ptr_i64_i64_i64(self.lib, "kui_app_dispatch_wheel", self.handle, x, y, delta)
+        return self
+
+    ## Synthetically dispatches a Unicode character key event and drains callbacks.
+    ## @param codepoint: Unicode scalar codepoint integer (e.g. `65` for `'A'`).
+    ## @returns This `App` instance for method chaining.
+    def dispatch_key(codepoint: int):
+        call_ptr_i64_i64(self.lib, "kui_app_dispatch_key", self.handle, codepoint, 0)
+        self.registry.dispatch_all()
+        return self
+
+    ## Synthetically dispatches a special navigation/control key event and drains callbacks.
+    ## @param key_code: Special key constant (`KEY_LEFT`, `KEY_RIGHT`, `KEY_HOME`, `KEY_END`, `KEY_DELETE`, `KEY_TAB`, `KEY_ENTER`, `KEY_ESCAPE`, or `KEY_BACKSPACE`).
+    ## @returns This `App` instance for method chaining.
+    def dispatch_special_key(key_code: int):
+        call_ptr_i64_i64(self.lib, "kui_app_dispatch_special_key", self.handle, key_code, 0)
+        self.registry.dispatch_all()
+        return self
+
+    ## Runs layout and simulates a pointer down + up click at the center of `node`.
+    ## @param node: Target `Node` whose center bounds will be clicked.
+    ## @returns This `App` instance for method chaining.
+    def click_node(node):
+        self.layout()
+        cx = node.x() + (node.w() // 2)
+        cy = node.y() + (node.h() // 2)
+        self.dispatch_pointer(cx, cy, 1)
+        self.dispatch_pointer(cx, cy, 2)
+        return self
+
+    ## Synthetically dispatches `KEY_ENTER` (code `7`) to the currently focused node.
+    ## @returns This `App` instance for method chaining.
+    def press_enter():
+        return self.dispatch_special_key(7)

@@ -36,6 +36,17 @@ export fn kui_app_on_close_request(raw: ?*anyopaque, cb_id: i64, unused: i64) ca
     return 1;
 }
 
+export fn kui_app_set_idle_timeout(raw: ?*anyopaque, timeout_ms: i64, unused: i64) callconv(.c) i64 {
+    _ = unused;
+    const a = toApp(raw) orelse return 0;
+    if (timeout_ms < 0) {
+        a.idle_wait_ms = 0xFFFFFFFF;
+    } else {
+        a.idle_wait_ms = @intCast(@min(timeout_ms, std.math.maxInt(u32)));
+    }
+    return 1;
+}
+
 export fn kui_app_wakeup(raw: ?*anyopaque) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
     a.tree.dirty = true;

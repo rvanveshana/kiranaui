@@ -102,6 +102,7 @@ class DataTable(Element):
 
         wrap = Column(app, [], merge_css("gap: 10px;", css))
         super.__init__(app, wrap)
+        self._effects.append(self.filtered_rows)
 
         if searchable:
             search_inp = Input(app, self.query, "Filter table rows...", none, false, "flex: 1;")

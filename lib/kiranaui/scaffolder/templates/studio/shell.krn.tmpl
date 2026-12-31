@@ -2,6 +2,7 @@
 # {{PascalName}} — Pro Studio Shell (Frameless HUD, 48px Activity Rail, Shortcuts & PageRouter)
 
 from kiranaui.navigation import PageRouter
+from kiranaui.control_flow import Show
 from kiranaui.studio_widgets import ShortcutManager, IconBtn, CommandPalette
 from views.workspace_view import build_workspace_view
 
@@ -34,5 +35,11 @@ def mount_shell(app, store):
     ])
     body.add(rail).add(router.node())
     shell.add(body)
+
+    palette_overlay = Show(app, store.palette_open, lambda: CommandPalette(app, store.palette_open, [
+        {"label": "Go to Workspace", "shortcut": "W", "action": lambda: store.route.set("workspace")},
+        {"label": "Increment Counter", "shortcut": "+", "action": lambda: store.increment()}
+    ]), none, "position: absolute; top: 52px; left: 180px; width: 420px; z-index: 300;")
+    shell.add(palette_overlay)
     app.mount(shell)
     return router

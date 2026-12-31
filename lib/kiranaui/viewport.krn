@@ -199,5 +199,5 @@ class ImageViewport(Element):
                 col = "#f43f5e" if not eyes_ok else ("#14b8a6" if sharp >= 0.65 else "#f59e0b")
                 cmds.append("rect " + str(fx) + " 140 " + str(fw) + " 720 4 " + col + " 0.35")
                 cmds.append("rect " + str(fx) + " 140 " + str(fw) + " 90 2 " + col + " 0.95")
-        self.overlay_canvas.text("\n".join(cmds))
+        self.overlay_canvas.svg("; ".join(cmds))
         return none

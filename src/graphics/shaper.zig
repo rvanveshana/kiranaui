@@ -15,9 +15,33 @@ pub const ShapedGlyph = struct {
     y_off: f32,
 };
 
+pub const SafeUtf8Iter = struct {
+    bytes: []const u8,
+    pos: usize = 0,
+
+    pub fn next(self: *SafeUtf8Iter) ?u21 {
+        if (self.pos >= self.bytes.len) return null;
+        const b0 = self.bytes[self.pos];
+        const n = std.unicode.utf8ByteSequenceLength(b0) catch {
+            self.pos += 1;
+            return 0xFFFD;
+        };
+        if (self.pos + n > self.bytes.len) {
+            self.pos += 1;
+            return 0xFFFD;
+        }
+        const cp = std.unicode.utf8Decode(self.bytes[self.pos .. self.pos + n]) catch {
+            self.pos += 1;
+            return 0xFFFD;
+        };
+        self.pos += n;
+        return cp;
+    }
+};
+
 pub fn needsComplexShaping(text: []const u8) bool {
-    var it = std.unicode.Utf8View.initUnchecked(text).iterator();
-    while (it.nextCodepoint()) |cp| {
+    var it = SafeUtf8Iter{ .bytes = text };
+    while (it.next()) |cp| {
         if (cp >= 0x0590 and cp <= 0x1FFF) return true; // Hebrew, Arabic, Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam, Sinhala, Thai, Myanmar, etc.
         if (cp >= 0x200C and cp <= 0x200D) return true; // ZWNJ / ZWJ
     }
@@ -233,8 +257,8 @@ pub fn measureComplexLine(engine: anytype, primary: u16, line: []const u8, px: u
                 continue;
             }
         }
-        var it = std.unicode.Utf8View.initUnchecked(run.slice).iterator();
-        while (it.nextCodepoint()) |cp| {
+        var it = SafeUtf8Iter{ .bytes = run.slice };
+        while (it.next()) |cp| {
             total_w += engine.getGlyphInternal(run.font_idx, cp, px, false).advance;
         }
     }
@@ -268,8 +292,8 @@ pub fn drawComplexLine(
                 continue;
             }
         }
-        var it = std.unicode.Utf8View.initUnchecked(run.slice).iterator();
-        while (it.nextCodepoint()) |cp| {
+        var it = SafeUtf8Iter{ .bytes = run.slice };
+        while (it.next()) |cp| {
             const g = engine.getGlyphInternal(run.font_idx, cp, px, false);
             blitFn(surf, g, pen_x, baseline_y, col, opacity, clip);
             pen_x += g.advance;

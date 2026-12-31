@@ -6,10 +6,8 @@ from kiranaui import App
 from kiranaui.testing import TestDriver
 from kiranaui.components import Column, Grid, Image, VideoPlayer
 
-LIB_PATH = "zig-out/bin/kiranaui.dll"
-
 def test_video_player_and_image_decode():
-    with App(LIB_PATH, "Media QA", 960, 600, "dark") as app:
+    with App("Media QA", 960, 600, "dark") as app:
         vp = VideoPlayer(app, "Kirana Engine Demo Stream", 120, 220)
         img = Image(app, "", "width: 100%; height: 220px; border-radius: 10px;")
         app.mount(Column(app, [Grid(app, 2, [vp, img], "gap: 16px;")], "padding: 20px; background: var(--bg);"))

@@ -23,7 +23,8 @@ def Text(app, content, css: str = ""):
     n = app.text("", merge_css("font-size: 14px; color: var(--text);", css))
     t = type(content)
     if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
-        app.effect(lambda: n.text(str(read_reactive(content))))
+        eff = app.effect(lambda: n.text(str(read_reactive(content))))
+        n.on_dispose(lambda: eff.dispose())
     else:
         n.text(str(content))
     return n
@@ -43,12 +44,13 @@ def Heading(app, content, size: int = 22, css: str = ""):
 ## @param app: Active `App` instance.
 ## @param name_or_svg: Built-in icon name resolved via `get_icon()` or raw `<svg>...</svg>` string.
 ## @param size: Square width and height in pixels (default `18`).
-## @param color: CSS color value inherited via `currentColor` (default `"var(--text)"`).
+## @param color: CSS color value inherited via `currentColor` (defaults to `"var(--text)"` when empty).
 ## @param css: Optional extra inline CSS rules merged onto the SVG node.
 ## @returns Configured SVG `Node`.
-def Icon(app, name_or_svg: str, size: int = 18, color: str = "var(--text)", css: str = ""):
+def Icon(app, name_or_svg: str, size: int = 18, color: str = "", css: str = ""):
+    col = color if color != "" else "var(--text)"
     xml = get_icon(name_or_svg)
-    return app.svg(xml, merge_css(f"width: {size}px; height: {size}px; color: {color};", css))
+    return app.svg(xml, merge_css(f"width: {size}px; height: {size}px; color: {col};", css))
 
 ## Creates a pill-shaped status badge supporting static or reactive label content.
 ##
@@ -84,7 +86,8 @@ def Progress(app, value_src, max_val: int = 100, css: str = ""):
     n = app.progress(max_val, merge_css("height: 10px; background: var(--surface-2); border-radius: 5px;", css))
     t = type(value_src)
     if t == "Signal" or t == "Computed" or t == "function" or t == "closure":
-        app.effect(lambda: n.set_value(int(read_reactive(value_src))))
+        eff = app.effect(lambda: n.set_value(int(read_reactive(value_src))))
+        n.on_dispose(lambda: eff.dispose())
     else:
         n.set_value(int(value_src))
     return n
@@ -129,7 +132,8 @@ def _bind_tab(app, b, k, active_sig):
         else:
             b.style("padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: bold; background: transparent; color: var(--text-muted);")
             b.hover_style("background: var(--surface-hover); color: var(--text);")
-    app.effect(sync)
+    eff = app.effect(sync)
+    b.on_dispose(lambda: eff.dispose())
     b.on_click(lambda ev, nid: active_sig.set(k))
 
 ## Creates a segmented tab bar reactively synchronized with an active tab key signal.
@@ -180,7 +184,8 @@ def NavItem(app, key: str, label: str, icon_name: str, active_sig, test_id: str 
             row.hover_style("background: var(--surface-hover);")
             ico.style("width: 17px; height: 17px; color: var(--text-muted);")
             txt.style("font-size: 14px; font-weight: bold; color: var(--text-muted);")
-    app.effect(sync)
+    eff = app.effect(sync)
+    row.on_dispose(lambda: eff.dispose())
     row.on_click(lambda ev, nid: active_sig.set(key))
     return row
 
@@ -213,7 +218,8 @@ def Accordion(app, title: str, body_children, initially_open: bool = false, css:
         else:
             chev.svg(get_icon("chevron_right"))
             body.style("display: none;")
-    app.effect(sync)
+    eff = app.effect(sync)
+    body.on_dispose(lambda: eff.dispose())
     return Column(app, [hdr, body], merge_css("border: 1px solid var(--border); border-radius: 10px; background: var(--surface);", css))
 
 ## Creates a striped CSS Grid data table with a header row and alternating row backgrounds.
@@ -272,7 +278,8 @@ def Modal(app, open_sig, title: str, body_children, footer_children = none, test
     dialog = Card(app, card_children, "width: 440px; padding: 20px; box-shadow: 0px 16px 40px rgba(0, 0, 0, 0.55);")
     backdrop = Column(app, [dialog], "position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 100; justify-content: center; align-items: center; background: rgba(0, 0, 0, 0.58);")
     backdrop.test_id(test_id)
-    app.effect(lambda: backdrop.style("display: flex; flex-direction: column; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 100; justify-content: center; align-items: center; background: rgba(0, 0, 0, 0.58);" if open_sig.get() else "display: none;"))
+    eff = app.effect(lambda: backdrop.style("display: flex; flex-direction: column; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 100; justify-content: center; align-items: center; background: rgba(0, 0, 0, 0.58);" if open_sig.get() else "display: none;"))
+    backdrop.on_dispose(lambda: eff.dispose())
     return backdrop
 
 ## Creates a floating bottom-right toast notification banner driven by a message signal.
@@ -291,5 +298,6 @@ def Toast(app, message_sig, tone: str = "success", test_id: str = "toast"):
     lbl = Text(app, message_sig, "font-size: 13px; font-weight: bold; color: #ffffff;")
     banner = Row(app, [ico, lbl], f"position: absolute; right: 20px; bottom: 20px; z-index: 120; gap: 10px; padding: 11px 16px; border-radius: 10px; background: {accent}; box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.45);")
     banner.test_id(test_id)
-    app.effect(lambda: banner.style(f"display: flex; flex-direction: row; align-items: center; position: absolute; right: 20px; bottom: 20px; z-index: 120; gap: 10px; padding: 11px 16px; border-radius: 10px; background: {accent}; box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.45);" if str(message_sig.get()) != "" else "display: none;"))
+    eff = app.effect(lambda: banner.style(f"display: flex; flex-direction: row; align-items: center; position: absolute; right: 20px; bottom: 20px; z-index: 120; gap: 10px; padding: 11px 16px; border-radius: 10px; background: {accent}; box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.45);" if str(message_sig.get()) != "" else "display: none;"))
+    banner.on_dispose(lambda: eff.dispose())
     return banner

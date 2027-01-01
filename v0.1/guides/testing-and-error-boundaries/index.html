@@ -23,6 +23,7 @@
 <a href="../../api/kiranaui-media/">kiranaui.media</a>
 <a href="../../api/kiranaui-chrome/">kiranaui.chrome</a>
 <a href="../../api/kiranaui-inputs/">kiranaui.inputs</a>
+<a href="../../api/kiranaui-app-nodes/">kiranaui.app_nodes</a>
 <a href="../../api/kiranaui-menus/">kiranaui.menus</a>
 <a href="../../api/kiranaui-navigation/">kiranaui.navigation</a>
 <a href="../../api/kiranaui-element/">kiranaui.element</a>
@@ -32,6 +33,10 @@
 <a href="../../api/kiranaui-components/">kiranaui.components</a>
 <a href="../../api/kiranaui-table/">kiranaui.table</a>
 <a href="../../api/kiranaui-color-picker/">kiranaui.color_picker</a>
+<a href="../../api/kiranaui-scaffolder-generate-cmd/">kiranaui.scaffolder.generate_cmd</a>
+<a href="../../api/kiranaui-scaffolder-new-cmd/">kiranaui.scaffolder.new_cmd</a>
+<a href="../../api/kiranaui-scaffolder-template-engine/">kiranaui.scaffolder.template_engine</a>
+<a href="../../api/kiranaui-scaffolder-project-meta/">kiranaui.scaffolder.project_meta</a>
 <a href="../../api/kiranaui-node/">kiranaui.node</a>
 <a href="../../api/kiranaui-feedback/">kiranaui.feedback</a>
 <a href="../../api/kiranaui-reactive/">kiranaui.reactive</a>
@@ -207,17 +212,11 @@ d.render()
 # Native Zig node count returns to baseline because PageRouter recycles unmounted subtrees
 assert_true(app.live_node_count() &lt;= base_nodes + 6)</code></pre></div>
 <h3 id="running-built-in-test-suites">Running Built-In Test Suites</h3>
-<div class="code-wrap"><span class="code-lang">powershell</span><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code class="language-powershell"># 1. Native Zig engine unit tests (layout, CSS, fonts, SVG, PNG, inspector — 0 leaks)
+<div class="code-wrap"><span class="code-lang">powershell</span><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code class="language-powershell"># 1. Native Zig engine unit tests (layout, CSS, UTF-8 editing, fonts, SVG, PNG, inspector — 0 leaks)
 zig build test --summary all
 
-# 2. KiranaLang KiranaUI test suites
-$env:KIRANA_LIB_DIRS = &quot;$PWD\lib;$PWD\examples\studio_app&quot;
-kirana test tests/reactive_test.krn
-kirana test tests/lifecycle_test.krn
-kirana test tests/controls_test.krn
-kirana test tests/charts_test.krn
-kirana test tests/media_test.krn
-kirana test tests/gallery_headless_test.krn</code></pre></div>
+# 2. All 8 KiranaLang test suites (zero manual KIRANA_LIB_DIRS needed!)
+kirana test</code></pre></div>
 <hr/>
 <h2 id="global-error-boundaries-app-on-error">Global Error Boundaries (<code>app.on_error()</code>)</h2>
 <p>Unhandled exceptions inside button clicks, keyboard shortcuts, <code>on_tick</code> animations, or reactive <code>Effect</code>s should never silently freeze or crash a desktop application. Register a global error boundary with <strong><code>app.on_error(handler)</code></strong>:</p>
@@ -257,8 +256,8 @@ with App(&quot;Resilient Studio&quot;, 960, 640, &quot;dark&quot;) as app:
 <p>Desktop editors and studio tools must guard against accidental data loss when a user clicks the window close button (<code>X</code>), presses <code>Alt+F4</code>, or selects <strong>File -&gt; Exit</strong>.</p>
 <p>Register an interceptor with <strong><code>app.on_close_request(handler)</code></strong>:</p>
 <ul>
-<li>Intercepts <strong>both</strong> OS close signals (<code>WM_CLOSE</code> / window caption close) and programmatic <code>app.close_window()</code> calls.</li>
-<li>When the window is safe to close (or after the user confirms), call <strong><code>app.force_close()</code></strong> to bypass the interceptor and exit cleanly.</li>
+<li>Intercepts <strong>both</strong> OS close signals (<code>WM_CLOSE</code> / window caption close) and programmatic <code>app.close_window()</code> calls — keeping the native window open so confirmation dialogs can render and respond cleanly.</li>
+<li>When the window is safe to close (or after the user confirms), call <strong><code>app.force_close()</code></strong> to bypass the interceptor and exit immediately.</li>
 </ul>
 <div class="code-wrap"><span class="code-lang">kirana</span><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code class="language-kirana">from kiranaui import App
 from kiranaui.components import Column, WindowHeader, TextArea, ConfirmDialog, Button, Row

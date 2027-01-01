@@ -23,6 +23,7 @@
 <a href="../../api/kiranaui-media/">kiranaui.media</a>
 <a href="../../api/kiranaui-chrome/">kiranaui.chrome</a>
 <a href="../../api/kiranaui-inputs/">kiranaui.inputs</a>
+<a href="../../api/kiranaui-app-nodes/">kiranaui.app_nodes</a>
 <a href="../../api/kiranaui-menus/">kiranaui.menus</a>
 <a href="../../api/kiranaui-navigation/">kiranaui.navigation</a>
 <a href="../../api/kiranaui-element/">kiranaui.element</a>
@@ -32,6 +33,10 @@
 <a href="../../api/kiranaui-components/">kiranaui.components</a>
 <a href="../../api/kiranaui-table/">kiranaui.table</a>
 <a href="../../api/kiranaui-color-picker/">kiranaui.color_picker</a>
+<a href="../../api/kiranaui-scaffolder-generate-cmd/">kiranaui.scaffolder.generate_cmd</a>
+<a href="../../api/kiranaui-scaffolder-new-cmd/">kiranaui.scaffolder.new_cmd</a>
+<a href="../../api/kiranaui-scaffolder-template-engine/">kiranaui.scaffolder.template_engine</a>
+<a href="../../api/kiranaui-scaffolder-project-meta/">kiranaui.scaffolder.project_meta</a>
 <a href="../../api/kiranaui-node/">kiranaui.node</a>
 <a href="../../api/kiranaui-feedback/">kiranaui.feedback</a>
 <a href="../../api/kiranaui-reactive/">kiranaui.reactive</a>
@@ -151,7 +156,7 @@ pie = PieChart(app, &quot;OS Share&quot;, [(&quot;Win&quot;, 48, &quot;#6366f1&q
 <hr/>
 <h2 id="native-media-image-videoplayer-kiranaui-media">Native Media: <code>Image</code> &amp; <code>VideoPlayer</code> (<code>kiranaui.media</code>)</h2>
 <h3 id="image"><code>Image</code></h3>
-<p>Decodes PNG, JPEG, BMP, and GIF images natively via embedded <code>stb_image</code>, or renders raw RGBA8 byte buffers directly from memory (e.g., cameras, AI diffusion models, photo decoders):</p>
+<p>Decodes PNG, JPEG, BMP, and GIF images natively via embedded <code>stb_image</code> (with full UTF-8 / Kannada path support via <code>_wfopen</code> on Windows), or renders raw RGBA8 byte buffers directly from memory (e.g., cameras, AI pipelines, photo decoders). Destroyed image nodes immediately free their <code>media_rgba</code> backing memory:</p>
 <div class="code-wrap"><span class="code-lang">kirana</span><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code class="language-kirana">Image(app, path: str = &quot;&quot;, css: str = &quot;width: 100%; height: 200px; border-radius: 10px;&quot;)</code></pre></div>
 <div class="table-wrap"><table><thead><tr>
 <th>Method</th>

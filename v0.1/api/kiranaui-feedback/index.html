@@ -43,6 +43,7 @@ collapsible sections, data tables, modals, and toast notifications:
 <a href="../../api/kiranaui-media/">kiranaui.media</a>
 <a href="../../api/kiranaui-chrome/">kiranaui.chrome</a>
 <a href="../../api/kiranaui-inputs/">kiranaui.inputs</a>
+<a href="../../api/kiranaui-app-nodes/">kiranaui.app_nodes</a>
 <a href="../../api/kiranaui-menus/">kiranaui.menus</a>
 <a href="../../api/kiranaui-navigation/">kiranaui.navigation</a>
 <a href="../../api/kiranaui-element/">kiranaui.element</a>
@@ -52,6 +53,10 @@ collapsible sections, data tables, modals, and toast notifications:
 <a href="../../api/kiranaui-components/">kiranaui.components</a>
 <a href="../../api/kiranaui-table/">kiranaui.table</a>
 <a href="../../api/kiranaui-color-picker/">kiranaui.color_picker</a>
+<a href="../../api/kiranaui-scaffolder-generate-cmd/">kiranaui.scaffolder.generate_cmd</a>
+<a href="../../api/kiranaui-scaffolder-new-cmd/">kiranaui.scaffolder.new_cmd</a>
+<a href="../../api/kiranaui-scaffolder-template-engine/">kiranaui.scaffolder.template_engine</a>
+<a href="../../api/kiranaui-scaffolder-project-meta/">kiranaui.scaffolder.project_meta</a>
 <a href="../../api/kiranaui-node/">kiranaui.node</a>
 <a class="active" href="../../api/kiranaui-feedback/">kiranaui.feedback</a>
 <a href="../../api/kiranaui-reactive/">kiranaui.reactive</a>
@@ -85,6 +90,18 @@ collapsible sections, data tables, modals, and toast notifications:
 <tr><td><code>css</code></td><td>Optional extra inline CSS rules merged onto the heading node.</td></tr>
 </tbody></table></div></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Configured heading text <code>Node</code>.</span></div>
+</section>
+<section class="api-card" id="fn-Icon">
+<div class="sig"><span class="kind-pill kind-fn">FUNCTION</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">Icon</strong><span class="arg-punct">(</span><span class="arg-name">app</span><span class="arg-punct">, </span><span class="arg-name">name_or_svg</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct">, </span><span class="arg-name">size</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct"> = </span><span class="arg-def">18</span><span class="arg-punct">, </span><span class="arg-name">color</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span></div>
+<div class="kdoc-summary"><p>Creates an SVG icon node from a built-in icon name or raw <code>&lt;svg&gt;</code> XML string.</p></div>
+<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>app</code></td><td>Active <code>App</code> instance.</td></tr>
+<tr><td><code>name_or_svg</code></td><td>Built-in icon name resolved via <code>get_icon()</code> or raw <code>&lt;svg&gt;...&lt;/svg&gt;</code> string.</td></tr>
+<tr><td><code>size</code></td><td>Square width and height in pixels (default <code>18</code>).</td></tr>
+<tr><td><code>color</code></td><td>CSS color value inherited via <code>currentColor</code> (defaults to <code>&quot;var(--text)&quot;</code> when empty).</td></tr>
+<tr><td><code>css</code></td><td>Optional extra inline CSS rules merged onto the SVG node.</td></tr>
+</tbody></table></div></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Configured SVG <code>Node</code>.</span></div>
 </section>
 <section class="api-card" id="fn-Badge">
 <div class="sig"><span class="kind-pill kind-fn">FUNCTION</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">Badge</strong><span class="arg-punct">(</span><span class="arg-name">app</span><span class="arg-punct">, </span><span class="arg-name">content</span><span class="arg-punct">, </span><span class="arg-name">tone</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;accent&quot;</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span></div>
@@ -205,6 +222,7 @@ collapsible sections, data tables, modals, and toast notifications:
 <a class="toc-h2" href="#functions">Functions</a>
 <a class="toc-h3" href="#fn-Text">Text()</a>
 <a class="toc-h3" href="#fn-Heading">Heading()</a>
+<a class="toc-h3" href="#fn-Icon">Icon()</a>
 <a class="toc-h3" href="#fn-Badge">Badge()</a>
 <a class="toc-h3" href="#fn-Progress">Progress()</a>
 <a class="toc-h3" href="#fn-Alert">Alert()</a>

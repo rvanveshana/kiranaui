@@ -23,6 +23,7 @@
 <a href="../../api/kiranaui-media/">kiranaui.media</a>
 <a href="../../api/kiranaui-chrome/">kiranaui.chrome</a>
 <a href="../../api/kiranaui-inputs/">kiranaui.inputs</a>
+<a href="../../api/kiranaui-app-nodes/">kiranaui.app_nodes</a>
 <a href="../../api/kiranaui-menus/">kiranaui.menus</a>
 <a href="../../api/kiranaui-navigation/">kiranaui.navigation</a>
 <a href="../../api/kiranaui-element/">kiranaui.element</a>
@@ -32,6 +33,10 @@
 <a href="../../api/kiranaui-components/">kiranaui.components</a>
 <a href="../../api/kiranaui-table/">kiranaui.table</a>
 <a href="../../api/kiranaui-color-picker/">kiranaui.color_picker</a>
+<a href="../../api/kiranaui-scaffolder-generate-cmd/">kiranaui.scaffolder.generate_cmd</a>
+<a href="../../api/kiranaui-scaffolder-new-cmd/">kiranaui.scaffolder.new_cmd</a>
+<a href="../../api/kiranaui-scaffolder-template-engine/">kiranaui.scaffolder.template_engine</a>
+<a href="../../api/kiranaui-scaffolder-project-meta/">kiranaui.scaffolder.project_meta</a>
 <a href="../../api/kiranaui-node/">kiranaui.node</a>
 <a href="../../api/kiranaui-feedback/">kiranaui.feedback</a>
 <a href="../../api/kiranaui-reactive/">kiranaui.reactive</a>
@@ -282,7 +287,7 @@ workspace.on_context_menu(lambda ev, nid: ctx.open_at(app.pointer_x(), app.point
 <figure class="doc-figure"><img src="../../assets/ui_modal_dialog.jpg" alt="KiranaUI Modal Dialog on Sorted Z-Index Layer" loading="lazy"><figcaption>KiranaUI Modal Dialog on Sorted Z-Index Layer</figcaption></figure>
 <p>KiranaUI provides production dialog suites in <strong><code>kiranaui.dialogs</code></strong> (re-exported in <code>kiranaui.components</code>): <code>ModalDialog</code>, <code>ConfirmDialog</code>, and <code>ProgressDialog</code> (alongside the lightweight <code>Modal</code> and <code>Toast</code> in <code>kiranaui.feedback</code>).</p>
 <h3 id="modaldialog"><code>ModalDialog</code></h3>
-<p>Full-featured modal dialog (<code>z-index: 950</code>) with click-isolation (clicks inside the card never bubble to close the backdrop), configurable <code>close_on_backdrop</code>, and <code>dismissible</code> guards:</p>
+<p>Full-featured modal dialog (<code>z-index: 950</code>) with click isolation on the dialog card (clicks inside the card are absorbed cleanly while direct clicks on the dimmed backdrop dismiss in a single click), configurable <code>close_on_backdrop</code>, and <code>dismissible</code> guards:</p>
 <div class="code-wrap"><span class="code-lang">kirana</span><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre><code class="language-kirana">ModalDialog(
     app,
     open_sig,
@@ -419,7 +424,7 @@ toast = Toast(app, toast_msg, &quot;success&quot;, &quot;app-toast&quot;)
 <p><strong>Supported key names:</strong></p>
 <ul>
 <li>Navigation &amp; editing: <code>&quot;left&quot;</code>, <code>&quot;right&quot;</code>, <code>&quot;up&quot;</code>, <code>&quot;down&quot;</code>, <code>&quot;enter&quot;</code>, <code>&quot;esc&quot;</code>, <code>&quot;backspace&quot;</code>, <code>&quot;delete&quot;</code>, <code>&quot;space&quot;</code></li>
-<li>Ctrl combinations: <code>&quot;ctrl+a&quot;</code>, <code>&quot;ctrl+b&quot;</code>, <code>&quot;ctrl+k&quot;</code>, <code>&quot;ctrl+y&quot;</code>, <code>&quot;ctrl+z&quot;</code></li>
+<li>Ctrl combinations (forwarded natively on Windows and headless dispatch): <code>&quot;ctrl+a&quot;</code>, <code>&quot;ctrl+b&quot;</code>, <code>&quot;ctrl+k&quot;</code>, <code>&quot;ctrl+y&quot;</code>, <code>&quot;ctrl+z&quot;</code></li>
 <li>Symbols &amp; alphanumerics: <code>&quot;+&quot;</code>, <code>&quot;-&quot;</code>, <code>&quot;=&quot;</code>, <code>&quot;\\&quot;</code>, <code>&quot;a&quot;</code>..<code>&quot;z&quot;</code>, <code>&quot;0&quot;</code>..<code>&quot;9&quot;</code></li>
 </ul>
 <h3 id="commandpalette"><code>CommandPalette</code></h3>

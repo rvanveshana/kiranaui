@@ -23,6 +23,7 @@
 <a href="../../api/kiranaui-media/">kiranaui.media</a>
 <a href="../../api/kiranaui-chrome/">kiranaui.chrome</a>
 <a href="../../api/kiranaui-inputs/">kiranaui.inputs</a>
+<a href="../../api/kiranaui-app-nodes/">kiranaui.app_nodes</a>
 <a href="../../api/kiranaui-menus/">kiranaui.menus</a>
 <a href="../../api/kiranaui-navigation/">kiranaui.navigation</a>
 <a href="../../api/kiranaui-element/">kiranaui.element</a>
@@ -32,6 +33,10 @@
 <a href="../../api/kiranaui-components/">kiranaui.components</a>
 <a href="../../api/kiranaui-table/">kiranaui.table</a>
 <a href="../../api/kiranaui-color-picker/">kiranaui.color_picker</a>
+<a href="../../api/kiranaui-scaffolder-generate-cmd/">kiranaui.scaffolder.generate_cmd</a>
+<a href="../../api/kiranaui-scaffolder-new-cmd/">kiranaui.scaffolder.new_cmd</a>
+<a href="../../api/kiranaui-scaffolder-template-engine/">kiranaui.scaffolder.template_engine</a>
+<a href="../../api/kiranaui-scaffolder-project-meta/">kiranaui.scaffolder.project_meta</a>
 <a href="../../api/kiranaui-node/">kiranaui.node</a>
 <a href="../../api/kiranaui-feedback/">kiranaui.feedback</a>
 <a href="../../api/kiranaui-reactive/">kiranaui.reactive</a>
@@ -136,6 +141,7 @@
 <h3 id="input-textarea-text-selection-clipboard"><code>Input</code> &amp; <code>TextArea</code> (Text Selection &amp; Clipboard)</h3>
 <p>Both <code>Input</code> (single-line) and <code>TextArea</code> (multi-line with <code>white-space: normal;</code>) provide full native desktop text editing out of the box:</p>
 <ul>
+<li>UTF-8 codepoint-safe caret movement, hit-testing, backspace, delete, and paste (safe for Kannada, Indic scripts, and emoji surrogate pairs)</li>
 <li>Mouse-drag text selection &amp; <code>Shift + Left/Right/Home/End</code> keyboard selection</li>
 <li>Crisp 1.5px proportional caret and selection highlight</li>
 <li>Native clipboard shortcuts (<code>Ctrl+A</code>, <code>Ctrl+C</code>, <code>Ctrl+X</code>, <code>Ctrl+V</code>)</li>
@@ -357,7 +363,7 @@ Tooltip(app, child, tip_text: str)</code></pre></div>
 <tr>
 <td><code>Spinner</code></td>
 <td><code>size=24</code>, <code>color=&quot;#14b8a6&quot;</code>, <code>active_sig=none</code></td>
-<td>Pure SDF 8-dot orbital loader (<code>kiranaui.dialogs</code>); pauses at 0% CPU when hidden or when <code>active_sig</code> is <code>false</code>.</td>
+<td>Pure SDF 8-dot orbital loader (<code>kiranaui.dialogs</code>); pauses when <code>active_sig</code> is <code>false</code> and automatically calls <code>app.off_tick()</code> on unmount so idle CPU returns to 0.0%.</td>
 </tr>
 <tr>
 <td><code>Badge</code></td>

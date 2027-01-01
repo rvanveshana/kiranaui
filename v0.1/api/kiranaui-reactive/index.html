@@ -55,6 +55,7 @@ Isolates all observer stacks, pending flush queues, error handlers, and owned
 <a href="../../api/kiranaui-media/">kiranaui.media</a>
 <a href="../../api/kiranaui-chrome/">kiranaui.chrome</a>
 <a href="../../api/kiranaui-inputs/">kiranaui.inputs</a>
+<a href="../../api/kiranaui-app-nodes/">kiranaui.app_nodes</a>
 <a href="../../api/kiranaui-menus/">kiranaui.menus</a>
 <a href="../../api/kiranaui-navigation/">kiranaui.navigation</a>
 <a href="../../api/kiranaui-element/">kiranaui.element</a>
@@ -64,6 +65,10 @@ Isolates all observer stacks, pending flush queues, error handlers, and owned
 <a href="../../api/kiranaui-components/">kiranaui.components</a>
 <a href="../../api/kiranaui-table/">kiranaui.table</a>
 <a href="../../api/kiranaui-color-picker/">kiranaui.color_picker</a>
+<a href="../../api/kiranaui-scaffolder-generate-cmd/">kiranaui.scaffolder.generate_cmd</a>
+<a href="../../api/kiranaui-scaffolder-new-cmd/">kiranaui.scaffolder.new_cmd</a>
+<a href="../../api/kiranaui-scaffolder-template-engine/">kiranaui.scaffolder.template_engine</a>
+<a href="../../api/kiranaui-scaffolder-project-meta/">kiranaui.scaffolder.project_meta</a>
 <a href="../../api/kiranaui-node/">kiranaui.node</a>
 <a href="../../api/kiranaui-feedback/">kiranaui.feedback</a>
 <a class="active" href="../../api/kiranaui-reactive/">kiranaui.reactive</a>
@@ -94,7 +99,7 @@ Isolates all observer stacks, pending flush queues, error handlers, and owned
 </div>
 <div class="method-item" id="ReactiveRoot.report_error">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">report_error</strong><span class="arg-punct">(</span><span class="arg-name">err_txt</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Forwards an error message string to the registered error handler, if set.</p></div>
+<div class="kdoc-summary"><p>Forwards an error message string to the registered error handler, or logs it when unhandled.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>err_txt</code></td><td>String representation of the captured error.</td></tr>
 </tbody></table></div></div>
@@ -124,7 +129,7 @@ Isolates all observer stacks, pending flush queues, error handlers, and owned
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">schedule</strong><span class="arg-punct">(</span><span class="arg-name">eff</span><span class="arg-punct">)</span></span></div>
 <div class="kdoc-summary"><p>Runs or queues a reactive effect when one of its signal dependencies changes.</p>
 <p>Inside a <code>batch()</code>, deduplicates effects by <code>eff.id</code> and defers execution until</p>
-<p>the outermost batch completes; outside a batch, executes <code>eff.run()</code> immediately.</p></div>
+<p>the outermost batch completes; outside a batch, executes <code>eff.execute()</code> immediately.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>eff</code></td><td>Target <code>Effect</code> instance to schedule.</td></tr>
 </tbody></table></div></div>
@@ -194,6 +199,13 @@ Isolates all observer stacks, pending flush queues, error handlers, and owned
 <tr><td><code>fn</code></td><td>Zero-argument computation callback deriving a value from reactive signals.</td></tr>
 </tbody></table></div></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created <code>Computed</code> instance.</span></div>
+</div>
+<div class="method-item" id="ReactiveRoot.remove_effect">
+<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">remove_effect</strong><span class="arg-punct">(</span><span class="arg-name">eff_id</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">)</span></span></div>
+<div class="kdoc-summary"><p>Removes a disposed <code>Effect</code> or <code>Computed</code> from this root's tracked list by numeric ID.</p></div>
+<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>eff_id</code></td><td>Numeric effect identifier to remove.</td></tr>
+</tbody></table></div></div>
 </div>
 <div class="method-item" id="ReactiveRoot.dispose">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">dispose</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
@@ -297,8 +309,8 @@ Isolates all observer stacks, pending flush queues, error handlers, and owned
 <tr><td><code>cb</code></td><td>Zero-argument cleanup callback.</td></tr>
 </tbody></table></div></div>
 </div>
-<div class="method-item" id="Effect.run">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">run</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
+<div class="method-item" id="Effect.execute">
+<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">execute</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
 <div class="kdoc-summary"><p>Executes cleanups, resets dependencies, pushes this effect as observer, and runs <code>self._fn</code>.</p>
 <p>No-op if the effect has been disposed. Exceptions are caught and routed to <code>rt.report_error()</code>.</p></div>
 </div>

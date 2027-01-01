@@ -27,6 +27,7 @@
 <a href="../../api/kiranaui-media/">kiranaui.media</a>
 <a href="../../api/kiranaui-chrome/">kiranaui.chrome</a>
 <a href="../../api/kiranaui-inputs/">kiranaui.inputs</a>
+<a href="../../api/kiranaui-app-nodes/">kiranaui.app_nodes</a>
 <a href="../../api/kiranaui-menus/">kiranaui.menus</a>
 <a href="../../api/kiranaui-navigation/">kiranaui.navigation</a>
 <a href="../../api/kiranaui-element/">kiranaui.element</a>
@@ -36,6 +37,10 @@
 <a href="../../api/kiranaui-components/">kiranaui.components</a>
 <a href="../../api/kiranaui-table/">kiranaui.table</a>
 <a href="../../api/kiranaui-color-picker/">kiranaui.color_picker</a>
+<a href="../../api/kiranaui-scaffolder-generate-cmd/">kiranaui.scaffolder.generate_cmd</a>
+<a href="../../api/kiranaui-scaffolder-new-cmd/">kiranaui.scaffolder.new_cmd</a>
+<a href="../../api/kiranaui-scaffolder-template-engine/">kiranaui.scaffolder.template_engine</a>
+<a href="../../api/kiranaui-scaffolder-project-meta/">kiranaui.scaffolder.project_meta</a>
 <a href="../../api/kiranaui-node/">kiranaui.node</a>
 <a href="../../api/kiranaui-feedback/">kiranaui.feedback</a>
 <a href="../../api/kiranaui-reactive/">kiranaui.reactive</a>
@@ -58,6 +63,10 @@
 <tr><td><code>active_sig</code></td><td>Optional boolean <code>Signal</code> that pauses animation when <code>false</code>.</td></tr>
 </tbody></table></div></div>
 </div>
+<div class="method-item" id="Spinner.on_unmount">
+<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">on_unmount</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
+<div class="kdoc-summary"><p>Detaches the spinner's frame tick callback when unmounted so idle CPU drops back to 0%.</p></div>
+</div>
 <div class="method-item" id="Spinner.tick">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">tick</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
 <div class="kdoc-summary"><p>Advances the orbital phase every 90 ms while mounted and active.</p></div>
@@ -77,14 +86,9 @@
 <div class="sig"><span class="kind-pill kind-cls">CLASS</span> <span class="kw">class</span> <strong class="sym-name">ModalDialog</strong><span class="base-cls">(Element)</span></div>
 <div class="kdoc-summary"><p>Configurable modal overlay dialog with backdrop dimming, dismiss controls, and click isolation.</p></div>
 <div class="methods">
-<div class="method-item" id="ModalDialog.mark_inside">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">mark_inside</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Flags that the current click originated inside the dialog card so the backdrop ignores it.</p></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span><code>none</code>.</span></div>
-</div>
 <div class="method-item" id="ModalDialog.handle_backdrop_click">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">handle_backdrop_click</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Closes the dialog on backdrop click unless the click bubbled from inside the card or dismissal is disabled.</p></div>
+<div class="kdoc-summary"><p>Closes the dialog on direct backdrop click when <code>close_on_backdrop</code> and <code>dismissible</code> are enabled.</p></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span><code>none</code>.</span></div>
 </div>
 <div class="method-item" id="ModalDialog.sync_open">

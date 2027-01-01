@@ -39,6 +39,7 @@ production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idl
 <a href="../../api/kiranaui-media/">kiranaui.media</a>
 <a href="../../api/kiranaui-chrome/">kiranaui.chrome</a>
 <a href="../../api/kiranaui-inputs/">kiranaui.inputs</a>
+<a href="../../api/kiranaui-app-nodes/">kiranaui.app_nodes</a>
 <a href="../../api/kiranaui-menus/">kiranaui.menus</a>
 <a href="../../api/kiranaui-navigation/">kiranaui.navigation</a>
 <a href="../../api/kiranaui-element/">kiranaui.element</a>
@@ -48,6 +49,10 @@ production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idl
 <a href="../../api/kiranaui-components/">kiranaui.components</a>
 <a href="../../api/kiranaui-table/">kiranaui.table</a>
 <a href="../../api/kiranaui-color-picker/">kiranaui.color_picker</a>
+<a href="../../api/kiranaui-scaffolder-generate-cmd/">kiranaui.scaffolder.generate_cmd</a>
+<a href="../../api/kiranaui-scaffolder-new-cmd/">kiranaui.scaffolder.new_cmd</a>
+<a href="../../api/kiranaui-scaffolder-template-engine/">kiranaui.scaffolder.template_engine</a>
+<a href="../../api/kiranaui-scaffolder-project-meta/">kiranaui.scaffolder.project_meta</a>
 <a href="../../api/kiranaui-node/">kiranaui.node</a>
 <a href="../../api/kiranaui-feedback/">kiranaui.feedback</a>
 <a href="../../api/kiranaui-reactive/">kiranaui.reactive</a>
@@ -59,17 +64,14 @@ production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idl
 <p>production modals (<code>ModalDialog</code>, <code>ConfirmDialog</code>, <code>ProgressDialog</code>), and 0% idle CPU.</p></div>
 <h2 id="classes">Classes</h2>
 <section class="api-card" id="class-App">
-<div class="sig"><span class="kind-pill kind-cls">CLASS</span> <span class="kw">class</span> <strong class="sym-name">App</strong></div>
+<div class="sig"><span class="kind-pill kind-cls">CLASS</span> <span class="kw">class</span> <strong class="sym-name">App</strong><span class="base-cls">(AppBase)</span></div>
 <div class="kdoc-summary"><p>Root desktop application controller managing the native window, reactive graph, themes, fonts, and UI nodes.</p>
-<p>Supports context-manager usage (<code>with App(...) as app:</code>) for automatic native</p>
-<p>resource cleanup via <code>destroy()</code>.</p></div>
+<p>Inherits node factory, rendering, inspection, and synthetic input methods from <code>AppBase</code>,</p>
+<p>and supports <code>with App(...) as app:</code> for automatic native resource cleanup via <code>destroy()</code>.</p></div>
 <div class="methods">
 <div class="method-item" id="App.__init__">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">__init__</strong><span class="arg-punct">(</span><span class="arg-name">title_or_lib</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct">, </span><span class="arg-name">a2</span><span class="arg-punct"> = </span><span class="arg-def">none</span><span class="arg-punct">, </span><span class="arg-name">a3</span><span class="arg-punct"> = </span><span class="arg-def">none</span><span class="arg-punct">, </span><span class="arg-name">a4</span><span class="arg-punct"> = </span><span class="arg-def">none</span><span class="arg-punct">, </span><span class="arg-name">a5</span><span class="arg-punct"> = </span><span class="arg-def">none</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Creates a native KiranaUI application context, initializes its reactive root, and applies the initial theme.</p>
-<p>Accepts either modern <code>(title, width=960, height=640, theme=&quot;dark&quot;, lib_path=&quot;&quot;)</code></p>
-<p>or legacy <code>(lib_path, title=&quot;KiranaUI&quot;, width=960, height=640, theme=&quot;dark&quot;)</code></p>
-<p>argument order when <code>title_or_lib</code> ends with <code>.dll</code>, <code>.so</code>, or <code>.dylib</code>.</p></div>
+<div class="kdoc-summary"><p>Creates a native KiranaUI application context, initializes its reactive root, and applies the initial theme.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>title_or_lib</code></td><td>Window title string, or explicit shared library path (<code>.dll</code>/<code>.so</code>/<code>.dylib</code>).</td></tr>
 <tr><td><code>a2</code></td><td>Window width in pixels (default <code>960</code>), or window title when <code>title_or_lib</code> is a library path.</td></tr>
@@ -215,8 +217,7 @@ production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idl
 </div>
 <div class="method-item" id="App.close_window">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">close_window</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Requests closing the window, invoking any <code>on_close_request</code> interceptor if registered.</p>
-<p>If no close handler is set, closes the native window immediately.</p></div>
+<div class="kdoc-summary"><p>Requests closing the window, invoking any <code>on_close_request</code> interceptor if registered.</p></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
 </div>
 <div class="method-item" id="App.force_close">
@@ -226,8 +227,7 @@ production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idl
 </div>
 <div class="method-item" id="App.on_close_request">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">on_close_request</strong><span class="arg-punct">(</span><span class="arg-name">handler</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Registers a callback intercepting both OS and programmatic close requests.</p>
-<p>Call <code>app.force_close()</code> inside the handler (or after confirmation) to actually exit.</p></div>
+<div class="kdoc-summary"><p>Registers a callback intercepting both OS and programmatic close requests.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>handler</code></td><td>Zero-argument callback invoked when window close is requested.</td></tr>
 </tbody></table></div></div>
@@ -250,8 +250,7 @@ production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idl
 </div>
 <div class="method-item" id="App.live_node_count">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">live_node_count</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">int</span></div>
-<div class="kdoc-summary"><p>Returns the number of currently allocated live native UI nodes.</p>
-<p>Useful for leak detection and automated lifecycle verification tests.</p></div>
+<div class="kdoc-summary"><p>Returns the number of currently allocated live native UI nodes.</p></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Count of live native nodes in the engine.</span></div>
 </div>
 <div class="method-item" id="App.wakeup">
@@ -264,6 +263,14 @@ production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idl
 <div class="kdoc-summary"><p>Registers a callback invoked on each iteration of the <code>run()</code> event loop after events dispatch.</p></div>
 <div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>handler</code></td><td>Zero-argument callback executed once per event-loop step.</td></tr>
+</tbody></table></div></div>
+<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
+</div>
+<div class="method-item" id="App.off_tick">
+<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">off_tick</strong><span class="arg-punct">(</span><span class="arg-name">handler</span><span class="arg-punct">)</span></span></div>
+<div class="kdoc-summary"><p>Removes a previously registered tick callback and restores 0% idle wait when none remain.</p></div>
+<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>handler</code></td><td>Callback previously passed to <code>on_tick()</code>.</td></tr>
 </tbody></table></div></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
 </div>
@@ -325,230 +332,9 @@ production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idl
 </tbody></table></div></div>
 <div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span><code>true</code> if the fallback font was added, otherwise <code>false</code>.</span></div>
 </div>
-<div class="method-item" id="App.box">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">box</strong><span class="arg-punct">(</span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a generic container box node (<code>NODE_BOX</code>).</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created box <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.text">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">text</strong><span class="arg-punct">(</span><span class="arg-name">content</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a text node (<code>NODE_TEXT</code>) with initial text content.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>content</code></td><td>Text string to render.</td></tr>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created text <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.button">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">button</strong><span class="arg-punct">(</span><span class="arg-name">label</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a button node (<code>NODE_BUTTON</code>) with an initial label.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>label</code></td><td>Button text label.</td></tr>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created button <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.input">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">input</strong><span class="arg-punct">(</span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a single-line text input node (<code>NODE_INPUT</code>).</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created input <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.checkbox">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">checkbox</strong><span class="arg-punct">(</span><span class="arg-name">label</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a checkbox node (<code>NODE_CHECKBOX</code>) with an optional label.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>label</code></td><td>Optional text label displayed beside the checkbox.</td></tr>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created checkbox <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.slider">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">slider</strong><span class="arg-punct">(</span><span class="arg-name">min_val</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct"> = </span><span class="arg-def">0</span><span class="arg-punct">, </span><span class="arg-name">max_val</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct"> = </span><span class="arg-def">100</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a range slider node (<code>NODE_SLIDER</code>) configured with <code>[min_val, max_val]</code>.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>min_val</code></td><td>Inclusive minimum slider value (default <code>0</code>).</td></tr>
-<tr><td><code>max_val</code></td><td>Inclusive maximum slider value (default <code>100</code>).</td></tr>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created slider <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.progress">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">progress</strong><span class="arg-punct">(</span><span class="arg-name">max_val</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct"> = </span><span class="arg-def">100</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a progress bar node (<code>NODE_PROGRESS</code>) with range <code>[0, max_val]</code>.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>max_val</code></td><td>Maximum progress value (default <code>100</code>).</td></tr>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created progress <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.scroll">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">scroll</strong><span class="arg-punct">(</span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a scrollable container node (<code>NODE_SCROLL</code>).</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created scroll <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.toggle">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">toggle</strong><span class="arg-punct">(</span><span class="arg-name">label</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a toggle switch node (<code>NODE_TOGGLE</code>) with an optional label.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>label</code></td><td>Optional text label displayed beside the toggle.</td></tr>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created toggle <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.textarea">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">textarea</strong><span class="arg-punct">(</span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a multi-line text area node (<code>NODE_TEXTAREA</code>).</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created textarea <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.radio">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">radio</strong><span class="arg-punct">(</span><span class="arg-name">label</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a radio button node (<code>NODE_RADIO</code>) with an optional label.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>label</code></td><td>Optional text label displayed beside the radio button.</td></tr>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created radio <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.svg">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">svg</strong><span class="arg-punct">(</span><span class="arg-name">xml</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct">, </span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a vector SVG node (<code>NODE_SVG</code>) populated with <code>xml</code>.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>xml</code></td><td>Inline <code>&lt;svg&gt;...&lt;/svg&gt;</code> XML markup string.</td></tr>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created SVG <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.canvas">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">canvas</strong><span class="arg-punct">(</span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a pixel-buffer canvas node (<code>NODE_CANVAS</code>).</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created canvas <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.image">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">image</strong><span class="arg-punct">(</span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a raster image node (<code>NODE_IMAGE</code>).</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created image <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.video">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">video</strong><span class="arg-punct">(</span><span class="arg-name">css</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct"> = </span><span class="tok-str">&quot;&quot;</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">Node</span></div>
-<div class="kdoc-summary"><p>Creates a video surface node (<code>NODE_VIDEO</code>).</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>css</code></td><td>Optional inline CSS rules applied to the node.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Newly created video <code>Node</code>.</span></div>
-</div>
-<div class="method-item" id="App.mount">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">mount</strong><span class="arg-punct">(</span><span class="arg-name">root_node</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Mounts a root <code>Node</code> or <code>Element</code> as the application's top-level UI tree.</p>
-<p>When <code>root_node</code> is an <code>Element</code>, unwraps its native root via <code>.node()</code> and</p>
-<p>triggers <code>root_node.mount_lifecycle()</code>.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>root_node</code></td><td>Top-level <code>Node</code> or <code>Element</code> to mount.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
-</div>
-<div class="method-item" id="App.layout">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">layout</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Runs the native Flexbox/Grid layout pass synchronously for the mounted tree.</p></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
-</div>
-<div class="method-item" id="App.render_rgba">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">render_rgba</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Renders the current UI frame offscreen into a newly allocated RGBA8 byte buffer.</p></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Byte buffer of size <code>width * height * 4</code> containing rendered RGBA pixels.</span></div>
-</div>
-<div class="method-item" id="App.save_png">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">save_png</strong><span class="arg-punct">(</span><span class="arg-name">path</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">bool</span></div>
-<div class="kdoc-summary"><p>Renders the current UI frame and saves it as a PNG file to disk.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>path</code></td><td>Destination <code>.png</code> file path.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span><code>true</code> if the PNG was written successfully, otherwise <code>false</code>.</span></div>
-</div>
-<div class="method-item" id="App.dump_tree_json">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">dump_tree_json</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">str</span></div>
-<div class="kdoc-summary"><p>Serializes the current native UI node tree and computed layout bounds to JSON.</p></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>JSON string snapshot of the mounted UI tree.</span></div>
-</div>
-<div class="method-item" id="App.find_by_test_id">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">find_by_test_id</strong><span class="arg-punct">(</span><span class="arg-name">tid</span><span class="arg-punct">: </span><span class="ty">str</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Looks up a mounted UI node by its assigned <code>test_id</code>.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>tid</code></td><td>Test automation identifier set via <code>Node.test_id()</code>.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Matching <code>Node</code> wrapper if found, or <code>none</code> if no node matches <code>tid</code>.</span></div>
-</div>
-<div class="method-item" id="App.dispatch_pointer">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">dispatch_pointer</strong><span class="arg-punct">(</span><span class="arg-name">x</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">, </span><span class="arg-name">y</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">, </span><span class="arg-name">action</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">)</span></span> <span class="arr">-&gt;</span> <span class="ty">int</span></div>
-<div class="kdoc-summary"><p>Synthetically dispatches a pointer event and drains queued event callbacks.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>x</code></td><td>Pointer X coordinate in logical pixels.</td></tr>
-<tr><td><code>y</code></td><td>Pointer Y coordinate in logical pixels.</td></tr>
-<tr><td><code>action</code></td><td>Pointer action constant (<code>POINTER_MOVE</code>, <code>POINTER_DOWN</code>, or <code>POINTER_UP</code>).</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>Native node ID hit by the pointer event (<code>0</code> if none).</span></div>
-</div>
-<div class="method-item" id="App.dispatch_wheel">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">dispatch_wheel</strong><span class="arg-punct">(</span><span class="arg-name">x</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">, </span><span class="arg-name">y</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">, </span><span class="arg-name">delta</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Synthetically dispatches a mouse wheel scroll event at <code>(x, y)</code>.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>x</code></td><td>Pointer X coordinate in logical pixels.</td></tr>
-<tr><td><code>y</code></td><td>Pointer Y coordinate in logical pixels.</td></tr>
-<tr><td><code>delta</code></td><td>Scroll wheel delta value.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
-</div>
-<div class="method-item" id="App.dispatch_key">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">dispatch_key</strong><span class="arg-punct">(</span><span class="arg-name">codepoint</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Synthetically dispatches a Unicode character key event and drains callbacks.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>codepoint</code></td><td>Unicode scalar codepoint integer (e.g. <code>65</code> for <code>'A'</code>).</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
-</div>
-<div class="method-item" id="App.dispatch_special_key">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">dispatch_special_key</strong><span class="arg-punct">(</span><span class="arg-name">key_code</span><span class="arg-punct">: </span><span class="ty">int</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Synthetically dispatches a special navigation/control key event and drains callbacks.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>key_code</code></td><td>Special key constant (<code>KEY_LEFT</code>, <code>KEY_RIGHT</code>, <code>KEY_HOME</code>, <code>KEY_END</code>, <code>KEY_DELETE</code>, <code>KEY_TAB</code>, <code>KEY_ENTER</code>, <code>KEY_ESCAPE</code>, or <code>KEY_BACKSPACE</code>).</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
-</div>
-<div class="method-item" id="App.click_node">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">click_node</strong><span class="arg-punct">(</span><span class="arg-name">node</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Runs layout and simulates a pointer down + up click at the center of <code>node</code>.</p></div>
-<div class="kdoc-sec"><h4>Parameters</h4><div class="table-wrap"><table class="param-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>node</code></td><td>Target <code>Node</code> whose center bounds will be clicked.</td></tr>
-</tbody></table></div></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
-</div>
-<div class="method-item" id="App.press_enter">
-<div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">press_enter</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Synthetically dispatches <code>KEY_ENTER</code> (code <code>7</code>) to the currently focused node.</p></div>
-<div class="kdoc-ret"><span class="ret-lbl">Returns</span> <span>This <code>App</code> instance for method chaining.</span></div>
-</div>
 <div class="method-item" id="App.run">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">run</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>
-<div class="kdoc-summary"><p>Opens the native OS window and runs the event loop until the window closes.</p>
-<p>On each step, dispatches queued FFI UI callbacks and executes all <code>on_tick</code></p>
-<p>handlers, routing any raised exceptions to the <code>on_error</code> handler.</p></div>
+<div class="kdoc-summary"><p>Opens the native OS window and runs the event loop until the window closes.</p></div>
 </div>
 <div class="method-item" id="App.destroy">
 <div class="sig-sm"><span class="kind-pill kind-mth">METHOD</span> <span class="kw">def</span> <span class="sig-call"><strong class="sym-name">destroy</strong><span class="arg-punct">(</span><span class="arg-punct">)</span></span></div>

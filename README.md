@@ -6,42 +6,29 @@
 
 ![KiranaUI Studio Native Desktop Dashboard](docs/assets/ui_dashboard_dark.jpg)
 
-> **KiranaUI** is a lightweight, reactive, CSS-styled native desktop UI framework for **KiranaLang**. It renders declarative Flexbox and CSS Grid interfaces directly onto an OS-independent RGBA/BGRA surface using a pure-Zig SDF and TrueType engine — with **no Electron, no Chromium, no WebView, and no OS widget toolkits (Qt, GTK, or WinUI)**.
+> **KiranaUI** is a lightweight, reactive, CSS-styled native desktop UI framework for **KiranaLang**. It computes Flexbox and CSS Grid layouts in a pure-Zig engine and rasterizes SDF geometry, SVG icons, vector charts, and TrueType/OpenType text directly onto a native surface — with **no Electron, no Chromium, no WebView, and no OS widget toolkits (Qt, GTK, or WinUI)**.
 
 ---
 
-## Why KiranaUI?
+## First Steps
 
-Modern desktop apps usually force a painful tradeoff: ship a 150 MB Chromium bundle with Electron, fight inconsistent OS webviews in Tauri, or wrestle with heavy platform-specific widget toolkits. KiranaUI takes a clean fourth path:
-
-- **Widgetless, Pixel-Identical Surface Rendering**: Flexbox, CSS Grid (`repeat(N, 1fr)`), SDF rounded boxes, `rgba(...)` drop shadows, linear gradients, 45+ Lucide-style SVG icons, and 9 interactive vector charts all render through one deterministic pure-Zig software compositor.
-- **Fine-Grained Signals Without a Virtual DOM**: `Signal`, `Computed`, `Effect`, `batch()`, `untrack()`, and `provide()`/`inject()` DI update only the exact native node that changed. Every built-in widget automatically disposes its effects and FFI callbacks when unmounted.
-- **True 0.0% Idle CPU & Flat Memory**: When no animations or tick hooks are active, the native event loop sleeps indefinitely (`INFINITE` wait, woken immediately by OS input or `app.wakeup()`). Lazy `PageRouter` and `VirtualGrid` recycle native Zig node slots and release decoded image buffers on unmount, keeping multi-page studios around **~11–24 MB RAM**.
-- **Full Desktop Text Editing & Unicode / Indic Shaping**: Single-line `Input` and multi-line `TextArea` support UTF-8 codepoint-safe editing (including Kannada and other Indic scripts), UTF-16 surrogate pairs, mouse-drag and `Shift+Arrows` selection, clipboard shortcuts (`Ctrl+A`/`C`/`X`/`V`), right-click context actions, and Per-Monitor DPI Awareness v2.
-- **Zero-Config Native Library Discovery**: `App("My App", 1140, 760, "dark")` resolves `kiranaui.dll` / `libkiranaui.so` / `libkiranaui.dylib` automatically via `kirana.ffi.open("kiranaui")` (with optional `KIRANAUI_LIB` override) — launch compiled apps with **zero CLI arguments**.
-- **Built-In Headless CI Testing (`TestDriver`)**: Run full multi-page UI suites headlessly in milliseconds without a display server — with `test_id` queries, synthetic clicks/typing/wheel events, `assert_no_clipping()`, semantic JSON scene dumps, live node-count leak assertions, and PNG snapshots.
-
----
-
-## Quick Start
+Build the native engine, run the test suites, or launch the modular Studio showcase:
 
 ```powershell
-# 1. Build the KiranaUI native engine library (ReleaseSafe) and verify Zig unit tests
+# 1. Build the ReleaseSafe native engine and run Zig unit tests
 zig build -Doptimize=ReleaseSafe
 zig build test --summary all
 
-# 2. Run the full 8-suite KiranaLang test suite (zero manual KIRANA_LIB_DIRS needed!)
+# 2. Run all 8 KiranaLang UI, reactive, chart, media, lifecycle & scaffolder suites
 kirana test
 
-# 3. Launch the modular KiranaUI Studio example app
+# 3. Launch KiranaUI Studio or compile a standalone native executable
 kirana run examples/studio_app/main.krn
-
-# 4. Compile to a standalone native desktop binary and launch with zero arguments
 kirana build examples/studio_app/main.krn -o zig-out/bin/studio_app.exe
 ./zig-out/bin/studio_app.exe
 ```
 
-### Hello World in KiranaLang
+Minimal reactive app (`main.krn`):
 
 ```kirana
 # kirana: language=en
@@ -75,37 +62,68 @@ main()
 
 ---
 
-## Project & Example Layout
+## Documentation
+
+### Tutorials
+
+Hands-on walkthroughs building complete native desktop apps step by step:
+
+| Tutorial | What You Build |
+| :--- | :--- |
+| [1. Build Your First Desktop App](docs/tutorials/01-first-desktop-app.md) | Scaffold with `kiranaui new`, wire a reactive counter & settings form, run natively and headlessly |
+| [2. Build an Interactive Dashboard](docs/tutorials/02-interactive-dashboard.md) | Multi-page Studio shell with persistent `Store`, `WindowHeader`, `PageRouter`, charts & Dark/Light themes |
+| [3. Media Studio & VirtualGrid](docs/tutorials/03-media-and-virtual-grid.md) | 12,000-item `VirtualGrid`, synchronized `ImageViewport` zoom/pan, `ColorPicker` & `CommandPalette` |
+
+### How-to Guides
+
+Task-focused recipes for styling, state management, forms, navigation, visualization, testing, and deployment:
+
+| Guide | Topics Covered |
+| :--- | :--- |
+| [Style with CSS, Themes & Fonts](docs/how-to/style-with-css-and-themes.md) | Flexbox/Grid, `:hover`/`:active`/`:focus`, CSS variables, 4 themes, HiDPI zoom & Kannada/Indic OpenType shaping |
+| [Manage Reactive State](docs/how-to/manage-reactive-state.md) | `Signal`, `Computed`, `Effect`, `batch()`, `untrack()`, `on_cleanup()`, DI, `Element` lifecycle, `Show` & `For` |
+| [Build Forms & Input Controls](docs/how-to/build-forms-and-inputs.md) | `Input`, `TextArea`, `NumberInput`, `Checkbox`, `Toggle`, `RadioGroup`, `Slider`, `Select`, `ColorPicker`, validation & context menus |
+| [Build Navigation, Menus & Overlays](docs/how-to/build-navigation-and-overlays.md) | `TabBar`, `Tabs`, `PageRouter`, `Breadcrumb`, cascading `MenuBar`, `ContextMenu`, `ModalDialog`, `ConfirmDialog`, `ProgressDialog`, `Toast`, `Tooltip` & `CommandPalette` |
+| [Render Charts & Canvas Graphics](docs/how-to/render-charts-and-canvas.md) | All 9 interactive vector charts, `KpiCard`, `Sparkline`, and custom `NODE_CANVAS` drawing commands |
+| [Test UI Headlessly & Error Boundaries](docs/how-to/test-ui-headlessly.md) | Headless `TestDriver`, `assert_no_clipping()`, node-count leak checks, PNG snapshots & `app.on_error()` |
+| [Scaffold & Ship Native Binaries](docs/how-to/scaffold-and-ship-binaries.md) | `kiranaui new` / `generate`, `kirana.json` schematic paths, asset bundling, `kirana build` & WASM builds |
+
+### Topic Guides
+
+Deep dives into how KiranaUI works under the hood:
+
+| Topic | Topics Covered |
+| :--- | :--- |
+| [Architecture & Rendering Pipeline](docs/topics/architecture-and-rendering.md) | Pure-Zig SDF/TrueType compositor, flat C99 ABI, HiDPI scaling, two-pass z-index renderer & 0.0% idle CPU |
+| [Reactivity Internals](docs/topics/reactivity-internals.md) | Scoped `ReactiveRoot`, dynamic re-tracking, batched flushing, cycle guard & deterministic subtree disposal |
+
+### Reference & API Reference
+
+Complete reference manuals for every widget, CSS property, theme token, icon, and CLI option — complemented by full KDoc API pages published on **[rvanveshana.github.io/kiranaui](https://rvanveshana.github.io/kiranaui/)**:
+
+| Reference | Scope |
+| :--- | :--- |
+| [Core, Layout, Navigation & Feedback](docs/reference/widgets-core-and-layout.md) | `App`, `Node`, `Element`, `OverlayElement`, `ReactiveRoot`, layout containers, navigation, menus, dialogs & `TestDriver` |
+| [Inputs, ColorPicker & Studio Widgets](docs/reference/widgets-inputs-and-studio.md) | Form controls, `ColorPicker`, `ShortcutManager`, `IconBtn`, `CommandPalette` & `HistogramView` |
+| [Data Tables, Charts & Media](docs/reference/widgets-data-charts-and-media.md) | `Table`, `DataTable`, `VirtualGrid`, all 9 charts, `chart_draw*`, `Image`, `VideoPlayer` & `ImageViewport` |
+| [CSS Properties, Themes, Icons & CLI](docs/reference/css-properties-and-cli.md) | Every parsed CSS property, all 4 theme token palettes, 45+ built-in SVG icons & `kiranaui` CLI flags |
+
+---
+
+## Project Layout
 
 ```text
 kiranaui/
 ├── src/                        # Pure-Zig core engine, graphics compositor, shaper & C99 ABI
-├── include/kiranaui.h          # Flat C99 ABI header (C, C++, Rust, Python, WASM)
+├── include/kiranaui.h          # Flat C99 ABI header (C, C++, Rust, Go, Python, WASM)
 ├── lib/
 │   ├── kiranaui.krn            # App controller, window/theme/font APIs & event loop
 │   └── kiranaui/               # Reactive runtime, Element lifecycle, 40+ widgets, charts, TestDriver & scaffolder
 ├── cli/main.krn                # Thin CLI entrypoint (`new`, `generate` / `g`)
+├── docs/                       # Structured tutorials, how-to guides, topic guides & references
 ├── tests/                      # Zig engine tests + 8 KiranaLang headless UI/reactive/scaffolder suites
-└── examples/
-    ├── studio_app/             # Multi-page frameless Studio showcase (6 lazy-routed pages)
-    ├── task_studio/main.krn    # Reactive Task Studio desktop app
-    └── counter/main.krn        # Minimal reactive counter example
+└── examples/                   # studio_app, task_studio, and counter runnable apps
 ```
-
----
-
-## Documentation
-
-| Guide | Topics Covered |
-| :--- | :--- |
-| [Getting Started & Architecture](docs/getting-started-and-architecture.md) | Installation, zero-arg FFI loader, CLI scaffolder (`new`/`generate`), frameless `WindowHeader`, HiDPI scaling & `kirana build` |
-| [Reactivity & Lifecycle](docs/reactivity-and-lifecycle.md) | `Signal`, `Computed`, `Effect`, `batch`, `untrack`, `on_cleanup`, DI, `Element`/`OverlayElement`, `Show`, `For` & automatic disposal |
-| [Layout, CSS & Theming](docs/layout-css-and-theming.md) | Flexbox/Grid (`repeat(N, 1fr)`), `rgba()` shadows/gradients, `:hover`/`:active`/`:focus`, 4 themes, `customize_theme()` & Kannada/Indic OpenType fonts |
-| [Widget Showcase & Props](docs/widget-showcase-and-props.md) | Desktop screenshots & prop tables for `Button`, `Input`, `TextArea`, `Slider`, `Select`, `ColorPicker`, `Spinner`, `DataTable`, `Tooltip` & more |
-| [Navigation, Overlays & Dialogs](docs/navigation-overlays-and-dialogs.md) | `Tabs`, `TabBar`, lazy `PageRouter`, `Breadcrumb`, cascading `MenuBar`, `ContextMenu`, `ModalDialog`, `ConfirmDialog`, `ProgressDialog`, `Toast`, `CommandPalette` & `ShortcutManager` |
-| [Charts, Media & Virtualization](docs/charts-media-and-virtualization.md) | All 9 interactive vector charts, `Sparkline`, `KpiCard`, `Image`, `VideoPlayer`, synced `ImageViewport`, `HistogramView` & `VirtualGrid` (10k+ items) |
-| [Testing & Error Boundaries](docs/testing-and-error-boundaries.md) | Headless CI `TestDriver`, `assert_no_clipping`, PNG snapshots, `app.on_error()` & `app.on_close_request()` |
-| [Use Cases & Advantages](docs/use-cases-and-advantages.md) | Honest architectural comparison vs Electron/Tauri/Qt/Flutter, platform matrix & C99 ABI reuse |
 
 ---
 

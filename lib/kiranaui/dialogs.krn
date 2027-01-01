@@ -1,19 +1,75 @@
 # kirana: language=en
-## Production modal dialog suite and animated SDF loader for KiranaUI:
-## `Spinner`, `ModalDialog` (with backdrop/dismissible guards), `ConfirmDialog`, and `ProgressDialog`.
+## kiranaui.dialogs — Modal dialog suite and SDF vector orbital loading spinner.
+##
+## Provides `Spinner`, `ModalDialog` (with backdrop dimming, click isolation, and
+## dismissibility guards), `ConfirmDialog`, and `ProgressDialog`.
+##
+## Both `Spinner` and `ModalDialog` inherit from `Element` and clean up tick
+## callbacks and tracked reactive effects deterministically on unmount.
 
 from kirana.time import now_ms
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, Card
 from kiranaui.feedback import Heading, Text, Icon
 
-## Animated 8-dot orbital loading spinner rendered on a pure SDF vector canvas.
+## Animated 8-dot orbital loading spinner rendered on an SDF vector canvas.
+##
+## Inherits from `Element`. Draws 8 circular dots in normalized 1000x1000 canvas
+## space and advances the leading dot every 90 ms via `app.on_tick`. Skips frames
+## completely when unmounted or when `active_sig` evaluates to `false`, keeping
+## idle CPU at 0%.
+##
+## @note For 7-character `#RRGGBB` hex colors, trailing dots fade smoothly using
+##       alpha suffixes (`ff`, `bf`, `85`, `52`, `24`). Other CSS color strings
+##       are rendered at uniform opacity.
+## @see ProgressDialog
+##
+## @example Always-active spinner next to a loading label
+## ```kirana
+## from kiranaui.dialogs import Spinner
+## from kiranaui.layout import Row
+## from kiranaui.feedback import Text
+##
+## loader = Row(app, [
+##     Spinner(app, 20, "#14b8a6"),
+##     Text(app, "Connecting...")
+## ], "gap: 8px;")
+## ```
+##
+## @example Spinner paused automatically by a boolean signal
+## ```kirana
+## from kiranaui.dialogs import Spinner
+##
+## busy = app.signal(false)
+## spin = Spinner(app, 28, "#38bdf8", busy)
+## busy.set(true)
+## ```
 class Spinner(Element):
-    ## Initializes a `Spinner` and registers a 90 ms frame tick callback with `app`.
+    ## Initializes a `Spinner` canvas, renders phase 0, and registers a tick listener.
+    ##
+    ## Creates a transparent `app.canvas` sized to `size x size` pixels and attaches
+    ## `self.tick()` to `app.on_tick()`. The listener is detached in `on_unmount()`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param size: Canvas width and height in pixels (default `24`).
-    ## @param color: Hex color string for the orbital dots (default `"#14b8a6"`).
-    ## @param active_sig: Optional boolean `Signal` that pauses animation when `false`.
+    ## @param color: Base dot color, preferably a 7-char `#RRGGBB` hex string (default `"#14b8a6"`).
+    ## @param active_sig: Optional boolean `Signal` that pauses rotation when `false`.
+    ## @returns Initialized `Spinner` element.
+    ##
+    ## @example Default 24px teal spinner
+    ## ```kirana
+    ## from kiranaui.dialogs import Spinner
+    ##
+    ## spin = Spinner(app)
+    ## ```
+    ##
+    ## @example Custom 32px amber spinner gated by a signal
+    ## ```kirana
+    ## from kiranaui.dialogs import Spinner
+    ##
+    ## running = app.signal(true)
+    ## spin = Spinner(app, 32, "#f59e0b", running)
+    ## ```
     def __init__(app, size: int = 24, color: str = "#14b8a6", active_sig = none):
         self.app = app
         self.size = size
@@ -27,12 +83,60 @@ class Spinner(Element):
         self._tick_fn = lambda: self.tick()
         app.on_tick(self._tick_fn)
 
-    ## Detaches the spinner's frame tick callback when unmounted so idle CPU drops back to 0%.
+    ## Detaches the spinner's frame tick callback from `app` when unmounted.
+    ##
+    ## Called automatically by `Element.unmount_lifecycle()` when the underlying
+    ## canvas node is disposed, ensuring zero background timer work after removal.
+    ##
+    ## @returns `none`.
+    ## @see Element.on_unmount
+    ##
+    ## @example Triggering unmount cleanup when tearing down a subtree
+    ## ```kirana
+    ## from kiranaui.dialogs import Spinner
+    ##
+    ## spin = Spinner(app, 24)
+    ## spin.mount_lifecycle()
+    ## spin.unmount_lifecycle()
+    ## ```
+    ##
+    ## @example Overriding `on_unmount` in a subclass while preserving tick cleanup
+    ## ```kirana
+    ## from kiranaui.dialogs import Spinner
+    ##
+    ## spin = Spinner(app, 24)
+    ## spin.on_unmount()
+    ## ```
     def on_unmount():
         self.app.off_tick(self._tick_fn)
 
-    ## Advances the orbital phase every 90 ms while mounted and active.
+    ## Advances the orbital phase by one step every 90 ms while mounted and active.
+    ##
+    ## Returns immediately without redrawing if `self.mounted` is `false`, if
+    ## `self.active_sig` is set and evaluates to `false`, or if fewer than 90 ms
+    ## have elapsed since the previous frame.
+    ##
     ## @returns `none`.
+    ## @see draw_frame
+    ##
+    ## @example Manually stepping `tick()` in a headless test
+    ## ```kirana
+    ## from kiranaui.dialogs import Spinner
+    ##
+    ## spin = Spinner(app, 24)
+    ## spin.mount_lifecycle()
+    ## spin.tick()
+    ## ```
+    ##
+    ## @example Verifying no-op behavior while paused by `active_sig`
+    ## ```kirana
+    ## from kiranaui.dialogs import Spinner
+    ##
+    ## active = app.signal(false)
+    ## spin = Spinner(app, 24, "#14b8a6", active)
+    ## spin.mount_lifecycle()
+    ## spin.tick()
+    ## ```
     def tick():
         if not self.mounted:
             return none
@@ -52,9 +156,30 @@ class Spinner(Element):
             return c + aa
         return c
 
-    ## Renders the 8 orbital SDF circles for the given rotation phase into the canvas.
-    ## @param phase: Current step index in `0..7` designating the brightest leading dot.
+    ## Renders the 8 orbital SDF circles for the specified phase into the canvas.
+    ##
+    ## Computes base radius `max(2, self.size // 9)` and emits 8 semicolon-separated
+    ## `circle x y r color` commands via `self.root.svg(...)`. The dot at index
+    ## `phase` renders largest (`base_r + 1`) and brightest (`ff` alpha).
+    ##
+    ## @param phase: Step index in `0..7` selecting the leading orbital dot.
     ## @returns `none`.
+    ##
+    ## @example Rendering a deterministic frame for visual snapshot testing
+    ## ```kirana
+    ## from kiranaui.dialogs import Spinner
+    ##
+    ## spin = Spinner(app, 24, "#14b8a6")
+    ## spin.draw_frame(0)
+    ## ```
+    ##
+    ## @example Stepping manually through an alternate rotation phase
+    ## ```kirana
+    ## from kiranaui.dialogs import Spinner
+    ##
+    ## spin = Spinner(app, 36, "#6366f1")
+    ## spin.draw_frame(4)
+    ## ```
     def draw_frame(phase: int):
         # 8-dot circular orbital loader (pure SDF Canvas, 0% CPU when hidden)
         pts = [
@@ -74,18 +199,100 @@ class Spinner(Element):
             i = i + 1
         self.root.svg("; ".join(cmds))
 
-## Configurable modal overlay dialog with backdrop dimming, dismiss controls, and click isolation.
+## Configurable modal overlay dialog with backdrop dimming and click isolation.
+##
+## Inherits from `Element`. Mounts a centered `Card` inside an absolute full-screen
+## backdrop (`z-index: 950`, `background: rgba(0, 0, 0, 0.62)`). Clicks on the card
+## are absorbed by an empty click handler so they do not bubble to the backdrop.
+## Visibility tracks `open_sig` via `self.track_effect` and disposes automatically
+## on unmount.
+##
+## @note Mount `ModalDialog` as a direct child of the top-level root container so
+##       its `position: absolute; width: 100%; height: 100%;` overlay covers the
+##       entire window.
+## @see ConfirmDialog, ProgressDialog, Modal
+##
+## @example Dismissible settings modal with custom footer actions
+## ```kirana
+## from kiranaui.dialogs import ModalDialog
+## from kiranaui.feedback import Text
+## from kiranaui.inputs import Button
+##
+## is_open = app.signal(false)
+## dlg = ModalDialog(
+##     app,
+##     is_open,
+##     "Workspace Preferences",
+##     [Text(app, "Configure formatting and linting defaults.")],
+##     [Button(app, "Done", lambda: is_open.set(false))]
+## )
+## ```
+##
+## @example Non-dismissible blocking modal with custom width and test_id
+## ```kirana
+## from kiranaui.dialogs import ModalDialog
+## from kiranaui.feedback import Text
+##
+## locked = app.signal(true)
+## dlg = ModalDialog(
+##     app,
+##     locked,
+##     "License Required",
+##     [Text(app, "Enter a valid license key to continue.")],
+##     none,
+##     false,
+##     false,
+##     520,
+##     "license-modal"
+## )
+## ```
 class ModalDialog(Element):
     ## Initializes a `ModalDialog` controlled by `open_sig`.
+    ##
+    ## Renders a header row (`Heading` at 16px, plus a 28x28 `"x"` close box when
+    ## `dismissible` is `true`), a `Column` of `body_children`, and an optional
+    ## right-aligned footer `Row` when `footer_children` is not `none`. Assigns
+    ## `test_id` to the backdrop node.
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param open_sig: Reactive boolean `Signal` toggling dialog visibility.
+    ## @param open_sig: Reactive boolean `Signal` controlling overlay visibility.
     ## @param title: Header heading text displayed at the top of the modal card.
-    ## @param body_children: List of child elements placed inside the modal body column.
+    ## @param body_children: List of child nodes/elements placed inside the body column.
     ## @param footer_children: Optional list of right-aligned footer action elements.
-    ## @param close_on_backdrop: When `true` (and `dismissible` is `true`), backdrop clicks close the dialog.
-    ## @param dismissible: When `true`, displays a header close (`x`) button and allows user dismissal.
+    ## @param close_on_backdrop: When `true` and `dismissible` is `true`, backdrop clicks close.
+    ## @param dismissible: When `true`, renders the header close button and allows dismissal.
     ## @param width: Modal card width in pixels (default `440`).
-    ## @param test_id: Test identifier attached to the backdrop node (default `"modal"`).
+    ## @param test_id: Test automation identifier attached to the backdrop (default `"modal"`).
+    ## @returns Initialized `ModalDialog` element.
+    ##
+    ## @example Standard modal with backdrop-click dismissal enabled
+    ## ```kirana
+    ## from kiranaui.dialogs import ModalDialog
+    ## from kiranaui.feedback import Text
+    ##
+    ## show = app.signal(false)
+    ## dlg = ModalDialog(app, show, "About", [Text(app, "Version 1.0")])
+    ## ```
+    ##
+    ## @example Wide dialog that ignores backdrop clicks until explicitly closed
+    ## ```kirana
+    ## from kiranaui.dialogs import ModalDialog
+    ## from kiranaui.feedback import Text
+    ## from kiranaui.inputs import Button
+    ##
+    ## show = app.signal(true)
+    ## dlg = ModalDialog(
+    ##     app,
+    ##     show,
+    ##     "Export Report",
+    ##     [Text(app, "Select export options.")],
+    ##     [Button(app, "Close", lambda: show.set(false), "outline")],
+    ##     false,
+    ##     true,
+    ##     560,
+    ##     "export-modal"
+    ## )
+    ## ```
     def __init__(app, open_sig, title: str, body_children, footer_children = none,
                  close_on_backdrop: bool = true, dismissible: bool = true, width: int = 440, test_id: str = "modal"):
         self.open_sig = open_sig
@@ -118,15 +325,63 @@ class ModalDialog(Element):
 
         self.track_effect(lambda: self.sync_open())
 
-    ## Closes the dialog on direct backdrop click when `close_on_backdrop` and `dismissible` are enabled.
+    ## Closes the dialog on backdrop click if `close_on_backdrop` and `dismissible` are `true`.
+    ##
+    ## Sets `self.open_sig.set(false)` when both guards are enabled; otherwise leaves
+    ## `self.open_sig` untouched.
+    ##
     ## @returns `none`.
+    ##
+    ## @example Invoking backdrop click handling directly in a unit test
+    ## ```kirana
+    ## from kiranaui.dialogs import ModalDialog
+    ## from kiranaui.feedback import Text
+    ##
+    ## open_sig = app.signal(true)
+    ## dlg = ModalDialog(app, open_sig, "Info", [Text(app, "Details")])
+    ## dlg.handle_backdrop_click()
+    ## ```
+    ##
+    ## @example Guarded dialog where backdrop click is ignored
+    ## ```kirana
+    ## from kiranaui.dialogs import ModalDialog
+    ## from kiranaui.feedback import Text
+    ##
+    ## open_sig = app.signal(true)
+    ## dlg = ModalDialog(app, open_sig, "Locked", [Text(app, "Wait")], none, false, true)
+    ## dlg.handle_backdrop_click()
+    ## ```
     def handle_backdrop_click():
         if self.close_on_backdrop and self.dismissible:
             self.open_sig.set(false)
         return none
 
-    ## Reactive effect callback toggling the backdrop overlay between full-screen flex and `display: none`.
+    ## Reactive effect callback synchronizing backdrop visibility with `self.open_sig`.
+    ##
+    ## Applies the full-viewport `z-index: 950` centered flex overlay style when
+    ## `self.open_sig.get()` is truthy, or `"display: none;"` when falsy.
+    ##
     ## @returns `none`.
+    ##
+    ## @example Opening and closing a dialog via its reactive signal
+    ## ```kirana
+    ## from kiranaui.dialogs import ModalDialog
+    ## from kiranaui.feedback import Text
+    ##
+    ## open_sig = app.signal(false)
+    ## dlg = ModalDialog(app, open_sig, "Preview", [Text(app, "Ready")])
+    ## open_sig.set(true)
+    ## ```
+    ##
+    ## @example Re-applying backdrop style manually after an external style override
+    ## ```kirana
+    ## from kiranaui.dialogs import ModalDialog
+    ## from kiranaui.feedback import Text
+    ##
+    ## open_sig = app.signal(true)
+    ## dlg = ModalDialog(app, open_sig, "Status", [Text(app, "OK")])
+    ## dlg.sync_open()
+    ## ```
     def sync_open():
         if self.open_sig.get():
             self.root.style("display: flex; flex-direction: column; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 950; justify-content: center; align-items: center; background: rgba(0, 0, 0, 0.62);")
@@ -140,17 +395,60 @@ def _dlg_btn(app, label: str, bg: str, fg: str, on_click):
     btn.on_click(lambda ev, nid: on_click())
     return btn
 
-## Builds a two-button confirmation modal dialog with optional danger emphasis.
+## Builds a two-button confirmation `ModalDialog` with optional danger styling.
+##
+## Renders a 420px dismissible `ModalDialog` (`test_id="confirm-dialog"`) with
+## wrapped body text (`white-space: normal;`) and Cancel/Confirm footer buttons.
+## Clicking Confirm sets `open_sig.set(false)` first and then calls `on_confirm()`.
+## When `danger` is `true`, the confirm button uses `var(--danger)` with `#ffffff`
+## text; otherwise it uses `var(--accent)` with `#081211` text.
+##
 ## @param app: Active KiranaUI `App` instance.
 ## @param open_sig: Reactive boolean `Signal` controlling dialog visibility.
 ## @param title: Confirmation dialog heading.
-## @param message: Body prompt describing the action to confirm.
-## @param on_confirm: Zero-argument callback invoked after closing the dialog upon confirmation.
+## @param message: Prompt body describing the action to confirm.
+## @param on_confirm: Zero-argument callback invoked after closing the dialog on confirm.
 ## @param confirm_label: Text for the confirm button (default `"Confirm"`).
 ## @param cancel_label: Text for the cancel button (default `"Cancel"`).
-## @param danger: When `true`, renders the confirm button with danger styling.
-## @param close_on_backdrop: When `true`, allows clicking outside the card to cancel.
-## @returns A configured `ModalDialog` element (`test_id="confirm-dialog"`).
+## @param danger: When `true`, styles the confirm button with `var(--danger)` (default `false`).
+## @param close_on_backdrop: When `true`, clicking outside the card cancels (default `false`).
+## @returns Configured `ModalDialog` element (`test_id="confirm-dialog"`).
+## @see ModalDialog, ProgressDialog
+##
+## @example Destructive delete confirmation with danger emphasis
+## ```kirana
+## from kiranaui.dialogs import ConfirmDialog
+##
+## ask_del = app.signal(false)
+## dlg = ConfirmDialog(
+##     app,
+##     ask_del,
+##     "Delete Project",
+##     "This removes all local build artifacts permanently.",
+##     lambda: delete_project(),
+##     "Delete",
+##     "Keep",
+##     true
+## )
+## ```
+##
+## @example Standard confirmation allowing backdrop dismissal
+## ```kirana
+## from kiranaui.dialogs import ConfirmDialog
+##
+## ask_pub = app.signal(false)
+## dlg = ConfirmDialog(
+##     app,
+##     ask_pub,
+##     "Publish Package",
+##     "Publish version 1.4.0 to the registry?",
+##     lambda: publish(),
+##     "Publish",
+##     "Cancel",
+##     false,
+##     true
+## )
+## ```
 def ConfirmDialog(app, open_sig, title: str, message: str, on_confirm,
                   confirm_label: str = "Confirm", cancel_label: str = "Cancel",
                   danger: bool = false, close_on_backdrop: bool = false):
@@ -167,15 +465,54 @@ def ConfirmDialog(app, open_sig, title: str, message: str, on_confirm,
     ]
     return ModalDialog(app, open_sig, title, body, footer, close_on_backdrop, true, 420, "confirm-dialog")
 
-## Builds a non-dismissible blocking progress dialog with live spinner, status label, and progress bar.
+## Builds a non-dismissible progress `ModalDialog` with spinner, status, and bar.
+##
+## Creates a 440px `ModalDialog` (`close_on_backdrop=false`, `dismissible=false`,
+## `test_id="progress-dialog"`) containing a 26px `Spinner` paused whenever
+## `open_sig` is `false`, a reactive `status_sig` label, a `"N%"` readout derived
+## from `pct_sig`, and an `app.progress(100, ...)` bar whose sync effect disposes
+## on `on_dispose`. A `"Cancel"` footer button is included only when `cancellable`
+## is `true` and `on_cancel` is not `none`.
+##
 ## @param app: Active KiranaUI `App` instance.
-## @param open_sig: Reactive boolean `Signal` controlling visibility and pausing the spinner when closed.
+## @param open_sig: Reactive boolean `Signal` controlling visibility and spinner activity.
 ## @param title: Progress dialog heading.
-## @param status_sig: Reactive `Signal` or getter providing the live status text.
-## @param pct_sig: Reactive `Signal` providing integer completion percentage (`0..100`).
-## @param cancellable: When `true` and `on_cancel` is supplied, adds a Cancel footer button.
-## @param on_cancel: Optional zero-argument callback invoked when the user clicks Cancel.
-## @returns A configured `ModalDialog` element (`test_id="progress-dialog"`).
+## @param status_sig: Reactive `Signal`, `Computed`, or getter for live status text.
+## @param pct_sig: Reactive `Signal` providing integer completion percentage in `0..100`.
+## @param cancellable: When `true` and `on_cancel` is provided, shows a Cancel button.
+## @param on_cancel: Optional zero-argument callback invoked when Cancel is clicked.
+## @returns Configured `ModalDialog` element (`test_id="progress-dialog"`).
+## @note Clicking Cancel invokes `on_cancel()` directly without setting `open_sig`
+##       to `false`, so the caller decides when the background job has stopped.
+## @see ModalDialog, Spinner, ConfirmDialog
+##
+## @example Cancellable file upload progress dialog
+## ```kirana
+## from kiranaui.dialogs import ProgressDialog
+##
+## uploading = app.signal(false)
+## status = app.signal("Preparing files...")
+## pct = app.signal(0)
+## dlg = ProgressDialog(
+##     app,
+##     uploading,
+##     "Uploading Bundle",
+##     status,
+##     pct,
+##     true,
+##     lambda: cancel_upload()
+## )
+## ```
+##
+## @example Blocking migration dialog without a Cancel button
+## ```kirana
+## from kiranaui.dialogs import ProgressDialog
+##
+## migrating = app.signal(true)
+## step_txt = app.signal("Applying schema step 2 of 4")
+## progress = app.signal(50)
+## dlg = ProgressDialog(app, migrating, "Database Upgrade", step_txt, progress, false)
+## ```
 def ProgressDialog(app, open_sig, title: str, status_sig, pct_sig,
                    cancellable: bool = true, on_cancel = none):
     spin = Spinner(app, 26, "#14b8a6", open_sig)

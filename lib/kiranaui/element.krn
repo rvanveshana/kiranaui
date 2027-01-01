@@ -1,20 +1,68 @@
 # kirana: language=en
 ## kiranaui.element — OOP base element hierarchy and deterministic component lifecycle.
 ##
-## Every rich widget and overlay inherits from `Element` or `OverlayElement`, providing:
-## - Uniform lifecycle hooks (`on_init`, `on_mount`, `on_update`, `on_unmount`).
-## - Automatic reactive effect disposal and callback cleanup on unmount (zero leaks).
-## - Seamless composition inside `Node.add()`, `Column()`, `Row()`, `Card()`, and `App.mount()`.
+## Rich widgets and overlays inherit from `Element` or `OverlayElement`, providing:
+## - Lifecycle hooks (`on_init`, `on_mount`, `on_update`, `on_unmount`).
+## - Automatic reactive effect disposal and callback cleanup on unmount.
+## - Direct composition inside `Node.add()`, `Element.add()`, and `App.mount()`.
 
-## Base OOP component class wrapping a native `Node` with deterministic lifecycle management.
+## Base OOP component wrapping a native `Node` with deterministic lifecycle teardown.
 ##
-## Registers an unmount disposal callback on `root_node`, tracks child `Element`s and
-## reactive `Effect`s, and delegates common styling and event methods to `self.root`.
+## Registers an `on_dispose` hook on `root_node` during `__init__`, tracks child
+## `Element` instances and reactive `Effect` handles, and forwards common styling,
+## drag-region, test-id, and event APIs to `self.root`.
+##
+## @see OverlayElement, kiranaui.node.Node, kiranaui.app_nodes.AppBase.mount
+## @example Subclassing Element with lifecycle hooks and a tracked reactive effect
+## ```kirana
+## from kiranaui import App
+## from kiranaui.element import Element
+##
+## class CounterBox(Element):
+##     def __init__(app, count_sig):
+##         self.count_sig = count_sig
+##         super.__init__(app, app.text(""))
+##         self.track_effect(lambda: self.root.text(f"Count: {self.count_sig.get()}"))
+## ```
+## @example Composing an Element inside a container and disposing it cleanly
+## ```kirana
+## from kiranaui import App
+## from kiranaui.element import Element
+##
+## with App("Elements", 640, 400) as app:
+##     el = Element(app, app.box("padding: 12px;"))
+##     app.mount(el)
+##     el.dispose()
+## ```
 class Element:
     ## Initializes the element around a root native `Node` and invokes `on_init()`.
     ##
-    ## @param app: Active `App` instance owning this element.
-    ## @param root_node: Underlying native `Node` that represents this element in the UI tree.
+    ## Attaches `self.unmount_lifecycle()` to `root_node.on_dispose(...)` so destroying
+    ## the native node or clearing its parent deterministically cleans up all tracked
+    ## effects and child elements. Starts with `self.mounted == false`.
+    ##
+    ## @param app: Active `App` instance owning this element and its reactive root.
+    ## @param root_node: Underlying native `Node` backing this element in the UI tree.
+    ## @note Subclasses overriding `on_init()` should assign any fields read by
+    ##   `on_init()` before calling `super.__init__(app, root_node)`.
+    ## @see on_init, unmount_lifecycle
+    ## @example Wrapping a box node in a base Element
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Init", 640, 400) as app:
+    ##     panel = Element(app, app.box("padding: 16px;"))
+    ## ```
+    ## @example Initializing subclass fields prior to super.__init__
+    ## ```kirana
+    ## from kiranaui.element import Element
+    ##
+    ## class LabelEl(Element):
+    ##     def __init__(app, text_val: str):
+    ##         self.initial_text = text_val
+    ##         super.__init__(app, app.text(text_val))
+    ## ```
     def __init__(app, root_node):
         self.app = app
         self.root = root_node
@@ -24,32 +72,168 @@ class Element:
         self.root.on_dispose(lambda: self.unmount_lifecycle())
         self.on_init()
 
-    ## Lifecycle hook called once at the end of `__init__` before mounting.
+    ## Lifecycle hook invoked once at the end of `__init__` before the element mounts.
+    ##
+    ## Default implementation is a no-op. Override in subclasses to build child nodes
+    ## or attach initial styles after `self.app` and `self.root` are bound.
+    ##
+    ## @see __init__, on_mount
+    ## @example Building initial structure inside on_init
+    ## ```kirana
+    ## from kiranaui.element import Element
+    ##
+    ## class Header(Element):
+    ##     def on_init():
+    ##         self.root.style("padding: 12px; background: var(--surface);")
+    ## ```
+    ## @example Leaving on_init unoverridden for minimal wrapper elements
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Minimal", 400, 300) as app:
+    ##     el = Element(app, app.text("Static"))
+    ## ```
     def on_init():
         pass
 
-    ## Lifecycle hook called when the element is mounted into the live UI tree.
+    ## Lifecycle hook invoked once when `mount_lifecycle()` transitions `mounted` to `true`.
+    ##
+    ## Runs before recursive `mount_lifecycle()` calls on child elements. Default is a
+    ## no-op. Override to start subscriptions, timers, or focus/layout work.
+    ##
+    ## @see mount_lifecycle, on_unmount
+    ## @example Registering a tick handler on mount
+    ## ```kirana
+    ## from kiranaui.element import Element
+    ##
+    ## class ClockEl(Element):
+    ##     def on_mount():
+    ##         self.root.text("Mounted")
+    ## ```
+    ## @example Relying on idempotent mounting when mounted via App.mount
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Mount", 400, 300) as app:
+    ##     el = Element(app, app.box())
+    ##     app.mount(el)  # triggers mount_lifecycle() -> on_mount()
+    ## ```
     def on_mount():
         pass
 
-    ## Lifecycle hook called when the element updates its reactive presentation state.
+    ## Lifecycle hook called when a subclass updates its reactive presentation state.
+    ##
+    ## Default implementation is a no-op. Subclasses such as `OverlayElement` invoke
+    ## `on_update()` when reactive visual state transitions occur (e.g., becoming visible).
+    ##
+    ## @see OverlayElement.sync_visibility
+    ## @example Reacting when an overlay becomes visible
+    ## ```kirana
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## class DialogEl(OverlayElement):
+    ##     def on_update():
+    ##         self.root.test_id("active-dialog")
+    ## ```
+    ## @example Invoking on_update manually after a custom state sync
+    ## ```kirana
+    ## from kiranaui.element import Element
+    ##
+    ## class BadgeEl(Element):
+    ##     def refresh(label: str):
+    ##         self.root.text(label)
+    ##         self.on_update()
+    ## ```
     def on_update():
         pass
 
-    ## Lifecycle hook called after tracked effects and child elements are disposed on unmount.
+    ## Lifecycle hook called at the end of `unmount_lifecycle()` after teardown completes.
+    ##
+    ## By the time `on_unmount()` runs, all child elements have been unmounted, all
+    ## tracked `Effect` instances have been disposed, and `self.mounted` is `false`.
+    ##
+    ## @see unmount_lifecycle, dispose
+    ## @example Removing an app-level tick handler on unmount
+    ## ```kirana
+    ## from kiranaui.element import Element
+    ##
+    ## class TickerEl(Element):
+    ##     def on_unmount():
+    ##         self.app.off_tick(self.tick_fn)
+    ## ```
+    ## @example Observing unmount automatically when calling dispose()
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Cleanup", 400, 300) as app:
+    ##     el = Element(app, app.box())
+    ##     app.mount(el)
+    ##     el.dispose()  # invokes unmount_lifecycle() -> on_unmount()
+    ## ```
     def on_unmount():
         pass
 
-    ## Returns the underlying root native `Node` for FFI mounting and composition.
+    ## Returns the underlying native `Node` wrapped by this element.
     ##
-    ## @returns The root `Node` backing this element.
+    ## Used by `App.mount()`, `Node.add()`, and `Node.remove()` to unwrap `Element`
+    ## instances down to their native handle.
+    ##
+    ## @returns Root native `Node` stored in `self.root`.
+    ## @see Element.__init__, kiranaui.node.Node
+    ## @example Accessing layout geometry through the underlying Node
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Geom", 400, 300) as app:
+    ##     el = Element(app, app.box("width: 120px; height: 40px;"))
+    ##     app.mount(el).layout()
+    ##     width = el.node().w()
+    ## ```
+    ## @example Passing an element's root node to App.click_node
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Click", 400, 300) as app:
+    ##     btn = Element(app, app.button("Run"))
+    ##     app.mount(btn).click_node(btn.node())
+    ## ```
     def node():
         return self.root
 
-    ## Creates a reactive effect owned by this element and automatically disposed on unmount.
+    ## Creates a reactive `Effect` owned by this element and disposes it on unmount.
     ##
-    ## @param fn: Zero-argument reactive callback passed to `app.effect(fn)`.
+    ## Calls `self.app.effect(fn)` (which executes `fn` immediately) and appends the
+    ## handle to `self._effects` so `unmount_lifecycle()` disposes it deterministically.
+    ##
+    ## @param fn: Zero-argument reactive callback reading one or more signals.
     ## @returns The created `Effect` instance.
+    ## @see unmount_lifecycle, kiranaui.App.effect
+    ## @example Binding a signal to a text node inside an Element
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Track", 400, 300) as app:
+    ##     status = app.signal("Idle")
+    ##     el = Element(app, app.text(""))
+    ##     el.track_effect(lambda: el.node().text(status.get()))
+    ## ```
+    ## @example Disposing an individual tracked effect early before unmount
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("EarlyDispose", 400, 300) as app:
+    ##     sig = app.signal(0)
+    ##     el = Element(app, app.text(""))
+    ##     eff = el.track_effect(lambda: el.node().text(str(sig.get())))
+    ##     eff.dispose()
+    ## ```
     def track_effect(fn):
         eff = self.app.effect(fn)
         self._effects.append(eff)
@@ -57,11 +241,34 @@ class Element:
 
     ## Appends a child `Node` or `Element` to this element's root node.
     ##
-    ## If `child` is an `Element`, registers it for lifecycle propagation and immediately
-    ## calls `child.mount_lifecycle()` when this element is already mounted.
+    ## When `child` is not a raw `Node`, tracks it in `self._sub_elements` for recursive
+    ## mount/unmount propagation. If this element is already mounted (`self.mounted`),
+    ## immediately invokes `child.mount_lifecycle()`.
     ##
     ## @param child: Child `Node` or `Element` to append.
     ## @returns This `Element` instance for method chaining.
+    ## @see mount_lifecycle, unmount_lifecycle
+    ## @example Composing raw Nodes and nested Elements
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Tree", 500, 300) as app:
+    ##     parent = Element(app, app.box("display: flex; flex-direction: column;"))
+    ##     child_el = Element(app, app.text("Nested"))
+    ##     parent.add(app.text("Title")).add(child_el)
+    ## ```
+    ## @example Dynamically adding a child Element after the parent is already mounted
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Dynamic", 500, 300) as app:
+    ##     host = Element(app, app.box())
+    ##     app.mount(host)
+    ##     late = Element(app, app.text("Added live"))
+    ##     host.add(late)  # calls late.mount_lifecycle() immediately
+    ## ```
     def add(child):
         if type(child) != "Node":
             self._sub_elements.append(child)
@@ -70,83 +277,266 @@ class Element:
             child.mount_lifecycle()
         return self
 
-    ## Sets the base inline CSS style string on the root node.
+    ## Applies base inline CSS declarations to this element's root node.
     ##
-    ## @param css: Inline CSS declarations string.
+    ## @param css: Inline CSS string (supports `var(--token)` theme variables).
     ## @returns This `Element` instance for method chaining.
+    ## @see hover_style, active_style, focus_style, kiranaui.node.Node.style
+    ## @example Styling an Element with theme variables
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Style", 500, 300) as app:
+    ##     card = Element(app, app.box()).style("padding: 16px; background: var(--surface);")
+    ## ```
+    ## @example Replacing base styles dynamically on state change
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Restyle", 500, 300) as app:
+    ##     box = Element(app, app.box("padding: 8px;"))
+    ##     box.style("padding: 20px; border: 1px solid var(--accent);")
+    ## ```
     def style(css: str):
         self.root.style(css)
         return self
 
-    ## Sets the hover-state CSS override string on the root node.
+    ## Sets hover-state inline CSS overrides on this element's root node.
     ##
-    ## @param css: Inline CSS declarations applied while hovered.
+    ## @param css: Inline CSS declarations applied while the pointer hovers the root node.
     ## @returns This `Element` instance for method chaining.
+    ## @see style, active_style, kiranaui.node.Node.hover_style
+    ## @example Highlighting a clickable card on hover
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Hover", 500, 300) as app:
+    ##     item = Element(app, app.box("background: var(--surface);"))
+    ##     item.hover_style("background: var(--surface-hover);")
+    ## ```
+    ## @example Clearing hover overrides with an empty CSS string
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("NoHover", 500, 300) as app:
+    ##     item = Element(app, app.box()).hover_style("")
+    ## ```
     def hover_style(css: str):
         self.root.hover_style(css)
         return self
 
-    ## Sets the active/pressed-state CSS override string on the root node.
+    ## Sets active/pressed-state inline CSS overrides on this element's root node.
     ##
-    ## @param css: Inline CSS declarations applied while pressed.
+    ## @param css: Inline CSS declarations applied while the root node is pressed.
     ## @returns This `Element` instance for method chaining.
+    ## @see style, hover_style, kiranaui.node.Node.active_style
+    ## @example Adding press feedback to an interactive Element
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Active", 500, 300) as app:
+    ##     btn = Element(app, app.button("Save"))
+    ##     btn.active_style("background: var(--accent-active);")
+    ## ```
+    ## @example Chaining base, hover, and active styles together
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("States", 500, 300) as app:
+    ##     btn = Element(app, app.button("Go")).hover_style("opacity: 0.9;").active_style("opacity: 0.7;")
+    ## ```
     def active_style(css: str):
         self.root.active_style(css)
         return self
 
-    ## Sets the focused-state CSS override string on the root node.
+    ## Sets focused-state inline CSS overrides on this element's root node.
     ##
-    ## @param css: Inline CSS declarations applied while focused.
+    ## @param css: Inline CSS declarations applied while the root node has keyboard focus.
     ## @returns This `Element` instance for method chaining.
+    ## @see style, kiranaui.node.Node.focus_style
+    ## @example Styling keyboard focus ring on an input wrapper
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Focus", 500, 300) as app:
+    ##     field = Element(app, app.input()).focus_style("border: 2px solid var(--accent);")
+    ## ```
+    ## @example Resetting focus styling to an empty string
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("FocusReset", 500, 300) as app:
+    ##     field = Element(app, app.input()).focus_style("")
+    ## ```
     def focus_style(css: str):
         self.root.focus_style(css)
         return self
 
-    ## Assigns a test automation identifier (`test_id`) to the root node.
+    ## Assigns a test automation identifier (`test_id`) to this element's root node.
     ##
-    ## @param tid: Unique test identifier queryable via `app.find_by_test_id(tid)`.
+    ## @param tid: Identifier queryable via `app.find_by_test_id(tid)`.
     ## @returns This `Element` instance for method chaining.
+    ## @see kiranaui.app_nodes.AppBase.find_by_test_id, kiranaui.node.Node.test_id
+    ## @example Tagging an Element for headless UI test queries
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Tests", 500, 300) as app:
+    ##     el = Element(app, app.button("Submit")).test_id("submit-btn")
+    ##     app.mount(el)
+    ##     found = app.find_by_test_id("submit-btn")
+    ## ```
+    ## @example Reassigning a test identifier dynamically
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Retag", 500, 300) as app:
+    ##     el = Element(app, app.box()).test_id("step-1").test_id("step-2")
+    ## ```
     def test_id(tid: str):
         self.root.test_id(tid)
         return self
 
-    ## Marks or unmarks the root node as a frameless window drag region.
+    ## Marks or unmarks this element's root node as a frameless window drag region.
     ##
-    ## @param enabled: `true` to enable dragging the native window from this element (default `true`).
+    ## @param enabled: `true` to enable dragging the OS window from this element (default `true`).
     ## @returns This `Element` instance for method chaining.
+    ## @see kiranaui.App.set_frameless, kiranaui.node.Node.drag_region
+    ## @example Enabling window dragging on a custom titlebar Element
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Frameless", 640, 400) as app:
+    ##     app.set_frameless(true)
+    ##     bar = Element(app, app.box("height: 36px;")).drag_region()
+    ## ```
+    ## @example Explicitly disabling drag behavior on a region
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("NoDrag", 640, 400) as app:
+    ##     bar = Element(app, app.box("height: 36px;")).drag_region(false)
+    ## ```
     def drag_region(enabled: bool = true):
         self.root.drag_region(enabled)
         return self
 
-    ## Attaches a click event handler to the root node.
+    ## Registers a click (`EVENT_CLICK`) handler on this element's root node.
     ##
     ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on click.
     ## @returns This `Element` instance for method chaining.
+    ## @see kiranaui.node.Node.on_click
+    ## @example Incrementing a signal when an Element is clicked
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Click", 500, 300) as app:
+    ##     clicks = app.signal(0)
+    ##     btn = Element(app, app.button("Add")).on_click(lambda ev, nid: clicks.update(lambda c: c + 1))
+    ## ```
+    ## @example Chaining click and hover handlers on the same Element
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Events", 500, 300) as app:
+    ##     el = Element(app, app.box()).on_click(lambda ev, nid: print(nid)).on_hover(lambda ev, nid: pass)
+    ## ```
     def on_click(handler):
         self.root.on_click(handler)
         return self
 
-    ## Attaches a hover event handler to the root node.
+    ## Registers a hover (`EVENT_HOVER`) handler on this element's root node.
     ##
     ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on hover change.
     ## @returns This `Element` instance for method chaining.
+    ## @see kiranaui.node.Node.on_hover
+    ## @example Tracking hover events on a toolbar Element
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("HoverEv", 500, 300) as app:
+    ##     el = Element(app, app.box()).on_hover(lambda ev, nid: print("Hover:", nid))
+    ## ```
+    ## @example Updating a reactive status signal on hover
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Hint", 500, 300) as app:
+    ##     hint = app.signal("")
+    ##     el = Element(app, app.button("Info")).on_hover(lambda ev, nid: hint.set("Details"))
+    ## ```
     def on_hover(handler):
         self.root.on_hover(handler)
         return self
 
-    ## Attaches a context-menu (right-click) event handler to the root node.
+    ## Registers a context-menu / right-click (`EVENT_CONTEXT_MENU`) handler on the root node.
     ##
     ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on context menu trigger.
     ## @returns This `Element` instance for method chaining.
+    ## @see kiranaui.node.Node.on_context_menu
+    ## @example Opening a menu overlay when right-clicking an Element
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Menu", 500, 300) as app:
+    ##     menu_open = app.signal(false)
+    ##     row = Element(app, app.box()).on_context_menu(lambda ev, nid: menu_open.set(true))
+    ## ```
+    ## @example Recording the native node ID of a right-clicked item
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Ctx", 500, 300) as app:
+    ##     selected = app.signal(0)
+    ##     item = Element(app, app.text("File")).on_context_menu(lambda ev, nid: selected.set(nid))
+    ## ```
     def on_context_menu(handler):
         self.root.on_context_menu(handler)
         return self
 
-    ## Marks the element as mounted, invokes `on_mount()`, and recursively mounts child elements.
+    ## Marks this element as mounted, runs `on_mount()`, and recursively mounts children.
     ##
-    ## Idempotent: subsequent calls after the element is already mounted return immediately.
+    ## Idempotent: if `self.mounted` is already `true`, returns `self` immediately without
+    ## re-invoking `on_mount()` or child lifecycles.
     ##
     ## @returns This `Element` instance for method chaining.
+    ## @see on_mount, unmount_lifecycle, add
+    ## @example Mounting a standalone Element tree manually
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Lifecycle", 500, 300) as app:
+    ##     root = Element(app, app.box()).add(Element(app, app.text("Child")))
+    ##     root.mount_lifecycle()
+    ## ```
+    ## @example Calling mount_lifecycle twice safely (second call is a no-op)
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Idempotent", 500, 300) as app:
+    ##     el = Element(app, app.box())
+    ##     el.mount_lifecycle().mount_lifecycle()
+    ## ```
     def mount_lifecycle():
         if self.mounted:
             return self
@@ -156,7 +546,34 @@ class Element:
             sub.mount_lifecycle()
         return self
 
-    ## Recursively unmounts child elements, disposes all tracked effects, and invokes `on_unmount()`.
+    ## Recursively unmounts child elements, disposes all tracked effects, and runs `on_unmount()`.
+    ##
+    ## Safe to call multiple times: returns immediately when `not self.mounted` and no
+    ## tracked effects remain. Clears `self._sub_elements` and `self._effects`, sets
+    ## `self.mounted = false`, and then calls `self.on_unmount()`.
+    ##
+    ## @see dispose, on_unmount, track_effect
+    ## @example Running teardown directly without destroying the root Node yet
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Unmount", 500, 300) as app:
+    ##     el = Element(app, app.box())
+    ##     el.mount_lifecycle()
+    ##     el.unmount_lifecycle()
+    ## ```
+    ## @example Cleaning up tracked effects even if mount_lifecycle was never called
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("UnmountedEffects", 500, 300) as app:
+    ##     sig = app.signal(1)
+    ##     el = Element(app, app.text(""))
+    ##     el.track_effect(lambda: el.node().text(str(sig.get())))
+    ##     el.unmount_lifecycle()
+    ## ```
     def unmount_lifecycle():
         if not self.mounted and self._effects.length() == 0:
             return
@@ -169,21 +586,90 @@ class Element:
         self.mounted = false
         self.on_unmount()
 
-    ## Destroys the underlying root node and triggers deterministic unmount cleanup.
+    ## Destroys the underlying root `Node` and triggers deterministic unmount teardown.
+    ##
+    ## Calls `self.root.destroy()`, which invokes the `on_dispose` cleanup registered in
+    ## `__init__` (`unmount_lifecycle()`), releases native callback handles, and frees
+    ## the native node slot.
+    ##
+    ## @see unmount_lifecycle, kiranaui.node.Node.destroy
+    ## @example Disposing an Element to free native nodes and effects
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("Dispose", 500, 300) as app:
+    ##     el = Element(app, app.box())
+    ##     app.mount(el)
+    ##     el.dispose()
+    ## ```
+    ## @example Disposing a nested child Element created dynamically
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import Element
+    ##
+    ## with App("ChildDispose", 500, 300) as app:
+    ##     item = Element(app, app.text("Transient"))
+    ##     item.dispose()
+    ## ```
     def dispose():
         self.root.destroy()
 
 ## Base element for reactive show/hide overlays such as modals, drawers, and popovers.
 ##
-## Synchronizes the root node's CSS between `visible_css` and `"display: none;"`
-## whenever `self.open_sig` changes.
+## Owns or binds a boolean `open_sig` signal and toggles `self.root.style(...)` between
+## `visible_css` and `"display: none;"` whenever `open_sig` changes.
+##
+## @see Element
+## @example Creating a reactive modal backdrop with OverlayElement
+## ```kirana
+## from kiranaui import App
+## from kiranaui.element import OverlayElement
+##
+## with App("Overlay", 640, 400) as app:
+##     panel = OverlayElement(app, app.box(), visible_css = "display: flex; padding: 16px;")
+##     panel.show()
+## ```
+## @example Sharing an external open Signal with an OverlayElement
+## ```kirana
+## from kiranaui import App
+## from kiranaui.element import OverlayElement
+##
+## with App("ExternalSig", 640, 400) as app:
+##     is_open = app.signal(false)
+##     drawer = OverlayElement(app, app.box(), is_open, "display: flex; width: 260px;")
+##     is_open.set(true)
+## ```
 class OverlayElement(Element):
-    ## Initializes the overlay element and binds its reactive visibility effect.
+    ## Initializes the overlay element, binds `open_sig`, and wires reactive visibility.
+    ##
+    ## When `open_sig` is `none`, allocates a new `app.signal(false)`. When `visible_css`
+    ## is non-empty, registers a tracked effect calling `self.sync_visibility()` so style
+    ## updates apply immediately and stop automatically on unmount.
     ##
     ## @param app: Active `App` instance.
     ## @param root_node: Root `Node` for the overlay container or backdrop.
-    ## @param open_sig: Optional boolean `Signal` controlling visibility; creates a closed signal if `none`.
-    ## @param visible_css: Inline CSS applied when open; when non-empty, auto-tracks `sync_visibility()`.
+    ## @param open_sig: Optional boolean `Signal`; allocates a closed signal if `none`.
+    ## @param visible_css: Inline CSS applied when open; skips auto-tracking if `""`.
+    ## @see sync_visibility, show, hide
+    ## @example Using an internal default-closed signal
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("DefaultOverlay", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     closed = not ov.is_open()  # true
+    ## ```
+    ## @example Deferring visibility wiring when visible_css is empty
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("CustomVis", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), app.signal(true), "")
+    ##     opened = ov.is_open()  # true
+    ## ```
     def __init__(app, root_node, open_sig = none, visible_css: str = ""):
         self.open_sig = open_sig if open_sig is not none else app.signal(false)
         self._visible_css = visible_css
@@ -191,7 +677,30 @@ class OverlayElement(Element):
         if visible_css != "":
             self.track_effect(lambda: self.sync_visibility())
 
-    ## Applies `self._visible_css` and calls `on_update()` when open, or hides the root with `display: none;`.
+    ## Synchronizes the root node's CSS with `self.open_sig`.
+    ##
+    ## Reads `self.open_sig.get()`. When truthy, applies `self._visible_css` to
+    ## `self.root` and invokes `self.on_update()`; when falsy, applies `"display: none;"`.
+    ##
+    ## @see OverlayElement.__init__, on_update
+    ## @example Manually invoking sync_visibility after updating _visible_css
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("Sync", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), app.signal(true), "display: flex;")
+    ##     ov.sync_visibility()
+    ## ```
+    ## @example Observing display switching between open and closed states
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("ToggleSync", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     ov.show().hide()
+    ## ```
     def sync_visibility():
         if self.open_sig.get():
             self.root.style(self._visible_css)
@@ -199,29 +708,111 @@ class OverlayElement(Element):
         else:
             self.root.style("display: none;")
 
-    ## Returns whether the overlay is currently open (tracks `self.open_sig`).
+    ## Returns whether the overlay is currently open, subscribing any active observer.
     ##
-    ## @returns `true` if `open_sig` is currently truthy, otherwise `false`.
+    ## Reads `self.open_sig.get()`, so calling `is_open()` inside an `Effect` or
+    ## `Computed` registers a reactive dependency on the overlay's visibility signal.
+    ##
+    ## @returns `true` if `self.open_sig` is currently truthy, otherwise `false`.
+    ## @see show, hide, toggle_open
+    ## @example Checking overlay state directly
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("IsOpen", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     initially_open = ov.is_open()  # false
+    ## ```
+    ## @example Deriving a Computed label from OverlayElement.is_open()
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("DerivedOpen", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     label = app.computed(lambda: "Hide" if ov.is_open() else "Show")
+    ## ```
     def is_open() -> bool:
         return self.open_sig.get()
 
-    ## Opens the overlay by setting `open_sig` to `true`.
+    ## Opens the overlay by setting `self.open_sig` to `true`.
     ##
     ## @returns This `OverlayElement` instance for method chaining.
+    ## @see hide, toggle_open
+    ## @example Showing an overlay from a button click handler
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("ShowOv", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     btn = app.button("Open").on_click(lambda ev, nid: ov.show())
+    ## ```
+    ## @example Calling show() when already open (idempotent signal write)
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("ShowTwice", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     ov.show().show()
+    ## ```
     def show():
         self.open_sig.set(true)
         return self
 
-    ## Closes the overlay by setting `open_sig` to `false`.
+    ## Closes the overlay by setting `self.open_sig` to `false`.
     ##
     ## @returns This `OverlayElement` instance for method chaining.
+    ## @see show, toggle_open
+    ## @example Hiding an open overlay
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("HideOv", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), app.signal(true), "display: flex;")
+    ##     ov.hide()
+    ## ```
+    ## @example Calling hide() on an already closed overlay safely
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("HideClosed", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     ov.hide()
+    ## ```
     def hide():
         self.open_sig.set(false)
         return self
 
-    ## Toggles the overlay open state between visible and hidden.
+    ## Toggles the overlay between visible and hidden states.
+    ##
+    ## Reads `self.open_sig.get()` and calls `self.hide()` if truthy or `self.show()`
+    ## if falsy.
     ##
     ## @returns This `OverlayElement` instance for method chaining.
+    ## @see show, hide, is_open
+    ## @example Wiring a toolbar button to toggle a side drawer
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("ToggleOv", 640, 400) as app:
+    ##     drawer = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     btn = app.button("Menu").on_click(lambda ev, nid: drawer.toggle_open())
+    ## ```
+    ## @example Chaining two toggles to return to the initial state
+    ## ```kirana
+    ## from kiranaui import App
+    ## from kiranaui.element import OverlayElement
+    ##
+    ## with App("RoundTrip", 640, 400) as app:
+    ##     ov = OverlayElement(app, app.box(), visible_css = "display: flex;")
+    ##     ov.toggle_open().toggle_open()  # back to false
+    ## ```
     def toggle_open():
         if self.open_sig.get():
             self.hide()

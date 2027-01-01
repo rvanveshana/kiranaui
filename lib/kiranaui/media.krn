@@ -1,6 +1,7 @@
 # kirana: language=en
 ## Native `Image` and modular `VideoPlayer` media controls inheriting from `Element`.
-## Supports PNG/JPEG/BMP/GIF decoding via `stb_image` and zero-copy RGBA frame streaming.
+## Supports PNG/JPEG/BMP/GIF decoding via native `stb_image`, raw RGBA8 frame uploads,
+## and a procedural gradient frame generator for offline preview and testing.
 
 from kirana.buffers import bytes_alloc, set as buf_set
 from kiranaui.element import Element
@@ -16,11 +17,28 @@ def _fmt_time(sec: int) -> str:
     ss = f"0{s}" if s < 10 else str(s)
     return f"{ms}:{ss}"
 
-## Synthesizes a procedural RGBA gradient test frame for previewing `VideoPlayer` without a decoder.
+## Synthesizes a procedural RGBA8 gradient test frame for previewing `VideoPlayer` or `Image`.
+##
+## Allocates a packed `w * h * 4` byte buffer via `bytes_alloc` with opaque alpha (`255`) and
+## animates RGB channel phase using `(frame_idx * 9) % 255`. Useful for verifying texture
+## upload pipelines without a live video decoder.
+##
 ## @param frame_idx: Frame index or playback position used to animate the color shift.
 ## @param w: Frame width in pixels (default `160`).
 ## @param h: Frame height in pixels (default `90`).
 ## @returns Newly allocated byte buffer of length `w * h * 4` in packed RGBA8 format.
+## @see VideoPlayer
+## @see Image
+## @example Generating and uploading a preview frame to an Image element
+## ```kirana
+## buf = generate_demo_video_frame(12, 160, 90)
+## img.upload_frame(buf, 160, 90)
+## ```
+## @example Using custom dimensions inside a VideoPlayer frame_provider
+## ```kirana
+## provider = lambda sec: [generate_demo_video_frame(sec, 320, 180), 320, 180]
+## player = VideoPlayer(app, "Demo Stream", 60, 200, provider)
+## ```
 def generate_demo_video_frame(frame_idx: int, w: int = 160, h: int = 90):
     buf = bytes_alloc(w * h * 4)
     shift = (frame_idx * 9) % 255
@@ -40,12 +58,40 @@ def generate_demo_video_frame(frame_idx: int, w: int = 160, h: int = 90):
         y = y + 1
     return buf
 
-## Native image element supporting file decoding and raw RGBA frame uploads.
+## Native image element supporting disk image decoding and raw RGBA8 pixel buffer uploads.
+##
+## Wraps `app.image(...)` with a default surface background and 1px border. Supports PNG,
+## JPEG, BMP, and GIF decoding through `load_file()`, as well as direct packed RGBA8 uploads
+## through `upload_frame()`.
+##
+## @see VideoPlayer
+## @see ImageViewport
+## @example Loading a PNG asset on construction
+## ```kirana
+## hero = Image(app, "assets/cover.png", "width: 320px; height: 180px; border-radius: 10px;")
+## ```
+## @example Creating an empty surface and uploading a procedural RGBA8 buffer
+## ```kirana
+## preview = Image(app, "", "width: 160px; height: 90px; border-radius: 6px;")
+## preview.upload_frame(generate_demo_video_frame(0, 160, 90), 160, 90)
+## ```
 class Image(Element):
     ## Initializes an `Image` node and optionally loads an image file from disk.
+    ##
+    ## When `path` is non-empty, immediately calls `self.load_file(path)` during construction.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param path: Optional filesystem path to decode immediately when non-empty.
     ## @param css: Inline CSS merged onto the image node (default rounded 200px tall box).
+    ## @returns New `Image` instance.
+    ## @example Image element loading a thumbnail file immediately
+    ## ```kirana
+    ## thumb = Image(app, "photos/thumb.jpg", "width: 120px; height: 120px; border-radius: 8px;")
+    ## ```
+    ## @example Empty placeholder image ready for deferred upload
+    ## ```kirana
+    ## frame_view = Image(app)
+    ## ```
     def __init__(app, path: str = "", css: str = "width: 100%; height: 200px; border-radius: 10px;"):
         node = app.image(merge_css("background: var(--surface-2); border: 1px solid var(--border);", css))
         super.__init__(app, node)
@@ -53,28 +99,89 @@ class Image(Element):
             self.load_file(path)
 
     ## Decodes and displays an image file from disk onto this element.
+    ##
+    ## Delegates to native `self.root.load_image(path)` using `stb_image` (PNG/JPEG/BMP/GIF).
+    ##
     ## @param path: Filesystem path to a PNG, JPEG, BMP, or GIF image.
-    ## @returns `true` if the image loaded successfully, `false` otherwise.
+    ## @returns `true` if the image decoded and uploaded successfully, `false` otherwise.
+    ## @example Loading an image and checking load status
+    ## ```kirana
+    ## ok = img.load_file("assets/logo.png")
+    ## if not ok:
+    ##     status.set("Missing asset")
+    ## ```
+    ## @example Swapping the displayed image on user selection
+    ## ```kirana
+    ## img.load_file(selected_path)
+    ## ```
     def load_file(path: str) -> bool:
         return self.root.load_image(path)
 
     ## Uploads a raw RGBA8 pixel buffer directly into the native image texture.
-    ## @param rgba_buf: Byte buffer containing `width * height * 4` RGBA pixels.
+    ##
+    ## Expects `rgba_buf` to hold at least `width * height * 4` bytes in row-major RGBA order.
+    ##
+    ## @param rgba_buf: Byte buffer containing `width * height * 4` packed RGBA8 pixels.
     ## @param width: Frame width in pixels.
     ## @param height: Frame height in pixels.
-    ## @returns `true` if the upload succeeded, `false` otherwise.
+    ## @returns `true` if the texture upload succeeded, `false` otherwise.
+    ## @example Uploading a procedurally generated RGBA8 buffer
+    ## ```kirana
+    ## buf = generate_demo_video_frame(5, 160, 90)
+    ## ok = img.upload_frame(buf, 160, 90)
+    ## ```
+    ## @example Streaming decoded camera pixels into an Image node
+    ## ```kirana
+    ## img.upload_frame(camera_rgba, 640, 480)
+    ## ```
     def upload_frame(rgba_buf, width: int, height: int) -> bool:
         return self.root.upload_frame(rgba_buf, width, height)
 
-## Modular video playback card with play/pause, seek bar, volume, mute, playback speed, and frame streaming.
+## Modular video playback card with play/pause, seek bar, volume, mute, speed, and frame upload.
+##
+## Exposes reactive transport signals `self.playing` (`false`), `self.position` (`0`),
+## `self.volume` (`80`), `self.muted` (`false`), and `self.speed_idx` (`0`, indexing
+## `["1.0x", "1.5x", "2.0x", "0.5x"]`). Whenever `position` changes, `render_current_frame()`
+## fetches `[rgba_buf, width, height]` from `frame_provider` or falls back to
+## `generate_demo_video_frame(pos, 160, 90)`.
+##
+## Test IDs: `"video-screen"`, `"video-play-btn"`, `"video-time-lbl"`, and `"video-speed-btn"`.
+##
+## @note `VideoPlayer` does not spawn an internal playback timer; call `step_frame()`, update
+## `self.position`, or stream buffers via `push_frame()` from your decoder or tick loop.
+## @see generate_demo_video_frame
+## @example Offline preview player using the built-in procedural gradient generator
+## ```kirana
+## player = VideoPlayer(app, "Camera Feed", 120, 230)
+## ```
+## @example Custom decoder frame_provider returning [rgba_buf, width, height]
+## ```kirana
+## player = VideoPlayer(
+##     app, "Clip #04", 90, 260,
+##     lambda sec: decode_frame_at(sec), "flex: 1;"
+## )
+## ```
 class VideoPlayer(Element):
     ## Initializes a `VideoPlayer` card with transport controls and reactive frame rendering.
+    ##
+    ## Builds the header status badge, native `app.video` screen, seek slider (`0..duration_sec`),
+    ## transport bar, and subscribes `render_current_frame()` via `track_effect`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Media stream heading displayed in the header (default `"Media Stream"`).
     ## @param duration_sec: Total timeline duration in seconds (default `120`).
     ## @param height: Video screen height in pixels (default `230`).
-    ## @param frame_provider: Optional callback `(pos_sec) -> [rgba_buf, width, height]` or `none` for demo frames.
+    ## @param frame_provider: Optional `(pos_sec) -> [rgba_buf, w, h]` callback, or `none`.
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `VideoPlayer` instance.
+    ## @example Default 2-minute demo player
+    ## ```kirana
+    ## vp = VideoPlayer(app)
+    ## ```
+    ## @example Short clip player with custom provider and height
+    ## ```kirana
+    ## vp = VideoPlayer(app, "Render Preview", 30, 300, lambda s: fetch_rgba(s))
+    ## ```
     def __init__(app, title: str = "Media Stream", duration_sec: int = 120, height: int = 230, frame_provider = none, css: str = ""):
         self.title = title
         self.duration = duration_sec
@@ -123,8 +230,20 @@ class VideoPlayer(Element):
 
         self.track_effect(lambda: self.render_current_frame())
 
-    ## Uploads the frame for the current `position` signal from `frame_provider` or the demo generator.
+    ## Uploads the frame for the current `position` signal from `frame_provider` or demo generator.
+    ##
+    ## Calls `frame_provider(pos)` when configured; if it returns a non-`none` `[buf, w, h]` list,
+    ## uploads that frame and returns. Otherwise falls back to a 160x90 procedural demo frame.
+    ##
     ## @returns `none`.
+    ## @example Seeking to 30s to trigger reactive frame rendering
+    ## ```kirana
+    ## player.position.set(30)
+    ## ```
+    ## @example Forcing immediate re-fetch after replacing decoder state
+    ## ```kirana
+    ## player.render_current_frame()
+    ## ```
     def render_current_frame():
         pos = self.position.get()
         if self._provider is not none:
@@ -136,7 +255,20 @@ class VideoPlayer(Element):
         self._screen.upload_frame(demo, 160, 90)
 
     ## Toggles the `playing` signal and advances by one step when transitioning to playing.
+    ##
+    ## Flips `self.playing` and immediately invokes `step_frame()` when transitioning from paused
+    ## to playing so the screen visibly advances on click.
+    ##
     ## @returns `none`.
+    ## @example Binding spacebar to play/pause
+    ## ```kirana
+    ## shortcuts.bind("space", lambda: player.toggle_play())
+    ## ```
+    ## @example Inspecting play state after toggling
+    ## ```kirana
+    ## player.toggle_play()
+    ## is_playing = player.playing.get()
+    ## ```
     def toggle_play():
         nxt = not self.playing.get()
         self.playing.set(nxt)
@@ -144,7 +276,17 @@ class VideoPlayer(Element):
             self.step_frame()
 
     ## Advances playback `position` by 5 seconds, wrapping back to `0` past `duration`.
+    ##
     ## @returns `none`.
+    ## @example Stepping forward through a timeline
+    ## ```kirana
+    ## player.step_frame()
+    ## ```
+    ## @example Wrapping back to 0 when stepping past duration
+    ## ```kirana
+    ## player.position.set(player.duration)
+    ## player.step_frame()  # position becomes 0
+    ## ```
     def step_frame():
         nv = self.position.get() + 5
         if nv > self.duration:
@@ -152,14 +294,38 @@ class VideoPlayer(Element):
         self.position.set(nv)
 
     ## Cycles playback speed through `"1.0x"`, `"1.5x"`, `"2.0x"`, and `"0.5x"`.
+    ##
+    ## Increments `self.speed_idx` modulo 4, updating the speed button label reactively.
+    ##
     ## @returns `none`.
+    ## @example Cycling playback rate from a shortcut
+    ## ```kirana
+    ## player.cycle_speed()
+    ## ```
+    ## @example Stepping through all four playback speeds
+    ## ```kirana
+    ## player.cycle_speed()  # "1.5x"
+    ## player.cycle_speed()  # "2.0x"
+    ## ```
     def cycle_speed():
         self.speed_idx.set((self.speed_idx.get() + 1) % 4)
 
     ## Pushes an external raw RGBA8 frame directly onto the video screen texture.
-    ## @param rgba_buf: Byte buffer containing `width * height * 4` RGBA pixels.
+    ##
+    ## Bypasses `frame_provider` and `position` for push-based live streams or hardware decoders.
+    ##
+    ## @param rgba_buf: Byte buffer containing `width * height * 4` packed RGBA8 pixels.
     ## @param width: Frame width in pixels.
     ## @param height: Frame height in pixels.
     ## @returns `true` if the frame upload succeeded, `false` otherwise.
+    ## @example Pushing a decoded live camera frame
+    ## ```kirana
+    ## ok = player.push_frame(frame_bytes, 1280, 720)
+    ## ```
+    ## @example Pushing a synthetic test frame directly
+    ## ```kirana
+    ## buf = generate_demo_video_frame(99, 160, 90)
+    ## player.push_frame(buf, 160, 90)
+    ## ```
     def push_frame(rgba_buf, width: int, height: int) -> bool:
         return self._screen.upload_frame(rgba_buf, width, height)

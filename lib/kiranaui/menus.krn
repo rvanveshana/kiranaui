@@ -1,21 +1,68 @@
 # kirana: language=en
-## Desktop menu and chrome interaction widgets inheriting from `Element`:
-## `IconButton`, `Tooltip`, `MenuBar` (with cascading submenus), and `ContextMenu`.
+## kiranaui.menus — Desktop menu bar, context menu, tooltip, and icon button widgets.
+##
+## Exposes four `Element` subclasses: `IconButton`, `Tooltip`, `MenuBar` (supporting
+## cascading submenus via a top-level overlay host), and `ContextMenu`.
+##
+## All reactive overlay effects are registered with `Element.track_effect()` so they
+## dispose automatically when unmounted.
 
 from kiranaui.element import Element
 from kiranaui.layout import Row, Column, Divider, merge_css
 from kiranaui.feedback import Text, Icon
 
-## Square icon-only button supporting `"ghost"`, `"secondary"`, and `"primary"` visual tones.
+## Square icon-only button supporting `"ghost"`, `"secondary"`, and `"primary"` tones.
+##
+## Inherits from `Element`. Renders a centered `Icon` inside a `size x size` rounded
+## (`border-radius: 8px;`) box with hover background highlight and `opacity: 0.8;`
+## active press feedback.
+##
+## @see Button, Tooltip, Icon
+##
+## @example Ghost toolbar icon button
+## ```kirana
+## from kiranaui.menus import IconButton
+##
+## refresh_btn = IconButton(app, "refresh", lambda: reload_data())
+## ```
+##
+## @example Primary compact action button with test_id chaining
+## ```kirana
+## from kiranaui.menus import IconButton
+##
+## add_btn = IconButton(app, "plus", lambda: add_item(), 28, 14, "primary").test_id("btn-add")
+## ```
 class IconButton(Element):
-    ## Initializes an `IconButton` with hover/active feedback and optional click handler.
+    ## Initializes a square `IconButton` with hover/active styles and optional click handler.
+    ##
+    ## Tone mapping:
+    ## - `"primary"`: `var(--accent)` background, `#ffffff` icon, hover `var(--accent-hover)`
+    ## - `"secondary"`: `var(--surface-2)` background, `var(--text)` icon, hover `var(--surface-hover)`
+    ## - Any other value (default `"ghost"`): `transparent` background, `var(--text)` icon,
+    ##   hover `var(--surface-hover)`
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param icon_name: Built-in icon name or inline SVG markup.
-    ## @param on_click: Optional zero-argument click callback.
-    ## @param size: Outer button width and height in pixels (default `34`).
-    ## @param icon_size: Inner icon width and height in pixels (default `16`).
-    ## @param tone: Color style (`"ghost"`, `"secondary"`, or `"primary"`).
-    ## @param css: Optional extra CSS merged onto the button box.
+    ## @param icon_name: Built-in icon key or inline `<svg>` XML string.
+    ## @param on_click: Optional zero-argument click callback invoked on click.
+    ## @param size: Outer square button width and height in pixels (default `34`).
+    ## @param icon_size: Inner SVG icon width and height in pixels (default `16`).
+    ## @param tone: Visual tone (`"ghost"`, `"secondary"`, or `"primary"`).
+    ## @param css: Optional extra inline CSS rules merged onto the button box.
+    ## @returns Initialized `IconButton` element.
+    ##
+    ## @example Default 34px ghost icon button
+    ## ```kirana
+    ## from kiranaui.menus import IconButton
+    ##
+    ## btn = IconButton(app, "settings", lambda: open_prefs())
+    ## ```
+    ##
+    ## @example Secondary button with custom border radius override
+    ## ```kirana
+    ## from kiranaui.menus import IconButton
+    ##
+    ## btn = IconButton(app, "search", lambda: focus_search(), 32, 15, "secondary", "border-radius: 99px;")
+    ## ```
     def __init__(app, icon_name: str, on_click = none, size: int = 34, icon_size: int = 16, tone: str = "ghost", css: str = ""):
         bg = "var(--accent)" if tone == "primary" else ("var(--surface-2)" if tone == "secondary" else "transparent")
         fg = "#ffffff" if tone == "primary" else "var(--text)"
@@ -28,12 +75,54 @@ class IconButton(Element):
             box.on_click(lambda ev, nid: on_click())
         super.__init__(app, box)
 
-## Wrapper element that displays a floating dark tooltip bubble when its child is hovered.
+## Wrapper element showing a floating dark tooltip bubble when its child is hovered.
+##
+## Inherits from `Element`. Displays a dark bubble (`#0f172a`, `z-index: 150`,
+## `top: 38px; left: 0px;`) when `child` receives hover and hides it when clicked.
+## Accepts either an `Element` (resolving its underlying `child.node()`) or a raw
+## `Node`. Visibility effect is owned via `self.track_effect()`.
+##
+## @see IconButton
+##
+## @example Wrapping an `IconButton` with a hover tooltip
+## ```kirana
+## from kiranaui.menus import IconButton, Tooltip
+##
+## tip_btn = Tooltip(app, IconButton(app, "download", lambda: export_csv()), "Export CSV")
+## ```
+##
+## @example Wrapping a raw `Node` returned by a functional widget
+## ```kirana
+## from kiranaui.menus import Tooltip
+## from kiranaui.feedback import Badge
+##
+## tagged = Tooltip(app, Badge(app, "v2", "info"), "API protocol version 2")
+## ```
 class Tooltip(Element):
-    ## Initializes a `Tooltip` around `child` displaying `tip_text` on hover and hiding on click.
+    ## Initializes a `Tooltip` around `child` that shows `tip_text` on hover and hides on click.
+    ##
+    ## Attaches `on_hover` and `on_click` listeners directly to `child.node()` (for
+    ## `Element` instances) or `child` (for raw `Node` instances).
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param child: Child `Element` or `Node` to wrap and attach hover/click listeners to.
-    ## @param tip_text: Text rendered inside the floating tooltip bubble.
+    ## @param child: Child `Element` or `Node` to wrap and monitor for hover/click events.
+    ## @param tip_text: Plain text string displayed inside the floating tooltip bubble.
+    ## @returns Initialized `Tooltip` element.
+    ##
+    ## @example Tooltip on a toolbar action button
+    ## ```kirana
+    ## from kiranaui.menus import IconButton, Tooltip
+    ##
+    ## tip = Tooltip(app, IconButton(app, "undo", lambda: undo()), "Undo (Ctrl+Z)")
+    ## ```
+    ##
+    ## @example Tooltip on a status icon node
+    ## ```kirana
+    ## from kiranaui.menus import Tooltip
+    ## from kiranaui.feedback import Icon
+    ##
+    ## info = Tooltip(app, Icon(app, "info", 16, "var(--info)"), "Synced 2m ago")
+    ## ```
     def __init__(app, child, tip_text: str):
         self._tip_text = tip_text
         self._shown = app.signal(false)
@@ -127,11 +216,84 @@ def _render_menubar_dropdown(app, menus, idx: int, active_idx, sub_items_sig, su
         return wrap
     return main_panel
 
-## Horizontal desktop menu bar with clickable triggers, dropdown panels, and cascading submenus.
+## Horizontal desktop menu bar with clickable triggers, dropdowns, and submenus.
+##
+## Inherits from `Element`. Each top-level menu trigger receives test identifier
+## `f"menubar-{label.lower()}"`. Dropdown panels (`width: 215px; z-index: 145;`) and
+## cascading submenus (`width: 195px; z-index: 152;`) mount inside the full-window
+## node returned by `overlay_host()`, which must be attached at the root layout level.
+##
+## Each item dict inside a menu's `"items"` list supports:
+## - `{"sep": true}` to render a horizontal `Divider`
+## - `{"label": str, "icon": str, "shortcut": str, "on_click": fn, "test_id": str, "submenu": list}`
+##   (only `"label"` is required for non-separator entries)
+##
+## @note Always add `menu_bar.overlay_host()` as a top-level sibling of your main
+##       layout; without it, clicking menu triggers updates `active_idx` without
+##       rendering any dropdown panel.
+## @see WindowHeader, ContextMenu
+##
+## @example Mounting a `MenuBar` inside `WindowHeader` with its top-level overlay host
+## ```kirana
+## from kiranaui.menus import MenuBar
+## from kiranaui.chrome import WindowHeader
+## from kiranaui.layout import Column
+##
+## mbar = MenuBar(app, [
+##     {"label": "File", "items": [
+##         {"label": "New", "shortcut": "Ctrl+N", "on_click": lambda: new_file()},
+##         {"sep": true},
+##         {"label": "Quit", "shortcut": "Ctrl+Q", "on_click": lambda: app.close_window()}
+##     ]}
+## ])
+## root = Column(app, [
+##     WindowHeader(app, "", [mbar]),
+##     mbar.overlay_host()
+## ], "width: 100%; height: 100%;")
+## ```
+##
+## @example Defining a cascading submenu entry with icons and test IDs
+## ```kirana
+## from kiranaui.menus import MenuBar
+##
+## mbar = MenuBar(app, [
+##     {"label": "View", "items": [
+##         {"label": "Zoom", "icon": "zoom_in", "test_id": "menu-zoom", "submenu": [
+##             {"label": "Zoom In", "shortcut": "Ctrl++", "on_click": lambda: zoom(1)},
+##             {"label": "Zoom Out", "shortcut": "Ctrl+-", "on_click": lambda: zoom(-1)}
+##         ]}
+##     ]}
+## ])
+## ```
 class MenuBar(Element):
-    ## Initializes a `MenuBar` from a list of menu specifications.
+    ## Initializes a `MenuBar` row with clickable top-level triggers for `menus`.
+    ##
+    ## Creates reactive state signals `self.active_idx` (`-1` when closed),
+    ## `self.sub_items` (`none`), and `self.sub_row` (`-1`). Clicking an open trigger
+    ## toggles it closed; clicking another switches `active_idx` to its index.
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param menus: List of menu dicts, each containing `"label"` and an `"items"` list of item dicts.
+    ## @param menus: List of menu dicts, each with `"label"` (str) and `"items"` (list).
+    ## @returns Initialized `MenuBar` element.
+    ##
+    ## @example Two-menu desktop bar (`File` and `Edit`)
+    ## ```kirana
+    ## from kiranaui.menus import MenuBar
+    ##
+    ## mbar = MenuBar(app, [
+    ##     {"label": "File", "items": [{"label": "Open", "on_click": lambda: open_doc()}]},
+    ##     {"label": "Edit", "items": [{"label": "Undo", "icon": "undo", "on_click": lambda: undo()}]}
+    ## ])
+    ## ```
+    ##
+    ## @example Querying a generated menu trigger by its automatic `test_id`
+    ## ```kirana
+    ## from kiranaui.menus import MenuBar
+    ##
+    ## mbar = MenuBar(app, [{"label": "Help", "items": []}])
+    ## app.mount(mbar)
+    ## trigger = app.find_by_test_id("menubar-help")
+    ## ```
     def __init__(app, menus):
         self.menus = menus
         self.active_idx = app.signal(-1)
@@ -144,10 +306,38 @@ class MenuBar(Element):
             bar.add(_bind_menubar_trigger(app, idx, m["label"], self.active_idx))
             idx = idx + 1
 
-    ## Rebuilds the dropdown and submenu overlay inside `host` whenever menu selection signals change.
-    ## @param host: Full-screen overlay container node created by `overlay_host()`.
-    ## @param mounted: Single-element list holding the previously mounted dropdown node for disposal.
+    ## Rebuilds or tears down the active dropdown and submenu inside `host`.
+    ##
+    ## Destroys any previously mounted panel stored in `mounted[0]` (`host.clear()`,
+    ## `prev.destroy()`) before reading `self.active_idx`. When `active_idx < 0`,
+    ## hides `host` with `display: none;`. Otherwise shows `host` (`z-index: 140`)
+    ## and mounts the active dropdown at `top: 42px; left: (14 + idx * 62)px;`, plus
+    ## any active cascading submenu offset by `+218px` horizontally.
+    ##
+    ## @param host: Full-viewport overlay box `Node` created by `overlay_host()`.
+    ## @param mounted: Single-element list `[prev_node]` tracking the currently mounted panel.
     ## @returns `none`.
+    ## @see overlay_host, close_all
+    ##
+    ## @example Opening menu index 0 via signal so `sync_overlay` renders it
+    ## ```kirana
+    ## from kiranaui.menus import MenuBar
+    ##
+    ## mbar = MenuBar(app, [{"label": "File", "items": [{"label": "Save"}]}])
+    ## host = mbar.overlay_host()
+    ## mbar.active_idx.set(0)
+    ## ```
+    ##
+    ## @example Invoking `sync_overlay` manually with a custom host container
+    ## ```kirana
+    ## from kiranaui.menus import MenuBar
+    ##
+    ## mbar = MenuBar(app, [{"label": "File", "items": [{"label": "Save"}]}])
+    ## host = app.box("display: none;")
+    ## mounted = [none]
+    ## mbar.active_idx.set(0)
+    ## mbar.sync_overlay(host, mounted)
+    ## ```
     def sync_overlay(host, mounted):
         prev = mounted[0]
         if prev is not none:
@@ -164,14 +354,63 @@ class MenuBar(Element):
             host.add(panel)
             mounted[0] = panel
 
-    ## Closes any currently open dropdown menu and cascading submenu.
+    ## Closes any open top-level dropdown menu and clears active submenu state.
+    ##
+    ## Sets `self.sub_items` to `none` and `self.active_idx` to `-1`, triggering
+    ## `sync_overlay()` to destroy the mounted dropdown and hide the overlay host.
+    ##
     ## @returns `none`.
+    ## @see overlay_host
+    ##
+    ## @example Closing an open menu programmatically on Escape key press
+    ## ```kirana
+    ## from kiranaui.menus import MenuBar
+    ##
+    ## mbar = MenuBar(app, [{"label": "File", "items": [{"label": "New"}]}])
+    ## mbar.active_idx.set(0)
+    ## mbar.close_all()
+    ## ```
+    ##
+    ## @example Calling `close_all()` safely when no menu is currently open
+    ## ```kirana
+    ## from kiranaui.menus import MenuBar
+    ##
+    ## mbar = MenuBar(app, [{"label": "Edit", "items": []}])
+    ## mbar.close_all()
+    ## ```
     def close_all():
         self.sub_items.set(none)
         self.active_idx.set(-1)
 
-    ## Creates and wires the full-window overlay container that hosts active dropdown panels.
-    ## @returns Overlay box `Node` to be added at the top level of the application layout.
+    ## Creates and wires the full-window backdrop `Node` hosting active dropdown panels.
+    ##
+    ## Clicking anywhere on the backdrop calls `self.close_all()`. Registers a tracked
+    ## effect (`self.track_effect`) calling `self.sync_overlay(host, mounted)` whenever
+    ## `active_idx`, `sub_items`, or `sub_row` changes.
+    ##
+    ## @returns Overlay box `Node` (`z-index: 140`) to mount at the root layout level.
+    ## @note Call `overlay_host()` once per `MenuBar` instance and place the returned
+    ##       node after main content so dropdowns stack above page widgets.
+    ## @see sync_overlay, close_all
+    ##
+    ## @example Attaching `overlay_host()` at the top level of an application shell
+    ## ```kirana
+    ## from kiranaui.menus import MenuBar
+    ## from kiranaui.layout import Column
+    ## from kiranaui.feedback import Text
+    ##
+    ## mbar = MenuBar(app, [{"label": "File", "items": [{"label": "Open"}]}])
+    ## shell = Column(app, [mbar, Text(app, "Workspace"), mbar.overlay_host()])
+    ## ```
+    ##
+    ## @example Assigning a test identifier to the returned overlay host
+    ## ```kirana
+    ## from kiranaui.menus import MenuBar
+    ##
+    ## mbar = MenuBar(app, [{"label": "View", "items": []}])
+    ## host = mbar.overlay_host()
+    ## host.test_id("menubar-overlay")
+    ## ```
     def overlay_host():
         host = self.app.box("position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 140;")
         host.on_click(lambda ev, nid: self.close_all())
@@ -179,12 +418,69 @@ class MenuBar(Element):
         self.track_effect(lambda: self.sync_overlay(host, mounted))
         return host
 
-## Positioned right-click popup context menu overlay with backdrop click dismissal.
+## Positioned popup context menu overlay with backdrop click dismissal.
+##
+## Inherits from `Element`. Mounts a full-viewport backdrop (`z-index: 160`,
+## assigned `test_id`) holding a 205px menu card (`z-index: 165`) positioned at
+## `(x, y)` coordinates set via `open_at(x, y)`. Picking any item hides the menu
+## before invoking its `on_click` callback.
+##
+## @note Mount `ContextMenu` at the top-level window container so absolute
+##       `(x, y)` coordinates align with window coordinates. Unlike `MenuBar`,
+##       `ContextMenu` renders flat item lists without cascading submenus.
+## @see MenuBar
+##
+## @example Right-click canvas context menu opened at pointer coordinates
+## ```kirana
+## from kiranaui.menus import ContextMenu
+##
+## ctx = ContextMenu(app, [
+##     {"label": "Copy", "shortcut": "Ctrl+C", "on_click": lambda: copy_sel()},
+##     {"label": "Paste", "shortcut": "Ctrl+V", "on_click": lambda: paste_sel()},
+##     {"sep": true},
+##     {"label": "Delete", "icon": "trash", "on_click": lambda: delete_sel()}
+## ])
+## ctx.open_at(240, 180)
+## ```
+##
+## @example Custom `test_id` for automated UI assertions
+## ```kirana
+## from kiranaui.menus import ContextMenu
+##
+## ctx = ContextMenu(app, [
+##     {"label": "Inspect", "test_id": "ctx-inspect", "on_click": lambda: inspect()}
+## ], "canvas-ctx-menu")
+## ```
 class ContextMenu(Element):
     ## Initializes a hidden `ContextMenu` overlay populated with `items`.
+    ##
+    ## Defaults card coordinates to `(120, 120)` and visibility `self.open_sig` to
+    ## `false`. Attaches `test_id` to the backdrop, closes on backdrop click, and
+    ## tracks `self.sync_state()` via `self.track_effect()`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param items: List of item dicts (`label`, optional `icon`, `shortcut`, `on_click`, `test_id`, or `sep`).
-    ## @param test_id: Test identifier attached to the backdrop node (default `"context-menu"`).
+    ## @param items: List of item dicts (`sep`, or `label` with optional `icon`, `shortcut`,
+    ##               `on_click`, `test_id`).
+    ## @param test_id: Test automation identifier attached to the backdrop (default `"context-menu"`).
+    ## @returns Initialized `ContextMenu` element.
+    ##
+    ## @example Context menu with icons, shortcuts, and a divider
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [
+    ##     {"label": "Rename", "icon": "type", "shortcut": "F2", "on_click": lambda: rename()},
+    ##     {"sep": true},
+    ##     {"label": "Remove", "icon": "trash", "on_click": lambda: remove()}
+    ## ])
+    ## ```
+    ##
+    ## @example Context menu with a custom test identifier
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Refresh", "on_click": lambda: refresh()}], "tree-ctx")
+    ## ```
     def __init__(app, items, test_id: str = "context-menu"):
         self._items = items
         self.open_sig = app.signal(false)
@@ -202,8 +498,32 @@ class ContextMenu(Element):
         self.add(self._card)
         self.track_effect(lambda: self.sync_state())
 
-    ## Reactive effect callback synchronizing visibility and `(x, y)` coordinates of the menu card.
+    ## Reactive effect callback syncing backdrop visibility and card `(x, y)` styles.
+    ##
+    ## When `self.open_sig.get()` is `true`, sets the backdrop to full-viewport
+    ## `z-index: 160` and positions `self._card` at `top: {self._pos_y.get()}px;
+    ## left: {self._pos_x.get()}px;`. When `false`, collapses the backdrop to
+    ## `display: none;`.
+    ##
     ## @returns `none`.
+    ## @see open_at, show, hide
+    ##
+    ## @example Updating menu state via `open_at` (triggers `sync_state` automatically)
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Copy"}])
+    ## menu.open_at(300, 140)
+    ## ```
+    ##
+    ## @example Calling `sync_state` directly in a headless style verification test
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Copy"}])
+    ## menu.open_sig.set(true)
+    ## menu.sync_state()
+    ## ```
     def sync_state():
         if self.open_sig.get():
             self.root.style("display: flex; position: absolute; top: 0px; left: 0px; width: 100%; height: 100%; z-index: 160;")
@@ -211,27 +531,113 @@ class ContextMenu(Element):
         else:
             self.root.style("display: none;")
 
-    ## Returns whether the context menu is currently visible.
-    ## @returns `true` if open, `false` otherwise.
+    ## Returns whether the context menu overlay is currently open.
+    ##
+    ## Reads `self.open_sig.get()`. When called inside a reactive effect or computed
+    ## closure, subscribes that observer to menu open/close transitions.
+    ##
+    ## @returns `true` if the context menu is visible, `false` otherwise.
+    ## @see show, hide, open_at
+    ##
+    ## @example Guarding shortcut handling based on menu visibility
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Copy"}])
+    ## if menu.is_open():
+    ##     menu.hide()
+    ## ```
+    ##
+    ## @example Tracking context menu visibility inside a reactive status label
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ## from kiranaui.feedback import Text
+    ##
+    ## menu = ContextMenu(app, [{"label": "Copy"}])
+    ## status = Text(app, lambda: "Open" if menu.is_open() else "Closed")
+    ## ```
     def is_open() -> bool:
         return self.open_sig.get()
 
-    ## Opens the context menu at its last configured coordinates.
+    ## Shows the context menu at its previously configured `(x, y)` coordinates.
+    ##
+    ## Sets `self.open_sig.set(true)`. If `open_at()` has not been called yet,
+    ## displays at the initial default position `(120, 120)`.
+    ##
     ## @returns `self` for method chaining.
+    ## @see open_at, hide
+    ##
+    ## @example Reopening a context menu at its last location
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Reload"}])
+    ## menu.show()
+    ## ```
+    ##
+    ## @example Chaining `show()` after configuring `test_id()`
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Reload"}]).test_id("main-ctx").show()
+    ## ```
     def show():
         self.open_sig.set(true)
         return self
 
-    ## Hides the context menu overlay.
+    ## Hides the context menu overlay immediately.
+    ##
+    ## Sets `self.open_sig.set(false)` without altering the stored `(x, y)` coordinates.
+    ##
     ## @returns `self` for method chaining.
+    ## @see show, open_at
+    ##
+    ## @example Dismissing an open context menu programmatically
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Delete"}])
+    ## menu.open_at(100, 100)
+    ## menu.hide()
+    ## ```
+    ##
+    ## @example Checking closed state after calling `hide()`
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Delete"}])
+    ## menu.open_at(80, 60).hide()
+    ## visible = menu.is_open()
+    ## ```
     def hide():
         self.open_sig.set(false)
         return self
 
-    ## Positions the context menu at `(x, y)` in pixels and shows it.
-    ## @param x: Horizontal offset in pixels from the left edge.
-    ## @param y: Vertical offset in pixels from the top edge.
+    ## Positions the context menu card at `(x, y)` in pixels and opens the overlay.
+    ##
+    ## Updates internal `_pos_x` and `_pos_y` signals before calling `self.show()`.
+    ##
+    ## @param x: Horizontal pixel offset from the left edge of the parent viewport.
+    ## @param y: Vertical pixel offset from the top edge of the parent viewport.
     ## @returns `self` for method chaining.
+    ## @see show, hide
+    ##
+    ## @example Opening the context menu at a pointer coordinate
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Inspect"}])
+    ## menu.open_at(320, 210)
+    ## ```
+    ##
+    ## @example Repositioning an already open context menu to a new coordinate
+    ## ```kirana
+    ## from kiranaui.menus import ContextMenu
+    ##
+    ## menu = ContextMenu(app, [{"label": "Inspect"}])
+    ## menu.open_at(100, 80)
+    ## menu.open_at(450, 260)
+    ## ```
     def open_at(x: int, y: int):
         self._pos_x.set(x)
         self._pos_y.set(y)

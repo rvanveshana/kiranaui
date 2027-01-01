@@ -1,6 +1,7 @@
 # kirana: language=en
-## Dashboard-grade sortable and filterable `DataTable` component inheriting from `Element`.
-## Supports reactive row sources, live full-row substring search, and click-to-sort columns.
+## Sortable and filterable `DataTable` component inheriting from `Element`.
+## Supports static or reactive row sources, live case-insensitive substring search across
+## all columns, and click-to-sort headers with deterministic `test_id` hooks.
 
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, merge_css
@@ -85,13 +86,63 @@ def _render_data_row(app, cols: int, rdata, idx: int):
     return row_box
 
 ## Interactive data table with live substring search, row-count badge, and per-column sorting.
+##
+## Uses an equal-column CSS grid matching `headers.length()` with alternating zebra row shading
+## (`var(--surface)` / `var(--surface-2)`) and hover highlights. Exposes reactive signals
+## `self.query` (`""`), `self.sort_col` (`-1` when unsorted), `self.sort_asc` (`true`), and
+## the `Computed` `self.filtered_rows` (registered on `self._effects` for automatic disposal).
+##
+## Clicking a column header sorts ascending on that column; clicking the already active column
+## toggles between ascending and descending order. Sorting uses a stable insertion sort over
+## lowercased string representations (`str(cell).lower()`).
+##
+## Test IDs: `"datatable-search"` (filter input), `"datatable-count"` (matched row badge),
+## and `"datatable-col-{index}"` (zero-based column headers).
+##
+## @warning Sorting compares values lexicographically as lowercase strings, so `"10"` sorts
+## before `"2"`. Every row must have at least `headers.length()` elements when sorting.
+## @example Static data table with search toolbar enabled
+## ```kirana
+## tbl = DataTable(
+##     app,
+##     ["Service", "Region", "Status"],
+##     [
+##         ["auth-api", "us-east", "healthy"],
+##         ["billing", "eu-west", "degraded"]
+##     ]
+## )
+## ```
+## @example Reactive Signal-backed table without search bar
+## ```kirana
+## rows_sig = app.signal([["alpha", "042"], ["beta", "009"]])
+## tbl = DataTable(app, ["Name", "Code"], rows_sig, false, "flex: 1;")
+## rows_sig.set([["alpha", "042"], ["gamma", "105"]])
+## ```
 class DataTable(Element):
     ## Initializes a `DataTable` with sortable column headers and optional search toolbar.
+    ##
+    ## Builds the reactive `filtered_rows` computed source, optional search input and row-count
+    ## badge, clickable header cells, and a `For`-backed body grid.
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param headers: List of column header labels.
-    ## @param rows_src: Static list of row lists, or a reactive `Signal`/`Computed` yielding rows.
-    ## @param searchable: When `true`, renders a live filter input and matched-row count badge.
+    ## @param headers: List of column header labels determining the grid column count.
+    ## @param rows_src: Static list of row lists, or a `Signal`/`Computed` yielding row lists.
+    ## @param searchable: When `true`, renders the live filter input and matched-row badge.
     ## @param css: Optional extra CSS merged into the outer wrapper column.
+    ## @returns New `DataTable` instance.
+    ## @example Searchable table bound to a Signal of rows
+    ## ```kirana
+    ## jobs = app.signal([["build", "ok"], ["lint", "running"]])
+    ## table = DataTable(app, ["Job", "State"], jobs, true)
+    ## ```
+    ## @example Compact non-searchable table with explicit max width
+    ## ```kirana
+    ## table = DataTable(
+    ##     app, ["Key", "Value"],
+    ##     [["host", "localhost"], ["port", "8080"]],
+    ##     false, "width: 420px;"
+    ## )
+    ## ```
     def __init__(app, headers, rows_src, searchable: bool = true, css: str = ""):
         self.headers = headers
         self.rows_src = rows_src
@@ -130,7 +181,25 @@ class DataTable(Element):
         self.add(frame)
 
     ## Computes the filtered and sorted row list from `rows_src`, `query`, `sort_col`, and `sort_asc`.
+    ##
+    ## Unwraps `self.rows_src` when it is a `Signal` or `Computed`, filters rows where any cell
+    ## contains the trimmed lowercase `self.query` substring (returning all rows when empty),
+    ## and applies stable lexicographical sorting when `self.sort_col >= 0`.
+    ##
     ## @returns List of matching row lists ordered by the active sort column and direction.
+    ## @note Invoked automatically by `self.filtered_rows`; calling it directly reads current
+    ## signal values and returns a fresh list without mutating `rows_src`.
+    ## @example Reading the active filtered rows programmatically
+    ## ```kirana
+    ## tbl.query.set("healthy")
+    ## visible = tbl.compute_rows()
+    ## ```
+    ## @example Programmatic column sort before exporting visible rows
+    ## ```kirana
+    ## tbl.sort_col.set(0)
+    ## tbl.sort_asc.set(false)
+    ## desc_rows = tbl.compute_rows()
+    ## ```
     def compute_rows():
         t = type(self.rows_src)
         raw = self.rows_src.get() if (t == "Signal" or t == "Computed") else self.rows_src

@@ -1,21 +1,66 @@
 # kirana: language=en
-## 60fps virtualized grid (`VirtualGrid`) for 10,000+ item collections, mounting only
-## `O(visible)` rows at a time and recycling off-screen native nodes to prevent memory leaks.
+## Virtualized scroll grid (`VirtualGrid`) for 10,000+ item collections.
+## Mounts strictly `O(visible + 2 * overscan)` row subtrees at once, maintains exact scrollbar
+## geometry with top/bottom spacers, and destroys recycled native row nodes to prevent leaks.
 
 from kiranaui.element import Element
 
-## High-performance virtualized grid mounting only rows within the active scroll viewport plus overscan.
+## High-performance virtualized grid mounting only rows within the active scroll viewport.
+##
+## Uses `top_spacer` and `bot_spacer` boxes around `window_box` so native scrolling behaves
+## identically to a fully mounted grid while keeping live native nodes bounded to
+## `(viewport_height // (row_height + gap) + 2 + 2 * overscan)` rows. On every visible-range
+## transition, clears `window_box` and calls `prev.destroy()` on all previous row nodes before
+## constructing replacement rows.
+##
+## @note Scroll movements that stay within the same `[first_row, last_row)` window short-circuit
+## via `last_range_key` without rebuilding or destroying any child nodes.
+## @example Virtualized 10,000-photo thumbnail contact sheet
+## ```kirana
+## total = app.signal(10000)
+## grid = VirtualGrid(
+##     app, total, 5, 180, 720, 10,
+##     lambda idx: make_photo_tile(app, idx),
+##     2, lambda lo, hi: prefetch_thumbs(lo, hi)
+## )
+## ```
+## @example Responsive column resize and programmatic jump to index
+## ```kirana
+## grid.set_columns(6).scroll_to_index(420)
+## ```
 class VirtualGrid(Element):
-    ## Initializes a `VirtualGrid` with dynamic top/bottom spacers and reactive visible-window recycling.
+    ## Initializes a `VirtualGrid` with dynamic top/bottom spacers and visible-window recycling.
+    ##
+    ## Applies safe lower-bound defaults when dimensions are invalid: `columns <= 0` defaults to
+    ## `4`, `row_height <= 20` defaults to `180`, and `viewport_height <= 100` defaults to `600`.
+    ## Subscribes `sync_window()` to `total_sig` and `scroll_y` via `track_effect`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param total_sig: Reactive `Signal` or `Computed` yielding the total item count.
     ## @param columns: Number of grid columns per row (defaults to `4` if `<= 0`).
     ## @param row_height: Fixed height of each row in pixels (defaults to `180` if `<= 20`).
     ## @param viewport_height: Visible scroll viewport height in pixels (defaults to `600` if `<= 100`).
     ## @param gap: Pixel gap between grid cells and rows.
-    ## @param render_item_fn: Builder callback `(index)` returning an `Element` or `Node` for item `index`.
-    ## @param overscan: Extra rows rendered above and below the viewport to prevent scroll flicker (default `1`).
-    ## @param on_visible_range: Optional callback `(first_index, last_index)` invoked after each window sync.
+    ## @param render_item_fn: Builder callback `(index)` returning an `Element` or raw `Node`.
+    ## @param overscan: Extra rows rendered above and below the viewport (default `1`).
+    ## @param on_visible_range: Optional `(first_index, last_index)` callback with half-open bounds.
+    ## @returns New `VirtualGrid` instance.
+    ## @example Four-column asset grid returning raw Nodes
+    ## ```kirana
+    ## count_sig = app.signal(500)
+    ## vg = VirtualGrid(
+    ##     app, count_sig, 4, 140, 600, 8,
+    ##     lambda i: app.text(f"Item #{i}", "padding: 8px;")
+    ## )
+    ## ```
+    ## @example Grid with range prefetch hook and safe fallback dimensions
+    ## ```kirana
+    ## vg = VirtualGrid(
+    ##     app, items_len_sig, 0, 10, 50, 6,
+    ##     lambda i: AssetCard(app, i), 2,
+    ##     lambda first_i, last_i: load_range(first_i, last_i)
+    ## )
+    ## ```
     def __init__(app, total_sig, columns: int, row_height: int, viewport_height: int,
                  gap: int, render_item_fn, overscan: int = 1, on_visible_range = none):
         self.app = app
@@ -42,15 +87,40 @@ class VirtualGrid(Element):
         self.track_effect(lambda: self.sync_window())
 
     ## Reads the native scroll offset on scroll events and updates `scroll_y` when changed.
+    ##
+    ## Invoked by `root.on_change`; skips signal writes when `get_scroll()` equals `scroll_y`.
+    ##
     ## @returns `none`.
+    ## @example Polling scroll synchronization in a UI test
+    ## ```kirana
+    ## grid.on_scroll_change()
+    ## offset = grid.scroll_y.get()
+    ## ```
+    ## @example Reacting to programmatic native scroll updates
+    ## ```kirana
+    ## grid.node().set_scroll(380)
+    ## grid.on_scroll_change()
+    ## ```
     def on_scroll_change():
         y = self.node().get_scroll()
         if y != self.scroll_y.get():
             self.scroll_y.set(y)
 
     ## Updates the column count (clamped to `>= 1`) and re-renders the visible row window.
-    ## @param cols: Desired number of columns per row.
+    ##
+    ## Invalidates `last_range_key` and calls `sync_window()` only when the clamped column count
+    ## actually differs from `self.columns`.
+    ##
+    ## @param cols: Desired number of columns per row (values `<= 0` clamp to `1`).
     ## @returns `self` for method chaining.
+    ## @example Switching grid density from 4 to 6 columns
+    ## ```kirana
+    ## grid.set_columns(6)
+    ## ```
+    ## @example Lower-bound clamping on non-positive column input
+    ## ```kirana
+    ## grid.set_columns(0)  # clamps to 1 column
+    ## ```
     def set_columns(cols: int):
         c = cols if cols > 0 else 1
         if c != self.columns:
@@ -59,9 +129,21 @@ class VirtualGrid(Element):
             self.sync_window()
         return self
 
-    ## Scrolls the grid vertically so the row containing `index` is aligned at the top of the viewport.
+    ## Scrolls the grid vertically so the row containing `index` aligns at the top of the viewport.
+    ##
+    ## Computes `y = (index // self.columns) * (self.row_height + self.gap)` and updates both the
+    ## native scroll container (`set_scroll(y)`) and `self.scroll_y`.
+    ##
     ## @param index: Zero-based item index to scroll into view.
     ## @returns `self` for method chaining.
+    ## @example Jumping to a search match inside a large catalog
+    ## ```kirana
+    ## grid.scroll_to_index(1250)
+    ## ```
+    ## @example Resetting back to the top of the grid
+    ## ```kirana
+    ## grid.scroll_to_index(0)
+    ## ```
     def scroll_to_index(index: int):
         row = index // self.columns
         stride = self.row_height + self.gap
@@ -71,14 +153,43 @@ class VirtualGrid(Element):
         return self
 
     ## Invalidates the cached visible-range key and forces all visible rows to re-render immediately.
+    ##
+    ## Use this after mutating backing item data without changing `total_sig` or `scroll_y`
+    ## (e.g., sorting, rating, or selection changes that affect cell visuals).
+    ##
     ## @returns `self` for method chaining.
+    ## @example Re-rendering visible tiles after changing selection state
+    ## ```kirana
+    ## selected_ids.add(42)
+    ## grid.refresh()
+    ## ```
+    ## @example Chaining column update and forced refresh
+    ## ```kirana
+    ## grid.set_columns(5).refresh()
+    ## ```
     def refresh():
         self.last_range_key = ""
         self.sync_window()
         return self
 
-    ## Reactive effect callback computing visible rows, resizing spacers, recycling old rows, and mounting cells.
+    ## Reactive effect callback computing visible rows, resizing spacers, and recycling old rows.
+    ##
+    ## Computes `[first_row, last_row)` from `total_sig`, `scroll_y`, `viewport_height`,
+    ## `row_height + gap`, and `overscan`. Short-circuits when `last_range_key` matches.
+    ## Otherwise updates `top_spacer`/`bot_spacer`, destroys every previously mounted row node,
+    ## pads incomplete trailing rows with blank boxes, and notifies `on_visible_range(first_i, last_i)`
+    ## with half-open item indices clamped to `total`.
+    ##
     ## @returns `none`.
+    ## @example Triggering window sync automatically via total_sig update
+    ## ```kirana
+    ## total_sig.set(2500)
+    ## ```
+    ## @example Invoking sync_window after manually clearing last_range_key
+    ## ```kirana
+    ## grid.last_range_key = ""
+    ## grid.sync_window()
+    ## ```
     def sync_window():
         total = self.total_sig.get()
         sy = self.scroll_y.get()

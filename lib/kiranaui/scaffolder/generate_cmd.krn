@@ -1,20 +1,66 @@
 # kirana: language=en
 ## kiranaui.scaffolder.generate_cmd — Schematic generator (`kiranaui g <kind> <name>`).
 ##
-## Generates views, components, services (with unit tests), stores, and models using
-## project paths resolved dynamically from `kirana.json`.
+## Renders views, components, services (paired with unit test skeletons), stores, and
+## models into directories resolved dynamically from `kirana.json`.
+##
+## @see kiranaui.scaffolder.project_meta.resolve_project_paths
+## @see kiranaui.scaffolder.new_cmd.run_new_project
 
 from kirana.path import path_join
 from kiranaui.scaffolder.template_engine import to_snake, to_pascal, write_rendered
 from kiranaui.scaffolder.project_meta import resolve_project_paths
 
-## Generates one or more schematic source files inside `project_dir`.
+## Generates schematic source files inside `project_dir` using project-configured paths.
+##
+## Trims and lowercases `kind`, converts `item_name` with `to_snake()` and `to_pascal()`,
+## and resolves output folders through `resolve_project_paths(project_dir)`. Missing
+## parent directories are created automatically.
+##
+## Supported `kind` values and emitted files:
+## - `"view"` or `"v"`: `<views>/<snake>_view.krn`
+## - `"component"` or `"c"`: `<components>/<snake>.krn`
+## - `"service"` or `"s"`: `<services>/<snake>_service.krn` and `<tests>/<snake>_service_test.krn`
+## - `"store"` or `"st"`: `<stores>/<snake>_store.krn`
+## - `"model"` or `"m"`: `<models>/<snake>.krn`
+##
 ## @param templates_root: Directory containing `schematics/*.tmpl` template files.
-## @param kind: Schematic kind (`"view"`/`"v"`, `"component"`/`"c"`, `"service"`/`"s"`, `"store"`/`"st"`, `"model"`/`"m"`).
-## @param item_name: Name of the generated item (converted to `snake_case` and `PascalCase`).
-## @param project_dir: Target project root directory containing `kirana.json` (default `"."`).
-## @returns List of created file paths.
-## @raises str: When `kind` does not match a known schematic type.
+## @param kind: Schematic kind or shorthand (`"view"`/`"v"`, `"component"`/`"c"`,
+##   `"service"`/`"s"`, `"store"`/`"st"`, `"model"`/`"m"`).
+## @param item_name: Logical name of the schematic (e.g., `"UserProfile"` or `"user-profile"`).
+## @param project_dir: Target project root containing optional `kirana.json` (default `"."`).
+## @returns List of created file paths (length 2 for `"service"`/`"s"`, length 1 otherwise).
+## @raises str: When `kind` does not match any supported schematic name or alias.
+## @warning Existing files at the generated target paths are overwritten without prompting.
+## @see kiranaui.scaffolder.project_meta.resolve_project_paths
+## @see kiranaui.scaffolder.template_engine.write_rendered
+## @example Generating a view and a reusable component
+## ```kirana
+## from kiranaui.scaffolder.generate_cmd import run_generate
+##
+## tpl = "lib/kiranaui/scaffolder/templates"
+## view_files = run_generate(tpl, "view", "SettingsPanel", "my_app")
+## comp_files = run_generate(tpl, "c", "search-bar", "my_app")
+## # view_files -> ["my_app/src/views/settings_panel_view.krn"]
+## # comp_files -> ["my_app/src/components/search_bar.krn"]
+## ```
+## @example Generating a service together with its unit test file
+## ```kirana
+## files = run_generate("lib/kiranaui/scaffolder/templates", "service", "AuthToken", "my_app")
+## # Returns [
+## #   "my_app/src/services/auth_token_service.krn",
+## #   "my_app/tests/auth_token_service_test.krn"
+## # ]
+## ```
+## @example Handling an unrecognized schematic kind
+## ```kirana
+## failed = false
+## try:
+##     run_generate("lib/kiranaui/scaffolder/templates", "controller", "Users", ".")
+## except err:
+##     failed = true
+## assert failed
+## ```
 def run_generate(templates_root: str, kind: str, item_name: str, project_dir: str = ".") -> list:
     k = kind.lower().strip()
     snake = to_snake(item_name)

@@ -1,6 +1,7 @@
 # kirana: language=en
 ## Interactive `ColorPicker` widget inheriting from `Element`, plus RGB/Hex conversion helpers.
-## Features live swatch preview, synchronized R/G/B channel sliders, hex input, and 12 curated swatches.
+## Provides clamped `rgb_to_hex` and tolerant `hex_to_rgb` utilities alongside a card widget
+## featuring a live swatch preview, RGB channel sliders, hex input, and 12 preset swatches.
 
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, Grid, Card, merge_css
@@ -22,16 +23,43 @@ def _byte_to_hex(v: int) -> str:
     return lut[c // 16] + lut[c % 16]
 
 ## Converts clamped 8-bit RGB channel integers into a lowercase `#rrggbb` hex color string.
+##
+## Values below `0` clamp to `0` (`"00"`) and values above `255` clamp to `255` (`"ff"`).
+##
 ## @param r: Red channel intensity (`0..255`, clamped if out of range).
 ## @param g: Green channel intensity (`0..255`, clamped if out of range).
 ## @param b: Blue channel intensity (`0..255`, clamped if out of range).
-## @returns Lowercase `#rrggbb` hex color string.
+## @returns Lowercase 7-character `#rrggbb` hex color string.
+## @see hex_to_rgb
+## @example Standard RGB conversion
+## ```kirana
+## accent = rgb_to_hex(99, 102, 241)  # "#6366f1"
+## ```
+## @example Out-of-range channel clamping
+## ```kirana
+## clamped = rgb_to_hex(-20, 128, 999)  # "#0080ff"
+## ```
 def rgb_to_hex(r: int, g: int, b: int) -> str:
     return "#" + _byte_to_hex(r) + _byte_to_hex(g) + _byte_to_hex(b)
 
 ## Parses a 6-digit hex color string (with or without leading `#`) into an `[r, g, b]` list.
-## @param h: Hex color string such as `"#6366f1"` or `"6366f1"`.
-## @returns Three-element list `[r, g, b]` of integers in `0..255`, falling back to `[99, 102, 241]` if too short.
+##
+## Strips surrounding whitespace and an optional leading `#`, then parses the first 6 ASCII
+## hex digits case-insensitively. Non-hex characters decode as `0`, and extra trailing chars
+## are ignored. Inputs shorter than 6 hex digits fall back to `[99, 102, 241]` (`#6366f1`).
+##
+## @param h: Hex color string such as `"#6366f1"`, `"6366F1"`, or `"  #10b981  "`.
+## @returns Three-element list `[r, g, b]` of integers in `0..255`.
+## @see rgb_to_hex
+## @example Parsing prefixed and bare hex strings
+## ```kirana
+## c1 = hex_to_rgb("#10b981")   # [16, 185, 129]
+## c2 = hex_to_rgb("FF8800")    # [255, 136, 0]
+## ```
+## @example Fallback behavior on short or empty input
+## ```kirana
+## fallback = hex_to_rgb("#abc")  # [99, 102, 241]
+## ```
 def hex_to_rgb(h: str):
     s = h.strip()
     off = 1 if (s.length() > 0 and s[0] == 35) else 0
@@ -49,13 +77,53 @@ def _make_preset_swatch(app, hex_col: str, on_pick):
     return sw
 
 ## Interactive RGB and hex color selector card with live preview swatch and curated presets.
+##
+## Exposes `self.color_sig`, plus reactive channel signals `self.r`, `self.g`, and `self.b`
+## (`0..255`). Displays a 44x44 preview swatch, title, live `RGB(r, g, b)` readout, a hex text
+## input (`test_id`: `"color-picker-hex"`), three channel sliders, and a 12-swatch preset row.
+##
+## @note Direct edits to the hex text input update `color_sig` and repaint the preview swatch
+## via `sync_swatch()`; use `pick_hex()` to synchronize both `color_sig` and the RGB sliders.
+## @see rgb_to_hex
+## @see hex_to_rgb
+## @example Theme accent selector with reactive signal
+## ```kirana
+## accent = app.signal("#6366f1")
+## picker = ColorPicker(app, accent, "Accent Color")
+## ```
+## @example Color picker with change callback and fixed width
+## ```kirana
+## stroke = app.signal("#10b981")
+## picker = ColorPicker(
+##     app, stroke, "Stroke",
+##     lambda hex_val: apply_stroke(hex_val), "width: 340px;"
+## )
+## ```
 class ColorPicker(Element):
     ## Initializes a `ColorPicker` synchronized with `color_sig`, RGB sliders, and preset swatches.
+    ##
+    ## Parses the initial value of `color_sig` via `hex_to_rgb` to seed `self.r`, `self.g`, and
+    ## `self.b`, then registers tracked effects for `sync_from_rgb()` and `sync_swatch()`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param color_sig: Reactive `Signal` holding the active `#rrggbb` hex color string.
     ## @param title: Header title displayed in the card (default `"Color Picker"`).
-    ## @param on_change: Optional callback `(hex_col)` invoked whenever the selected color changes.
+    ## @param on_change: Optional callback `(hex_col)` invoked on slider or preset updates.
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `ColorPicker` instance.
+    ## @example Default color picker card
+    ## ```kirana
+    ## col = app.signal("#3b82f6")
+    ## picker = ColorPicker(app, col)
+    ## ```
+    ## @example Embedded inspector picker with callback
+    ## ```kirana
+    ## bg = app.signal("#0f172a")
+    ## picker = ColorPicker(
+    ##     app, bg, "Canvas Background",
+    ##     lambda h: update_bg(h), "padding: 12px;"
+    ## )
+    ## ```
     def __init__(app, color_sig, title: str = "Color Picker", on_change = none, css: str = ""):
         self.color_sig = color_sig
         self._on_change = on_change
@@ -99,8 +167,20 @@ class ColorPicker(Element):
         self.track_effect(lambda: self.sync_swatch())
 
     ## Applies a preset or explicit hex color, updating RGB sliders, `color_sig`, and `on_change`.
-    ## @param hex_col: Target `#rrggbb` hex color string.
+    ##
+    ## Sets the internal `_syncing` guard while assigning `r`, `g`, and `b` so `sync_from_rgb()`
+    ## does not emit intermediate hex values before `color_sig` and `on_change` receive `hex_col`.
+    ##
+    ## @param hex_col: Target `#rrggbb` hex color string (invalid inputs fall back to `#6366f1` RGB).
     ## @returns `none`.
+    ## @example Resetting the picker to a preset color
+    ## ```kirana
+    ## picker.pick_hex("#ef4444")
+    ## ```
+    ## @example Applying a color loaded from user preferences
+    ## ```kirana
+    ## picker.pick_hex(saved_theme_accent)
+    ## ```
     def pick_hex(hex_col: str):
         rgb = hex_to_rgb(hex_col)
         self._syncing[0] = true
@@ -113,7 +193,21 @@ class ColorPicker(Element):
             self._on_change(hex_col)
 
     ## Reactive effect callback that propagates RGB slider changes back into `color_sig` and `on_change`.
+    ##
+    ## Reads `self.r`, `self.g`, and `self.b`, skips updates while `_syncing[0]` is `true`,
+    ## formats `#rrggbb` via `rgb_to_hex`, and writes `color_sig` only when the value differs
+    ## from `self.color_sig.peek()`.
+    ##
     ## @returns `none`.
+    ## @note Registered automatically via `track_effect` during initialization.
+    ## @example Adjusting a single channel signal to trigger sync_from_rgb
+    ## ```kirana
+    ## picker.r.set(255)  # sync_from_rgb updates color_sig automatically
+    ## ```
+    ## @example Invoking sync_from_rgb explicitly in a unit test
+    ## ```kirana
+    ## picker.sync_from_rgb()
+    ## ```
     def sync_from_rgb():
         rv = self.r.get()
         gv = self.g.get()
@@ -127,7 +221,19 @@ class ColorPicker(Element):
                 self._on_change(nxt)
 
     ## Reactive effect callback that updates the preview swatch background to match `color_sig`.
+    ##
+    ## Reads `self.color_sig.get()` and reapplies the 44x44 rounded box style with the active
+    ## color string as `background`.
+    ##
     ## @returns `none`.
+    ## @example Updating color_sig so the preview swatch repaints
+    ## ```kirana
+    ## color_sig.set("#06b6d4")
+    ## ```
+    ## @example Forcing a manual swatch style refresh
+    ## ```kirana
+    ## picker.sync_swatch()
+    ## ```
     def sync_swatch():
         col = str(self.color_sig.get())
         self._swatch.style(f"width: 44px; height: 44px; border-radius: 10px; background: {col}; border: 2px solid var(--border);")

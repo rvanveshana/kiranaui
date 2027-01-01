@@ -1,7 +1,7 @@
 # kirana: language=en
 ## Extended interactive vector chart components inheriting from `Element`:
 ## `HorizontalBarChart`, `StackedBarChart`, `ScatterChart`, `GaugeChart`,
-## `HeatmapChart`, and `PieChart`.
+## `HeatmapChart`, and `PieChart`. Each widget wraps `chart_draw_extra` command builders.
 
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, Card, merge_css
@@ -18,8 +18,32 @@ def _read_cval(src):
     return src
 
 ## Interactive horizontal bar chart for ranked category comparisons with row hover readouts.
+##
+## Exposes `self.hover_idx` (`-1` when idle) and maps pointer Y coordinates inside the canvas
+## onto normalized `0..1000` plot space (`pad_t=55`, `span=890`), clamping to `[0, n - 1]`.
+## Test ID: `"hbar-chart-canvas"` on the vector canvas node.
+##
+## @see build_hbar_cmds
+## @see BarChart
+## @example Ranked latency breakdown by service
+## ```kirana
+## chart = HorizontalBarChart(
+##     app, "Top Slow Routes",
+##     ["/search", "/checkout", "/profile", "/auth"],
+##     [142, 98, 64, 31], "#38bdf8", 210
+## )
+## ```
+## @example Reactive Signal-backed horizontal bar chart
+## ```kirana
+## langs = app.signal(["Zig", "Kirana", "C"])
+## loc = app.signal([42000, 18500, 9400])
+## chart = HorizontalBarChart(app, "Lines of Code", langs, loc, "#6366f1", 180, "flex: 1;")
+## ```
 class HorizontalBarChart(Element):
     ## Initializes a `HorizontalBarChart` card with a reactive hover badge and vector canvas.
+    ##
+    ## Attaches hover tracking to the canvas and registers `redraw()` via `track_effect`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed in the card header.
     ## @param labels_src: List or reactive `Signal`/`Computed` of category labels.
@@ -27,6 +51,15 @@ class HorizontalBarChart(Element):
     ## @param color: Hex bar fill color (default `"#38bdf8"`).
     ## @param height: Canvas height in pixels (default `210`).
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `HorizontalBarChart` instance.
+    ## @example Default sky-blue ranked bar chart
+    ## ```kirana
+    ## hbar = HorizontalBarChart(app, "Disk by Dir", ["cache", "db", "logs"], [48, 32, 12])
+    ## ```
+    ## @example Reactive chart with custom height and flex layout
+    ## ```kirana
+    ## hbar = HorizontalBarChart(app, "Queue Depth", q_names, q_vals, "#f59e0b", 240, "flex: 1;")
+    ## ```
     def __init__(app, title: str, labels_src, values_src, color: str = "#38bdf8", height: int = 210, css: str = ""):
         self._labels = labels_src
         self._values = values_src
@@ -42,7 +75,17 @@ class HorizontalBarChart(Element):
         self.track_effect(lambda: self.redraw())
 
     ## Formats the header readout badge for the currently hovered horizontal bar.
+    ##
     ## @returns `"label: value"` string for the hovered row, or `"Ranked"` when idle.
+    ## @example Reading the active hover badge text
+    ## ```kirana
+    ## chart.hover_idx.set(0)
+    ## txt = chart.badge_text()
+    ## ```
+    ## @example Default idle badge text before hover
+    ## ```kirana
+    ## idle = chart.badge_text()  # "Ranked"
+    ## ```
     def badge_text() -> str:
         lbls = _read_cval(self._labels)
         vals = _read_cval(self._values)
@@ -52,7 +95,19 @@ class HorizontalBarChart(Element):
         return "Ranked"
 
     ## Maps pointer Y position inside the canvas to the hovered bar index.
+    ##
+    ## Normalizes pointer Y into `0..1000`, projects across `y in [55, 945]`, and clamps the
+    ## resulting index to `[0, n - 1]`. No-ops when `n <= 0` or canvas height is `<= 10px`.
+    ##
     ## @returns `none`.
+    ## @example Triggering hover resolution during a UI test
+    ## ```kirana
+    ## chart.on_move()
+    ## ```
+    ## @example Clearing hover highlight back to idle
+    ## ```kirana
+    ## chart.hover_idx.set(-1)
+    ## ```
     def on_move():
         vals = _read_cval(self._values)
         n = vals.length()
@@ -68,19 +123,70 @@ class HorizontalBarChart(Element):
         self.hover_idx.set(idx)
 
     ## Rebuilds and submits horizontal bar vector commands to the canvas.
+    ##
     ## @returns `none`.
+    ## @see build_hbar_cmds
+    ## @example Forcing redraw after mutating a plain backing list
+    ## ```kirana
+    ## values[1] = 120
+    ## chart.redraw()
+    ## ```
+    ## @example Reactive redraw triggered by a Signal update
+    ## ```kirana
+    ## values_sig.set([90, 60, 30])
+    ## ```
     def redraw():
         self._canvas.svg(build_hbar_cmds(_read_cval(self._labels), _read_cval(self._values), self._color, self.hover_idx.get()))
 
 ## Interactive multi-series stacked vertical bar chart with color-coded header legend.
+##
+## Expects each series dict in `series_src` to contain `"name"` (`str`), `"color"` (hex string),
+## and `"values"` (numeric list). Exposes `self.hover_idx` (`-1` when idle) and projects pointer
+## X coordinates onto normalized `x in [90, 965]` across `labels.length()` category columns.
+##
+## @note Header legend swatches are built once at initialization from `series_src`, whereas the
+## stacked bar geometry redraws reactively whenever `labels_src`, `series_src`, or `hover_idx`
+## changes.
+## @see build_stacked_bar_cmds
+## @example Multi-region stacked bar chart
+## ```kirana
+## stacked = StackedBarChart(app, "Deployments", ["Mon", "Tue", "Wed"], [
+##     {"name": "US", "color": "#6366f1", "values": [12, 18, 15]},
+##     {"name": "EU", "color": "#10b981", "values": [8, 11, 14]}
+## ])
+## ```
+## @example Reactive stacked bar chart driven by a Signal of series dicts
+## ```kirana
+## series_sig = app.signal([
+##     {"name": "Pass", "color": "#10b981", "values": [40, 44]},
+##     {"name": "Fail", "color": "#ef4444", "values": [3, 1]}
+## ])
+## stacked = StackedBarChart(app, "CI Runs", ["v1", "v2"], series_sig, 220, "flex: 1;")
+## ```
 class StackedBarChart(Element):
     ## Initializes a `StackedBarChart` card displaying stacked series totals per category.
+    ##
+    ## Builds the header legend from initial series entries, attaches hover tracking, and
+    ## subscribes `redraw()` via `track_effect`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed in the card header.
     ## @param labels_src: List or reactive `Signal`/`Computed` of X-axis category labels.
     ## @param series_src: List or reactive source of series dicts (`{"name", "color", "values"}`).
     ## @param height: Canvas height in pixels (default `215`).
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `StackedBarChart` instance.
+    ## @example Static two-series stacked chart
+    ## ```kirana
+    ## sb = StackedBarChart(app, "Tickets", ["W1", "W2"], [
+    ##     {"name": "Bugs", "color": "#ef4444", "values": [5, 3]},
+    ##     {"name": "Tasks", "color": "#38bdf8", "values": [12, 16]}
+    ## ])
+    ## ```
+    ## @example Reactive stacked chart with custom height
+    ## ```kirana
+    ## sb = StackedBarChart(app, "Bandwidth", months_sig, traffic_series_sig, 260)
+    ## ```
     def __init__(app, title: str, labels_src, series_src, height: int = 215, css: str = ""):
         self._labels = labels_src
         self._series = series_src
@@ -100,7 +206,19 @@ class StackedBarChart(Element):
         self.track_effect(lambda: self.redraw())
 
     ## Maps pointer X position inside the canvas to the hovered category column index.
+    ##
+    ## Projects normalized pointer X onto `x in [90, 965]` and clamps to `[0, n - 1]`. No-ops
+    ## when `labels_src` is empty or canvas width is `<= 10px`.
+    ##
     ## @returns `none`.
+    ## @example Resolving hovered stacked column in a test
+    ## ```kirana
+    ## stacked.on_move()
+    ## ```
+    ## @example Clearing hovered column highlight
+    ## ```kirana
+    ## stacked.hover_idx.set(-1)
+    ## ```
     def on_move():
         n = _read_cval(self._labels).length()
         cw = self._canvas.w()
@@ -115,19 +233,62 @@ class StackedBarChart(Element):
         self.hover_idx.set(idx)
 
     ## Rebuilds and submits stacked bar vector commands to the canvas.
+    ##
     ## @returns `none`.
+    ## @see build_stacked_bar_cmds
+    ## @example Forcing redraw after modifying a static series list
+    ## ```kirana
+    ## stacked.redraw()
+    ## ```
+    ## @example Highlighting a specific column index
+    ## ```kirana
+    ## stacked.hover_idx.set(1)
+    ## ```
     def redraw():
         self._canvas.svg(build_stacked_bar_cmds(_read_cval(self._labels), _read_cval(self._series), self.hover_idx.get()))
 
 ## Interactive 2D scatter and bubble chart with nearest-point crosshair hover inspection.
+##
+## Accepts points as `[x, y]` or `[x, y, radius, color, label]`. Exposes `self.hover_idx`
+## (`-1` when idle) and resolves the nearest plotted point by squared Euclidean distance in
+## normalized `0..1000` canvas space (`x in [90, 960]`, `y in [65, 860]`).
+## Test ID: `"scatter-chart-canvas"` on the vector canvas node.
+##
+## @see build_scatter_cmds
+## @example Bubble chart with per-point radius, color, and label
+## ```kirana
+## scatter = ScatterChart(app, "Latency vs Throughput", [
+##     [120, 45, 9, "#6366f1", "Node A"],
+##     [240, 82, 14, "#10b981", "Node B"],
+##     [310, 60, 11, "#f59e0b", "Node C"]
+## ])
+## ```
+## @example Reactive 2D scatter plot using default radius and color
+## ```kirana
+## pts_sig = app.signal([[10, 20], [35, 65], [70, 48]])
+## scatter = ScatterChart(app, "Samples", pts_sig, "#f43f5e", 240, "flex: 1;")
+## ```
 class ScatterChart(Element):
     ## Initializes a `ScatterChart` card with Euclidean nearest-point hover detection.
+    ##
+    ## Attaches hover detection to the canvas (`test_id`: `"scatter-chart-canvas"`) and tracks
+    ## `redraw()` via `track_effect`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed in the card header.
-    ## @param points_src: List or reactive source of `[x, y]` or `[x, y, radius, color, label]` tuples.
+    ## @param points_src: List or reactive source of `[x, y]` or `[x, y, radius, color, label]`.
     ## @param color: Default hex point color when omitted per point (default `"#f43f5e"`).
     ## @param height: Canvas height in pixels (default `215`).
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `ScatterChart` instance.
+    ## @example Minimal 2D point scatter chart
+    ## ```kirana
+    ## sc = ScatterChart(app, "Clusters", [[12, 8], [44, 52], [80, 91]])
+    ## ```
+    ## @example Reactive bubble chart with custom fallback accent
+    ## ```kirana
+    ## sc = ScatterChart(app, "Assets", asset_pts_sig, "#38bdf8", 250)
+    ## ```
     def __init__(app, title: str, points_src, color: str = "#f43f5e", height: int = 215, css: str = ""):
         self._points = points_src
         self._color = color
@@ -141,8 +302,22 @@ class ScatterChart(Element):
         self.add(self._canvas)
         self.track_effect(lambda: self.redraw())
 
-    ## Finds the plotted point closest to the pointer in normalized canvas coordinates and updates `hover_idx`.
+    ## Finds the plotted point closest to the pointer in normalized canvas coordinates.
+    ##
+    ## Computes axis maxima floored at `1.0`, projects every point into `x in [90, 960]` and
+    ## `y in [65, 860]`, and updates `hover_idx` to the minimum squared-distance index. No-ops
+    ## when `points_src` is empty or either canvas dimension is `<= 10px`.
+    ##
     ## @returns `none`.
+    ## @example Updating nearest-point hover state in a test
+    ## ```kirana
+    ## scatter.on_move()
+    ## nearest = scatter.hover_idx.get()
+    ## ```
+    ## @example Clearing crosshair selection
+    ## ```kirana
+    ## scatter.hover_idx.set(-1)
+    ## ```
     def on_move():
         pts = _read_cval(self._points)
         n = pts.length()
@@ -175,20 +350,59 @@ class ScatterChart(Element):
         self.hover_idx.set(best)
 
     ## Rebuilds and submits scatter/bubble vector commands to the canvas.
+    ##
     ## @returns `none`.
+    ## @see build_scatter_cmds
+    ## @example Triggering manual redraw after mutating a plain list
+    ## ```kirana
+    ## pts.append([90, 75, 10, "#10b981", "New"])
+    ## scatter.redraw()
+    ## ```
+    ## @example Highlighting a specific point index reactively
+    ## ```kirana
+    ## scatter.hover_idx.set(0)
+    ## ```
     def redraw():
         self._canvas.svg(build_scatter_cmds(_read_cval(self._points), self._color, self.hover_idx.get()))
 
 ## Radial 240-degree gauge widget displaying percentage utilization with threshold coloring.
+##
+## Clamps `value_src / max_val` to `[0%, 100%]` (`0%` when `max_val <= 0`) and colors the active
+## arc `#10b981` below 65%, `#f59e0b` below 85%, and `#ef4444` at or above 85%.
+##
+## @see build_gauge_cmds
+## @example Reactive CPU utilization gauge
+## ```kirana
+## cpu = app.signal(68)
+## gauge = GaugeChart(app, "CPU", cpu, 100, "Core Avg", 180)
+## ```
+## @example Custom scale gauge (e.g. VRAM MB out of 16384)
+## ```kirana
+## vram = app.signal(14200)
+## gauge = GaugeChart(app, "GPU VRAM", vram, 16384, "MiB Used", 160)
+## ```
 class GaugeChart(Element):
     ## Initializes a `GaugeChart` card that reactively redraws as `value_src` changes.
+    ##
+    ## Coerces the current value to `int` and submits commands from `build_gauge_cmds()` via
+    ## `track_effect`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed above the gauge.
-    ## @param value_src: Numeric value or reactive `Signal`/`Computed` representing the current level.
+    ## @param value_src: Numeric value or reactive `Signal`/`Computed` representing the level.
     ## @param max_val: Maximum scale value corresponding to 100% (default `100`).
     ## @param subtitle: Caption rendered below the percentage readout (default `"System Load"`).
     ## @param size: Square canvas width and height in pixels (default `180`).
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `GaugeChart` instance.
+    ## @example Static percentage gauge
+    ## ```kirana
+    ## g = GaugeChart(app, "Health", 92, 100, "Pass Rate")
+    ## ```
+    ## @example Reactive gauge with compact dimensions
+    ## ```kirana
+    ## g = GaugeChart(app, "Memory", mem_sig, 100, "RAM Load", 140, "width: 180px;")
+    ## ```
     def __init__(app, title: str, value_src, max_val: int = 100, subtitle: str = "System Load", size: int = 180, css: str = ""):
         self._val = value_src
         self._max = max_val
@@ -201,8 +415,32 @@ class GaugeChart(Element):
         self.track_effect(lambda: self._canvas.svg(build_gauge_cmds(int(_read_cval(self._val)), self._max, self._sub)))
 
 ## Interactive 2D matrix heatmap with intensity-scaled tiles and live cell hover readouts.
+##
+## Exposes `self.hover_r` and `self.hover_c` (`-1` when idle). Pointer coordinates map into the
+## normalized grid (`x in [120, 970]`, `y in [95, 960]`) and update `hover_r`/`hover_c` only
+## when pointing inside valid cell bounds.
+##
+## @see build_heatmap_cmds
+## @example Weekly activity heatmap
+## ```kirana
+## hm = HeatmapChart(
+##     app, "Commit Intensity",
+##     ["Mon", "Tue", "Wed"],
+##     ["AM", "PM", "Eve"],
+##     [[2, 8, 4], [1, 14, 9], [6, 11, 3]]
+## )
+## ```
+## @example Reactive Signal-backed matrix heatmap
+## ```kirana
+## mat_sig = app.signal([[10, 40], [80, 95]])
+## hm = HeatmapChart(app, "Thermal Map", ["Top", "Bot"], ["L", "R"], mat_sig, 200)
+## ```
 class HeatmapChart(Element):
     ## Initializes a `HeatmapChart` card with row/column labels and hover cell tracking.
+    ##
+    ## Expects a rectangular non-empty 2D list `matrix[row][col]` aligned with `row_labels` and
+    ## `col_labels`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed in the card header.
     ## @param row_labels: List of row header strings along the Y-axis.
@@ -210,6 +448,15 @@ class HeatmapChart(Element):
     ## @param matrix_src: 2D list of numeric cell values or reactive source returning one.
     ## @param height: Canvas height in pixels (default `210`).
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `HeatmapChart` instance.
+    ## @example Static 2x3 matrix heatmap
+    ## ```kirana
+    ## hm = HeatmapChart(app, "Errors", ["API", "DB"], ["1h", "6h", "24h"], [[1, 3, 9], [0, 2, 5]])
+    ## ```
+    ## @example Reactive heatmap filling a dashboard row
+    ## ```kirana
+    ## hm = HeatmapChart(app, "Load Grid", rows, cols, grid_sig, 240, "flex: 1;")
+    ## ```
     def __init__(app, title: str, row_labels, col_labels, matrix_src, height: int = 210, css: str = ""):
         self._rl = row_labels
         self._cl = col_labels
@@ -225,7 +472,18 @@ class HeatmapChart(Element):
         self.track_effect(lambda: self.redraw())
 
     ## Formats the header badge string for the currently hovered heatmap cell.
+    ##
     ## @returns `"row col: value"` string for the active cell, or `"Matrix"` when idle.
+    ## @example Reading formatted badge text for a focused cell
+    ## ```kirana
+    ## hm.hover_r.set(0)
+    ## hm.hover_c.set(1)
+    ## info = hm.cell_label()
+    ## ```
+    ## @example Default idle readout before hover
+    ## ```kirana
+    ## idle = hm.cell_label()  # "Matrix"
+    ## ```
     def cell_label() -> str:
         mat = _read_cval(self._mat)
         r = self.hover_r.get()
@@ -234,8 +492,21 @@ class HeatmapChart(Element):
             return f"{self._rl[r]} {self._cl[c]}: {mat[r][c]}"
         return "Matrix"
 
-    ## Resolves pointer coordinates to matrix `(row, col)` indices and updates `hover_r` and `hover_c`.
+    ## Resolves pointer coordinates to matrix `(row, col)` indices and updates `hover_r`/`hover_c`.
+    ##
+    ## Leaves `hover_r` and `hover_c` unchanged when the matrix is empty, the canvas is `<= 10px`,
+    ## or the pointer falls inside the label margins outside `[0, rows) x [0, cols)`.
+    ##
     ## @returns `none`.
+    ## @example Updating hovered cell from current pointer coordinates
+    ## ```kirana
+    ## hm.on_move()
+    ## ```
+    ## @example Clearing hovered cell highlight
+    ## ```kirana
+    ## hm.hover_r.set(-1)
+    ## hm.hover_c.set(-1)
+    ## ```
     def on_move():
         mat = _read_cval(self._mat)
         rows = mat.length()
@@ -255,7 +526,18 @@ class HeatmapChart(Element):
             self.hover_c.set(c)
 
     ## Rebuilds and submits heatmap cell vector commands to the canvas.
+    ##
     ## @returns `none`.
+    ## @see build_heatmap_cmds
+    ## @example Forcing redraw after modifying a backing matrix in place
+    ## ```kirana
+    ## matrix[0][0] = 99
+    ## hm.redraw()
+    ## ```
+    ## @example Reactive redraw driven by a Signal matrix update
+    ## ```kirana
+    ## mat_sig.set([[5, 20], [50, 90]])
+    ## ```
     def redraw():
         self._canvas.svg(build_heatmap_cmds(self._rl, self._cl, _read_cval(self._mat), self.hover_r.get(), self.hover_c.get()))
 
@@ -269,13 +551,47 @@ def _pie_legend_row(app, idx: int, s, active_sig):
     return row
 
 ## Interactive solid pie chart with hover-expanded slices driven by a side legend.
+##
+## Expects slices shaped as `[label, value, hex_color]`. Exposes `self.active_idx` (`-1` when
+## idle); hovering any legend row expands that slice's outer radius from `415` to `455`.
+##
+## @note Side legend rows are constructed once at initialization from `slices_src`, while the
+## pie canvas redraws reactively whenever `slices_src` or `active_idx` changes.
+## @see build_pie_cmds
+## @see DonutChart
+## @example Static browser-share pie chart
+## ```kirana
+## pie = PieChart(app, "Storage Split", [
+##     ["Media", 52, "#6366f1"],
+##     ["Backups", 31, "#10b981"],
+##     ["Cache", 17, "#f59e0b"]
+## ])
+## ```
+## @example Reactive Signal-backed pie chart with custom canvas size
+## ```kirana
+## mix_sig = app.signal([["RAW", 65, "#38bdf8"], ["JPEG", 35, "#f43f5e"]])
+## pie = PieChart(app, "Format Mix", mix_sig, 160, "flex: 1;")
+## ```
 class PieChart(Element):
     ## Initializes a `PieChart` card with a square pie canvas and interactive legend rows.
+    ##
+    ## Subscribes the canvas to `slices_src` and `self.active_idx` via `track_effect`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed at the top of the card.
-    ## @param slices_src: List or reactive `Signal`/`Computed` of `[label, value, hex_color]` slices.
+    ## @param slices_src: List or reactive `Signal`/`Computed` of `[label, value, hex_color]`.
     ## @param size: Square canvas width and height in pixels (default `175`).
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `PieChart` instance.
+    ## @example Default 175px pie chart
+    ## ```kirana
+    ## p = PieChart(app, "Tasks", [["Done", 70, "#10b981"], ["Open", 30, "#64748b"]])
+    ## ```
+    ## @example Compact pie chart with programmatic slice highlight
+    ## ```kirana
+    ## p = PieChart(app, "Budget", budget_sig, 150)
+    ## p.active_idx.set(0)
+    ## ```
     def __init__(app, title: str, slices_src, size: int = 175, css: str = ""):
         self._slices = slices_src
         self.active_idx = app.signal(-1)

@@ -1,9 +1,9 @@
 # kirana: language=en
-## kiranaui.chrome — Cross-OS customizable frameless window chrome and titlebar components.
+## kiranaui.chrome — Frameless native window chrome and draggable titlebar components.
 ##
-## Provides `WindowControls` and `WindowHeader` inheriting from `Element`, enabling
-## native frameless windows with drag regions, Aero Snap support, and theme-synced SVG
-## window caption controls.
+## Provides `WindowControls` and `WindowHeader` inheriting from `Element`, wiring
+## native frameless mode, drag regions, and theme-synced SVG caption buttons
+## (`win-btn-min`, `win-btn-max`, `win-btn-close`).
 
 from kiranaui.element import Element
 from kiranaui.layout import Row, append_children
@@ -19,12 +19,58 @@ def _make_win_ctrl(app, icon_name: str, tid: str, hover_bg: str, action_fn, is_c
 
 ## Standard minimize, maximize/restore, and close window caption buttons.
 ##
-## Renders three theme-synced SVG buttons (`win-btn-min`, `win-btn-max`, `win-btn-close`)
-## bound to `app.minimize()`, `app.toggle_maximize()`, and `app.close_window()`.
+## Inherits from `Element` and renders three 44px-wide buttons stretched to 100%
+## of the titlebar height with 13px SVG icons:
+## - `win-btn-min` (`"minimize"`, hover `var(--surface-hover)`) -> `app.minimize()`
+## - `win-btn-max` (`"maximize"`, hover `var(--surface-hover)`) -> `app.toggle_maximize()`
+## - `win-btn-close` (`"x"`, hover `#e81123` with `#ffffff` icon) -> `app.close_window()`
+##
+## @see WindowHeader
+##
+## @example Embedding `WindowControls` in a custom top bar
+## ```kirana
+## from kiranaui.chrome import WindowControls
+## from kiranaui.layout import Row
+## from kiranaui.feedback import Text
+##
+## app.set_frameless(true)
+## top_bar = Row(app, [
+##     Text(app, "Custom Shell", "flex: 1; padding-left: 12px;"),
+##     WindowControls(app)
+## ], "height: 40px; background: var(--surface);")
+## ```
+##
+## @example Querying caption buttons in UI automation tests
+## ```kirana
+## from kiranaui.chrome import WindowControls
+##
+## controls = WindowControls(app)
+## app.mount(controls)
+## min_node = app.find_by_test_id("win-btn-min")
+## close_node = app.find_by_test_id("win-btn-close")
+## ```
 class WindowControls(Element):
-    ## Creates a horizontal row of frameless window control buttons.
+    ## Initializes a horizontal row of native minimize, maximize, and close buttons.
     ##
-    ## @param app: Active `App` instance whose window actions are invoked.
+    ## Wraps the three caption buttons in a `Row` styled with
+    ## `"height: 100%; align-items: stretch;"` and passes it to `Element.__init__`.
+    ##
+    ## @param app: Active `App` instance whose window methods are invoked on click.
+    ## @returns Initialized `WindowControls` element.
+    ##
+    ## @example Default caption button cluster
+    ## ```kirana
+    ## from kiranaui.chrome import WindowControls
+    ##
+    ## controls = WindowControls(app)
+    ## ```
+    ##
+    ## @example Assigning a container test identifier to the button cluster
+    ## ```kirana
+    ## from kiranaui.chrome import WindowControls
+    ##
+    ## controls = WindowControls(app).test_id("window-controls")
+    ## ```
     def __init__(app):
         controls = Row(app, [
             _make_win_ctrl(app, "minimize", "win-btn-min", "var(--surface-hover)", lambda: app.minimize()),
@@ -33,20 +79,84 @@ class WindowControls(Element):
         ], "height: 100%; align-items: stretch;")
         super.__init__(app, controls)
 
-## Customizable frameless window titlebar with left, center, and right slots.
+## Customizable frameless window titlebar with left, center, and right layout slots.
 ##
-## Enables frameless mode on the host `App`, configures draggable titlebar regions,
-## and optionally appends `WindowControls` on the right edge.
+## Inherits from `Element`. Automatically enables frameless window mode via
+## `app.set_frameless(true)` and marks the outer bar, left slot, and flexible
+## center slot with `drag_region(true)`. The optional right slot is NOT marked as
+## a drag region so interactive toolbar buttons remain clickable without initiating
+## window drags.
+##
+## @note Constructing `WindowHeader` mutates window chrome state on `app` by calling
+##       `app.set_frameless(true)`.
+## @see WindowControls, MenuBar
+##
+## @example Minimal frameless titlebar with a title and default window controls
+## ```kirana
+## from kiranaui.chrome import WindowHeader
+## from kiranaui.layout import Column
+##
+## root = Column(app, [
+##     WindowHeader(app, "Kirana Studio")
+## ], "width: 100%; height: 100%;")
+## ```
+##
+## @example Three-slot header with menu bar, centered title, and toolbar actions
+## ```kirana
+## from kiranaui.chrome import WindowHeader
+## from kiranaui.feedback import Text, Badge
+## from kiranaui.menus import IconButton
+##
+## hdr = WindowHeader(
+##     app,
+##     "",
+##     [Text(app, "Editor", "font-weight: bold;")],
+##     [Badge(app, "main", "muted")],
+##     [IconButton(app, "settings", lambda: open_settings(), 30, 15)],
+##     44,
+##     true
+## )
+## ```
 class WindowHeader(Element):
-    ## Creates a frameless draggable window header bar.
+    ## Initializes a frameless draggable titlebar with optional slot children and controls.
     ##
-    ## @param app: Active `App` instance (automatically set to frameless mode).
+    ## Base bar CSS is `f"display: flex; flex-direction: row; align-items: center;
+    ## height: {height}px; padding: 0px 0px 0px 12px; background: var(--surface);
+    ## border-bottom: 1px solid var(--border); gap: 8px;"`. When `left_children` is
+    ## `none` and `title != ""`, renders a 14px `Heading(app, title, 14)` in the left
+    ## slot; when `left_children` is provided, `title` is not rendered.
+    ##
+    ## @param app: Active `App` instance (switched to frameless mode automatically).
     ## @param title: Fallback title text rendered as a 14px `Heading` when `left_children` is `none`.
     ## @param left_children: Optional list of child nodes/elements for the left draggable slot.
-    ## @param center_children: Optional list of child nodes/elements centered in the flexible middle draggable slot.
-    ## @param right_children: Optional list of interactive child nodes/elements placed before the window controls.
-    ## @param height: Header bar height in pixels (default `42`).
-    ## @param show_controls: Whether to append `WindowControls(app)` on the far right (default `true`).
+    ## @param center_children: Optional list of child nodes/elements in the centered `flex: 1` drag slot.
+    ## @param right_children: Optional list of interactive nodes/elements placed before `WindowControls`.
+    ## @param height: Titlebar height in pixels (default `42`).
+    ## @param show_controls: When `true`, appends `WindowControls(app)` on the right edge (default `true`).
+    ## @returns Initialized `WindowHeader` element.
+    ##
+    ## @example Standard 42px titlebar with title and native controls
+    ## ```kirana
+    ## from kiranaui.chrome import WindowHeader
+    ##
+    ## header = WindowHeader(app, "Asset Inspector")
+    ## ```
+    ##
+    ## @example Custom 36px kiosk header without minimize/maximize/close buttons
+    ## ```kirana
+    ## from kiranaui.chrome import WindowHeader
+    ## from kiranaui.feedback import Text
+    ##
+    ## header = WindowHeader(
+    ##     app,
+    ##     "",
+    ##     [Text(app, "Kiosk Mode", "font-weight: bold;")],
+    ##     none,
+    ##     none,
+    ##     36,
+    ##     false
+    ## )
+    ## ```
     def __init__(app, title: str = "", left_children = none, center_children = none, right_children = none, height: int = 42, show_controls: bool = true):
         self._title = title
         self._height = height

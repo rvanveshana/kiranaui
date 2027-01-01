@@ -1,9 +1,10 @@
 # kirana: language=en
-## kiranaui — Native Cross-OS Reactive Desktop UI Framework for KiranaLang.
+## kiranaui — Native cross-OS reactive desktop UI framework for KiranaLang.
 ##
-## Combines a pure-Zig Flexbox/Grid/SDF renderer with SolidJS/Angular-style fine-grained
-## reactive signals, OpenType Indic/Kannada shaping, native zoom/pan viewports,
-## production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idle CPU.
+## Pairs a pure-Zig Flexbox/Grid/SDF renderer with fine-grained reactive signals,
+## OpenType Indic/Kannada shaping, native zoom/pan media viewports, modal dialogs,
+## and 0% idle CPU event waiting. Exports node kind, event, pointer, and key constants
+## alongside the top-level `App` controller.
 
 from kirana.ffi import close, ptr_release, callback_trampoline, CallbackRegistry
 from kirana.ffi import call_cstr_0, call_ptr_cstr_i64, call_ptr_cstr_i64_i64, call_void_ptr
@@ -52,18 +53,64 @@ KEY_ENTER = 7
 KEY_ESCAPE = 8
 KEY_BACKSPACE = 9
 
-## Root desktop application controller managing the native window, reactive graph, themes, fonts, and UI nodes.
+## Root desktop application controller managing the native window, reactive graph, themes, and fonts.
 ##
-## Inherits node factory, rendering, inspection, and synthetic input methods from `AppBase`,
-## and supports `with App(...) as app:` for automatic native resource cleanup via `destroy()`.
+## Inherits retained node builders, offscreen rendering, tree inspection, and synthetic
+## input helpers from `AppBase`. Supports `with App(...) as app:` for deterministic
+## native and reactive teardown via `destroy()`.
+##
+## @see kiranaui.app_nodes.AppBase, kiranaui.reactive.ReactiveRoot, kiranaui.node.Node
+## @example Creating a reactive desktop window with context-managed cleanup
+## ```kirana
+## from kiranaui import App
+##
+## with App("Counter", 640, 400, "dark") as app:
+##     count = app.signal(0)
+##     lbl = app.text("")
+##     app.effect(lambda: lbl.text(f"Count: {count.get()}"))
+##     app.mount(app.box("padding: 16px;").add(lbl))
+## ```
+## @example Headless layout and PNG capture without opening an OS window
+## ```kirana
+## from kiranaui import App
+##
+## with App("Preview", 480, 320, "light") as app:
+##     app.mount(app.text("Hello")).layout()
+##     app.save_png("preview.png")
+## ```
 class App(AppBase):
-    ## Creates a native KiranaUI application context, initializes its reactive root, and applies the initial theme.
+    ## Creates a native KiranaUI app handle, reactive root, callback bridge, and initial theme.
     ##
-    ## @param title_or_lib: Window title string, or explicit shared library path (`.dll`/`.so`/`.dylib`).
-    ## @param a2: Window width in pixels (default `960`), or window title when `title_or_lib` is a library path.
-    ## @param a3: Window height in pixels (default `640`), or window width when `title_or_lib` is a library path.
-    ## @param a4: Initial theme preset (`"dark"`, `"light"`, `"studio"`, `"emerald"`), or window height in legacy form.
-    ## @param a5: Optional explicit library path, or theme preset in legacy form.
+    ## Supports two positional forms detected via `is_library_path_arg(title_or_lib)`:
+    ## - Modern: `App(title, width=960, height=640, theme="dark", lib_path="")`
+    ## - Legacy: `App(lib_path, title="KiranaUI", width=960, height=640, theme="dark")`
+    ##
+    ## Registers the native FFI callback trampoline and applies the requested theme preset.
+    ## Always release native resources with `with App(...) as app:` or `app.destroy()`.
+    ##
+    ## @param title_or_lib: Window title string, or explicit library path (`.dll`/`.so`/`.dylib`).
+    ## @param a2: Window width (default `960`), or window title in legacy library-first form.
+    ## @param a3: Window height (default `640`), or window width in legacy form.
+    ## @param a4: Theme preset (`"dark"`, `"light"`, `"studio"`, `"emerald"`), or height in legacy form.
+    ## @param a5: Explicit library path override, or theme preset in legacy form.
+    ## @raises str: If `open_kiranaui_library()` cannot locate or open the native library.
+    ## @see destroy, kiranaui.loader.open_kiranaui_library, kiranaui.loader.is_library_path_arg
+    ## @example Modern constructor with defaults and custom dimensions
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## with App("Notes") as app1:
+    ##     pass
+    ## with App("Studio", 1280, 720, "studio") as app2:
+    ##     pass
+    ## ```
+    ## @example Legacy library-first constructor form
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## with App("zig-out/bin/kiranaui.dll", "Legacy App", 800, 600, "emerald") as app:
+    ##     pass
+    ## ```
     def __init__(title_or_lib: str, a2 = none, a3 = none, a4 = none, a5 = none):
         lib_path = ""
         title = title_or_lib
@@ -94,9 +141,23 @@ class App(AppBase):
         call_ptr_cb(self.lib, "kui_app_set_callback", self.handle, self.trampoline, 0)
         apply_theme(self, theme)
 
-    ## Registers a global error handler for callback dispatch, tick hooks, and reactive effects.
-    ## @param handler: Callback invoked with an error message string (`handler(err_txt)`).
+    ## Registers a global error handler across FFI callbacks, tick hooks, and reactive effects.
+    ##
+    ## Propagates `handler` to both `self.registry` and `self.reactive`. Pass `none` to
+    ## revert to default stdout error reporting.
+    ##
+    ## @param handler: Callback invoked with an error string (`handler(err_txt)`), or `none`.
     ## @returns This `App` instance for method chaining.
+    ## @see run, kiranaui.reactive.ReactiveRoot.set_error_handler
+    ## @example Routing all runtime UI and reactive errors to a banner signal
+    ## ```kirana
+    ## last_err = app.signal("")
+    ## app.on_error(lambda msg: last_err.set(msg))
+    ## ```
+    ## @example Clearing a custom error handler back to default logging
+    ## ```kirana
+    ## app.on_error(none)
+    ## ```
     def on_error(handler):
         self._error_handler = handler
         self.registry.set_error_handler(handler)
@@ -116,118 +177,351 @@ class App(AppBase):
         timeout_ms = 33 if self._tick_handlers.length() > 0 else -1
         call_ptr_i64_i64(self.lib, "kui_app_set_idle_timeout", self.handle, timeout_ms, 0)
 
-    ## Enters a `with` context block for this application.
+    ## Enters a `with App(...) as app:` block, returning this `App` instance.
+    ##
     ## @returns This `App` instance.
+    ## @see __exit__, destroy
+    ## @example Using App as a context manager for automatic cleanup
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## with App("Scoped", 640, 400) as app:
+    ##     app.mount(app.text("Inside with block"))
+    ## ```
+    ## @example Guaranteeing native cleanup even when an exception is raised inside the block
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## try:
+    ##     with App("Safe", 640, 400) as app:
+    ##         raise "boom"
+    ## except err:
+    ##     pass  # __exit__ still ran destroy()
+    ## ```
     def __enter__():
         return self
 
-    ## Exits a `with` context block and destroys all native and reactive resources.
+    ## Exits a `with` block and calls `self.destroy()` to release native and reactive state.
+    ##
+    ## @see __enter__, destroy
+    ## @example Automatic teardown at the end of a with statement
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## with App("AutoClose", 400, 300) as app:
+    ##     app.layout()
+    ## # destroy() has completed here
+    ## ```
+    ## @example Explicit __enter__/__exit__ invocation when not using a with block
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## app = App("Manual", 400, 300)
+    ## app.__enter__()
+    ## app.__exit__()
+    ## ```
     def __exit__():
         self.destroy()
 
-    ## Creates a fine-grained reactive `Signal` owned by this application's reactive root.
+    ## Creates a reactive `Signal` owned by `self.reactive`.
+    ##
     ## @param initial: Initial value stored in the signal.
     ## @returns Newly created `Signal` instance.
+    ## @see computed, effect, kiranaui.reactive.Signal
+    ## @example Creating a primitive counter signal
+    ## ```kirana
+    ## count = app.signal(0)
+    ## count.update(lambda c: c + 1)
+    ## ```
+    ## @example Initializing a nullable selection signal with none
+    ## ```kirana
+    ## active_item = app.signal(none)
+    ## ```
     def signal(initial):
         return self.reactive.signal(initial)
 
-    ## Creates a derived `Computed` reactive value owned by this application's reactive root.
-    ## @param fn: Zero-argument computation callback reading reactive signals.
+    ## Creates a read-only derived `Computed` owned by `self.reactive`.
+    ##
+    ## @param fn: Zero-argument derivation callback reading reactive signals.
     ## @returns Newly created `Computed` instance.
+    ## @see signal, effect, kiranaui.reactive.Computed
+    ## @example Deriving a filtered count from a list signal
+    ## ```kirana
+    ## items = app.signal(["a", "b", "c"])
+    ## total = app.computed(lambda: items.get().length())
+    ## ```
+    ## @example Composing multiple signals into a formatted summary
+    ## ```kirana
+    ## done = app.signal(2)
+    ## all_n = app.signal(5)
+    ## summary = app.computed(lambda: f"{done.get()}/{all_n.get()}")
+    ## ```
     def computed(fn):
         return self.reactive.computed(fn)
 
-    ## Creates and immediately runs a reactive `Effect` owned by this application's reactive root.
+    ## Creates, immediately runs, and tracks an `Effect` owned by `self.reactive`.
+    ##
+    ## Tracked effects are disposed automatically when `destroy()` runs.
+    ##
     ## @param fn: Zero-argument reactive side-effect callback.
     ## @returns Newly created `Effect` instance.
+    ## @see signal, batch, kiranaui.reactive.Effect
+    ## @example Synchronizing a signal directly to a native text node
+    ## ```kirana
+    ## title = app.signal("Ready")
+    ## lbl = app.text("")
+    ## app.effect(lambda: lbl.text(title.get()))
+    ## ```
+    ## @example Disposing an individual effect before app teardown
+    ## ```kirana
+    ## sig = app.signal(1)
+    ## eff = app.effect(lambda: print(sig.get()))
+    ## eff.dispose()
+    ## ```
     def effect(fn):
         return self.reactive.effect(fn)
 
-    ## Batches multiple signal mutations so dependent effects flush once when `fn` completes.
-    ## @param fn: Zero-argument callback containing signal updates.
+    ## Batches multiple signal mutations so dependent effects flush once when `fn` finishes.
+    ##
+    ## @param fn: Zero-argument callback performing signal updates.
+    ## @see effect, kiranaui.reactive.ReactiveRoot.batch
+    ## @example Atomically updating x and y coordinates in one flush
+    ## ```kirana
+    ## x = app.signal(0)
+    ## y = app.signal(0)
+    ## app.batch(lambda: (x.set(10), y.set(20)))
+    ## ```
+    ## @example Nesting batch calls safely
+    ## ```kirana
+    ## s = app.signal(0)
+    ## app.batch(lambda: app.batch(lambda: s.set(42)))
+    ## ```
     def batch(fn):
         self.reactive.batch(fn)
 
-    ## Stores a dependency-injection context value on this application's reactive root.
-    ## @param key: Context lookup key.
-    ## @param value: Value or signal to share across components.
+    ## Stores a dependency-injection context entry on `self.reactive`.
+    ##
+    ## @param key: String context key.
+    ## @param value: Value, service, or `Signal` to share across components.
     ## @returns The stored `value`.
+    ## @see inject, kiranaui.reactive.ReactiveRoot.provide
+    ## @example Sharing an application theme signal via context
+    ## ```kirana
+    ## theme_sig = app.provide("theme", app.signal("dark"))
+    ## ```
+    ## @example Overwriting a context key with a newer configuration dict
+    ## ```kirana
+    ## app.provide("cfg", {"debug": true})
+    ## ```
     def provide(key: str, value):
         return self.reactive.provide(key, value)
 
-    ## Retrieves a dependency-injection context value previously registered with `provide()`.
-    ## @param key: Context lookup key.
-    ## @param default_val: Fallback value returned if `key` is not found (default `none`).
-    ## @returns The stored context value, or `default_val` if absent.
+    ## Retrieves a dependency-injection context value registered via `provide()`.
+    ##
+    ## @param key: String context key.
+    ## @param default_val: Fallback returned when `key` is absent (default `none`).
+    ## @returns Stored context value for `key`, or `default_val` if missing.
+    ## @see provide, kiranaui.reactive.ReactiveRoot.inject
+    ## @example Reading a shared signal registered at startup
+    ## ```kirana
+    ## app.provide("user", app.signal("admin"))
+    ## user_sig = app.inject("user")
+    ## ```
+    ## @example Supplying a default fallback when a key was never provided
+    ## ```kirana
+    ## retries = app.inject("max_retries", 3)  # 3
+    ## ```
     def inject(key: str, default_val = none):
         return self.reactive.inject(key, default_val)
 
-    ## Queries the native KiranaUI engine version string.
-    ## @returns Native engine semantic version string from `kui_version`.
+    ## Queries the native KiranaUI engine version string via `kui_version`.
+    ##
+    ## @returns Engine semantic version string.
+    ## @see App.__init__
+    ## @example Displaying the native engine version in a status bar
+    ## ```kirana
+    ## ver = app.version()
+    ## status = app.text("Engine " + ver)
+    ## ```
+    ## @example Verifying the returned version string is non-empty
+    ## ```kirana
+    ## ok = app.version().length() > 0
+    ## ```
     def version() -> str:
         return call_cstr_0(self.lib, "kui_version")
 
     ## Updates the native OS window title.
-    ## @param title: New window title text.
+    ##
+    ## @param title: New UTF-8 window title string.
     ## @returns This `App` instance for method chaining.
+    ## @see set_icon
+    ## @example Reflecting an unsaved file marker in the titlebar
+    ## ```kirana
+    ## app.set_title("main.krn * — Editor")
+    ## ```
+    ## @example Chaining set_title with set_theme
+    ## ```kirana
+    ## app.set_title("Studio").set_theme("studio")
+    ## ```
     def set_title(title: str):
         call_ptr_cstr_i64(self.lib, "kui_app_set_title", self.handle, title)
         return self
 
-    ## Loads and sets the native OS window icon from an image file path.
-    ## @param path: Filesystem path to the window icon image.
-    ## @returns `true` if the icon was loaded and applied successfully, else `false`.
+    ## Loads and applies a native OS window icon from an image file path.
+    ##
+    ## @param path: Filesystem path to the icon image file.
+    ## @returns `true` if loading and applying the icon succeeded, otherwise `false`.
+    ## @see set_title
+    ## @example Setting a PNG window icon at startup
+    ## ```kirana
+    ## ok = app.set_icon("assets/app_icon.png")
+    ## ```
+    ## @example Handling a missing icon file without raising
+    ## ```kirana
+    ## ok = app.set_icon("assets/nonexistent.png")  # false
+    ## ```
     def set_icon(path: str) -> bool:
         return call_ptr_cstr_i64(self.lib, "kui_app_set_icon", self.handle, path) == 1
 
-    ## Sets a CSS custom property (theme variable) on the native styling engine.
+    ## Sets a single CSS custom property (theme variable) on the native styling engine.
+    ##
     ## @param name: CSS variable name (e.g. `"--accent"`).
     ## @param value: CSS property value (e.g. `"#6366f1"`).
     ## @returns This `App` instance for method chaining.
+    ## @see set_theme, customize_theme
+    ## @example Updating the primary accent color variable live
+    ## ```kirana
+    ## app.set_var("--accent", "#14b8a6")
+    ## ```
+    ## @example Defining a custom application-specific CSS variable
+    ## ```kirana
+    ## app.set_var("--sidebar-bg", "#10141f")
+    ## ```
     def set_var(name: str, value: str):
         call_ptr_cstr_cstr_i64(self.lib, "kui_app_set_var", self.handle, name, value)
         return self
 
-    ## Applies a built-in color theme preset (`"dark"`, `"light"`, `"studio"`, or `"emerald"`).
-    ## @param mode: Theme preset identifier passed to `apply_theme()`.
+    ## Applies a built-in color theme preset (`"dark"`, `"light"`, `"studio"`, `"emerald"`).
+    ##
+    ## Unrecognized preset strings fall back to `"dark"` via `apply_theme()`.
+    ##
+    ## @param mode: Theme preset identifier.
     ## @returns This `App` instance for method chaining.
+    ## @see customize_theme, set_var, kiranaui.theme.apply_theme
+    ## @example Switching to the light theme preset at runtime
+    ## ```kirana
+    ## app.set_theme("light")
+    ## ```
+    ## @example Falling back to dark when passed an unknown preset name
+    ## ```kirana
+    ## app.set_theme("unknown")  # applies dark tokens
+    ## ```
     def set_theme(mode: str):
         apply_theme(self, mode)
         return self
 
     ## Sets the global UI DPI/zoom scaling factor as a percentage.
-    ## @param percent: UI scale percentage (e.g. `100` for 1.0x, `125` for 1.25x).
+    ##
+    ## @param percent: Scale percentage integer (e.g. `100` for 1.0x, `125` for 1.25x).
     ## @returns This `App` instance for method chaining.
+    ## @see get_ui_scale
+    ## @example Scaling UI chrome up to 125% for high-DPI readability
+    ## ```kirana
+    ## app.set_ui_scale(125)
+    ## ```
+    ## @example Resetting global UI scale back to 100%
+    ## ```kirana
+    ## app.set_ui_scale(100)
+    ## ```
     def set_ui_scale(percent: int):
         call_ptr_i64_i64(self.lib, "kui_app_set_scale", self.handle, percent, 0)
         return self
 
     ## Returns the current global UI scaling percentage.
+    ##
     ## @returns Current UI scale percentage integer.
+    ## @see set_ui_scale
+    ## @example Reading the current UI scale before incrementing it
+    ## ```kirana
+    ## next_scale = app.get_ui_scale() + 10
+    ## app.set_ui_scale(next_scale)
+    ## ```
+    ## @example Checking default scale on a newly initialized App
+    ## ```kirana
+    ## scale = app.get_ui_scale()  # 100
+    ## ```
     def get_ui_scale() -> int:
         return call_ptr_i64(self.lib, "kui_app_get_scale", self.handle)
 
     ## Enables or disables frameless window chrome mode.
-    ## @param enabled: `true` to hide standard OS window borders/titlebar (default `true`).
+    ##
+    ## Combine with `Node.drag_region()` and `minimize()`/`toggle_maximize()`/`close_window()`
+    ## to build custom titlebars.
+    ##
+    ## @param enabled: `true` to hide OS window borders/titlebar (default `true`).
     ## @returns This `App` instance for method chaining.
+    ## @see minimize, toggle_maximize, kiranaui.node.Node.drag_region
+    ## @example Enabling frameless mode with default argument
+    ## ```kirana
+    ## app.set_frameless()
+    ## ```
+    ## @example Restoring standard OS window chrome explicitly
+    ## ```kirana
+    ## app.set_frameless(false)
+    ## ```
     def set_frameless(enabled: bool = true):
         call_ptr_i64_i64(self.lib, "kui_app_set_frameless", self.handle, 1 if enabled else 0, 0)
         return self
 
-    ## Minimizes the native OS window.
+    ## Minimizes the native OS window (`kui_window_action` action `1`).
+    ##
     ## @returns This `App` instance for method chaining.
+    ## @see toggle_maximize, close_window
+    ## @example Wiring a custom frameless minimize button
+    ## ```kirana
+    ## min_btn = app.button("_").on_click(lambda ev, nid: app.minimize())
+    ## ```
+    ## @example Calling minimize() programmatically
+    ## ```kirana
+    ## app.minimize()
+    ## ```
     def minimize():
         call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 1, 0)
         return self
 
-    ## Toggles the native OS window between maximized and restored states.
+    ## Toggles the native OS window between maximized and restored states (action `2`).
+    ##
     ## @returns This `App` instance for method chaining.
+    ## @see is_maximized, minimize
+    ## @example Wiring a custom maximize/restore titlebar button
+    ## ```kirana
+    ## max_btn = app.button("[]").on_click(lambda ev, nid: app.toggle_maximize())
+    ## ```
+    ## @example Toggling maximize state and querying is_maximized()
+    ## ```kirana
+    ## app.toggle_maximize()
+    ## maximized = app.is_maximized()
+    ## ```
     def toggle_maximize():
         call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 2, 0)
         return self
 
-    ## Requests closing the window, invoking any `on_close_request` interceptor if registered.
+    ## Requests closing the window, running any `on_close_request` interceptor first.
+    ##
+    ## If `on_close_request(handler)` was registered, invokes `handler()` and returns
+    ## without closing so the handler can confirm unsaved changes and call `force_close()`.
+    ## Otherwise immediately sends native window close action `3`.
+    ##
     ## @returns This `App` instance for method chaining.
+    ## @see force_close, on_close_request
+    ## @example Wiring a custom close button that respects unsaved-changes prompts
+    ## ```kirana
+    ## close_btn = app.button("X").on_click(lambda ev, nid: app.close_window())
+    ## ```
+    ## @example Closing immediately when no close interceptor is registered
+    ## ```kirana
+    ## app.close_window()
+    ## ```
     def close_window():
         if self._close_handler != none:
             self._close_handler()
@@ -235,58 +529,174 @@ class App(AppBase):
         call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 3, 0)
         return self
 
-    ## Immediately closes the native OS window, bypassing any `on_close_request` interceptor.
+    ## Immediately closes the native OS window, bypassing any `on_close_request` handler.
+    ##
+    ## Call from a confirmation dialog or cleanup flow after intercepting a close request.
+    ##
     ## @returns This `App` instance for method chaining.
+    ## @see close_window, on_close_request
+    ## @example Confirming exit from an unsaved-changes dialog
+    ## ```kirana
+    ## discard_btn = app.button("Discard & Quit").on_click(lambda ev, nid: app.force_close())
+    ## ```
+    ## @example Exiting immediately without invoking _close_handler
+    ## ```kirana
+    ## app.force_close()
+    ## ```
     def force_close():
         call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 3, 0)
         return self
 
-    ## Registers a callback intercepting both OS and programmatic close requests.
+    ## Registers a zero-argument interceptor for OS and `close_window()` close requests.
+    ##
+    ## Stores `handler` on `self._close_handler` and registers a native callback via
+    ## `kui_app_on_close_request`. Call `app.force_close()` inside `handler` to allow exit.
+    ##
     ## @param handler: Zero-argument callback invoked when window close is requested.
     ## @returns This `App` instance for method chaining.
+    ## @see close_window, force_close
+    ## @example Prompting before exit when the document has unsaved edits
+    ## ```kirana
+    ## dirty = app.signal(true)
+    ## show_confirm = app.signal(false)
+    ## app.on_close_request(lambda: show_confirm.set(true) if dirty.peek() else app.force_close())
+    ## ```
+    ## @example Allowing immediate exit from a close handler after saving state
+    ## ```kirana
+    ## app.on_close_request(lambda: app.force_close())
+    ## ```
     def on_close_request(handler):
         self._close_handler = handler
         cid = self.registry.register(lambda ev_kind, arg: handler())
         call_ptr_i64_i64(self.lib, "kui_app_on_close_request", self.handle, cid, 0)
         return self
 
-    ## Checks whether the native OS window is currently maximized.
-    ## @returns `true` if the window is maximized, otherwise `false`.
+    ## Reports whether the native OS window is currently maximized (`kui_window_action` `4`).
+    ##
+    ## @returns `true` if maximized, otherwise `false`.
+    ## @see toggle_maximize
+    ## @example Choosing a button glyph based on maximize state
+    ## ```kirana
+    ## glyph = "Restore" if app.is_maximized() else "Maximize"
+    ## ```
+    ## @example Checking maximize state in headless mode (returns false)
+    ## ```kirana
+    ## is_max = app.is_maximized()
+    ## ```
     def is_maximized() -> bool:
         return call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 4, 0) == 1
 
     ## Returns the latest known pointer X coordinate within the window in logical pixels.
-    ## @returns Pointer X coordinate in pixels.
+    ##
+    ## @returns Pointer X coordinate integer.
+    ## @see pointer_y
+    ## @example Positioning a context popover at the current cursor X
+    ## ```kirana
+    ## px = app.pointer_x()
+    ## ```
+    ## @example Reading pointer X after a synthetic pointer dispatch
+    ## ```kirana
+    ## app.dispatch_pointer(140, 80, 0)
+    ## x = app.pointer_x()
+    ## ```
     def pointer_x() -> int:
         return call_ptr_i64(self.lib, "kui_app_pointer_x", self.handle)
 
     ## Returns the latest known pointer Y coordinate within the window in logical pixels.
-    ## @returns Pointer Y coordinate in pixels.
+    ##
+    ## @returns Pointer Y coordinate integer.
+    ## @see pointer_x
+    ## @example Positioning a context popover at the current cursor Y
+    ## ```kirana
+    ## py = app.pointer_y()
+    ## ```
+    ## @example Reading both coordinates together
+    ## ```kirana
+    ## pos = [app.pointer_x(), app.pointer_y()]
+    ## ```
     def pointer_y() -> int:
         return call_ptr_i64(self.lib, "kui_app_pointer_y", self.handle)
 
-    ## Returns the number of currently allocated live native UI nodes.
-    ## @returns Count of live native nodes in the engine.
+    ## Returns the number of currently allocated live native UI nodes in this app.
+    ##
+    ## Useful in tests and soak checks to verify `clear_destroy()` and `destroy()` leave
+    ## zero leaked native nodes.
+    ##
+    ## @returns Live native node count integer.
+    ## @see kiranaui.node.Node.destroy, kiranaui.node.Node.clear_destroy
+    ## @example Asserting zero node leaks after destroying a temporary node
+    ## ```kirana
+    ## before = app.live_node_count()
+    ## n = app.box().add(app.text("Temp"))
+    ## n.destroy()
+    ## leaked = app.live_node_count() - before  # 0
+    ## ```
+    ## @example Checking initial live node count on a fresh App
+    ## ```kirana
+    ## count = app.live_node_count()
+    ## ```
     def live_node_count() -> int:
         return call_ptr_i64(self.lib, "kui_app_live_node_count", self.handle)
 
-    ## Wakes the native event loop from idle sleep (0% idle CPU mode) so pending updates render.
+    ## Wakes the native event loop from blocking 0% idle sleep so pending UI updates render.
+    ##
     ## @returns This `App` instance for method chaining.
+    ## @see on_tick, run
+    ## @example Waking the event loop after mutating a signal from a callback
+    ## ```kirana
+    ## app.wakeup()
+    ## ```
+    ## @example Chaining wakeup() after updating a theme variable
+    ## ```kirana
+    ## app.set_var("--accent", "#22c55e").wakeup()
+    ## ```
     def wakeup():
         call_ptr_i64(self.lib, "kui_app_wakeup", self.handle)
         return self
 
-    ## Registers a callback invoked on each iteration of the `run()` event loop after events dispatch.
-    ## @param handler: Zero-argument callback executed once per event-loop step.
+    ## Registers a zero-argument callback invoked once per `run()` event-loop iteration.
+    ##
+    ## While at least one tick handler is registered, sets native idle wait timeout to
+    ## `33` ms (~30 Hz). Remove with `off_tick()` when idle to restore `-1` (0% idle CPU).
+    ##
+    ## @param handler: Zero-argument callback executed after events dispatch each frame.
     ## @returns This `App` instance for method chaining.
+    ## @see off_tick, wakeup, run
+    ## @example Driving a periodic animation or clock update
+    ## ```kirana
+    ## ticks = app.signal(0)
+    ## def step():
+    ##     ticks.update(lambda t: t + 1)
+    ## app.on_tick(step)
+    ## ```
+    ## @example Stopping a tick callback once work finishes to restore 0% idle CPU
+    ## ```kirana
+    ## def poll():
+    ##     app.off_tick(poll)
+    ## app.on_tick(poll)
+    ## ```
     def on_tick(handler):
         self._tick_handlers.append(handler)
         self._sync_idle_wait()
         return self
 
-    ## Removes a previously registered tick callback and restores 0% idle wait when none remain.
-    ## @param handler: Callback previously passed to `on_tick()`.
+    ## Removes a previously registered tick handler and restores 0% idle wait if none remain.
+    ##
+    ## Safe no-op if `handler` is not currently registered.
+    ##
+    ## @param handler: Callback reference previously passed to `on_tick()`.
     ## @returns This `App` instance for method chaining.
+    ## @see on_tick
+    ## @example Unregistering a tick handler on component unmount
+    ## ```kirana
+    ## def refresh():
+    ##     pass
+    ## app.on_tick(refresh).off_tick(refresh)
+    ## ```
+    ## @example Calling off_tick() with an unregistered function safely
+    ## ```kirana
+    ## app.off_tick(lambda: pass)
+    ## ```
     def off_tick(handler):
         kept = []
         for th in self._tick_handlers:
@@ -296,61 +706,167 @@ class App(AppBase):
         self._sync_idle_wait()
         return self
 
-    ## Registers a global keyboard shortcut/key-press listener for the window.
-    ## @param handler: Callback invoked with the native key code (`handler(key_code)`).
+    ## Registers a global window-level keyboard press listener.
+    ##
+    ## @param handler: Callback invoked as `handler(key_code)` on global key events.
     ## @returns This `App` instance for method chaining.
+    ## @see kiranaui.app_nodes.AppBase.dispatch_special_key
+    ## @example Closing an overlay whenever KEY_ESCAPE (8) is pressed
+    ## ```kirana
+    ## from kiranaui import KEY_ESCAPE
+    ##
+    ## open_sig = app.signal(true)
+    ## app.on_global_key(lambda code: open_sig.set(false) if code == KEY_ESCAPE else pass)
+    ## ```
+    ## @example Logging global key codes during shortcut development
+    ## ```kirana
+    ## app.on_global_key(lambda code: print("Key:", code))
+    ## ```
     def on_global_key(handler):
         cid = self.registry.register(lambda ev_kind, key_code: handler(key_code))
         call_ptr_i64_i64(self.lib, "kui_app_on_key", self.handle, cid, 0)
         return self
 
-    ## Opens a native OS folder selection dialog synchronously.
+    ## Opens a native OS folder picker dialog synchronously and returns the selected path.
+    ##
     ## @param title: Dialog window title (default `"Select Folder"`).
-    ## @returns Selected folder path string, or `""` if the user cancelled.
+    ## @returns Selected folder path string, or `""` when cancelled (`n <= 0`).
+    ## @see pick_file
+    ## @example Prompting the user for a project directory
+    ## ```kirana
+    ## folder = app.pick_folder("Choose Workspace")
+    ## if folder != "":
+    ##     print("Selected:", folder)
+    ## ```
+    ## @example Using the default dialog title and handling cancellation
+    ## ```kirana
+    ## folder = app.pick_folder()  # "" if cancelled
+    ## ```
     def pick_folder(title: str = "Select Folder") -> str:
         n = call_ptr_cstr_i64(self.lib, "kui_app_pick_folder", self.handle, title)
         if n <= 0:
             return ""
         return call_ptr_i64_cstr_ret(self.lib, "kui_app_dialog_result", self.handle, 0)
 
-    ## Opens a native OS file selection dialog synchronously.
+    ## Opens a native OS file picker dialog synchronously and returns the selected path.
+    ##
     ## @param title: Dialog window title (default `"Select File"`).
-    ## @returns Selected file path string, or `""` if the user cancelled.
+    ## @returns Selected file path string, or `""` when cancelled (`n <= 0`).
+    ## @see pick_folder
+    ## @example Opening a file chooser from a menu button
+    ## ```kirana
+    ## chosen = app.pick_file("Open Source File")
+    ## if chosen != "":
+    ##     print("Opened:", chosen)
+    ## ```
+    ## @example Using the default title and checking for empty cancel result
+    ## ```kirana
+    ## path = app.pick_file()
+    ## cancelled = path == ""
+    ## ```
     def pick_file(title: str = "Select File") -> str:
         n = call_ptr_cstr_i64(self.lib, "kui_app_pick_file", self.handle, title)
         if n <= 0:
             return ""
         return call_ptr_i64_cstr_ret(self.lib, "kui_app_dialog_result", self.handle, 0)
 
-    ## Applies custom CSS custom property overrides on top of the active theme.
-    ## @param overrides: Dictionary mapping CSS variable names to CSS values.
+    ## Applies partial CSS custom property overrides on top of the active theme.
+    ##
+    ## Delegates to `apply_custom_theme(self, overrides)`; unspecified tokens stay intact.
+    ##
+    ## @param overrides: Dictionary mapping CSS variable names to CSS value strings.
     ## @returns This `App` instance for method chaining.
+    ## @see set_theme, set_var, kiranaui.theme.apply_custom_theme
+    ## @example Overriding accent tokens on top of the studio theme
+    ## ```kirana
+    ## app.set_theme("studio").customize_theme({"--accent": "#f59e0b", "--accent-hover": "#fbbf24"})
+    ## ```
+    ## @example Passing an empty dict as a safe no-op
+    ## ```kirana
+    ## app.customize_theme({})
+    ## ```
     def customize_theme(overrides: dict):
         apply_custom_theme(self, overrides)
         return self
 
-    ## Loads a TrueType/OpenType font file into the native text shaping engine under `name`.
+    ## Loads a TrueType/OpenType font file into the native shaping engine under `name`.
+    ##
+    ## Calls `kui_app_load_font_bold` when `bold` is `true`, otherwise `kui_app_load_font`.
+    ##
     ## @param name: Logical font family identifier.
-    ## @param path: Filesystem path to the `.ttf` or `.otf` font file.
-    ## @param bold: When `true`, registers the file as the bold face for `name` (default `false`).
-    ## @returns `true` if the font loaded successfully, otherwise `false`.
+    ## @param path: Filesystem path to a `.ttf` or `.otf` font file.
+    ## @param bold: `true` to register the file as the bold face for `name` (default `false`).
+    ## @returns `true` if loading succeeded, otherwise `false`.
+    ## @see set_default_font, add_fallback_font
+    ## @example Loading regular and bold faces for a custom UI font
+    ## ```kirana
+    ## ok_reg = app.load_font("Inter", "fonts/Inter-Regular.ttf")
+    ## ok_bold = app.load_font("Inter", "fonts/Inter-Bold.ttf", true)
+    ## ```
+    ## @example Handling a missing font file path cleanly (returns false)
+    ## ```kirana
+    ## ok = app.load_font("Missing", "fonts/does_not_exist.ttf")  # false
+    ## ```
     def load_font(name: str, path: str, bold: bool = false) -> bool:
         fn_name = "kui_app_load_font_bold" if bold else "kui_app_load_font"
         return call_ptr_cstr_cstr_i64(self.lib, fn_name, self.handle, name, path) == 1
 
     ## Sets the primary default font family used for text rendering.
-    ## @param name: Font family name previously loaded via `load_font()`.
+    ##
+    ## @param name: Font family name previously registered via `load_font()`.
     ## @returns `true` if the default font was updated, otherwise `false`.
+    ## @see load_font, add_fallback_font
+    ## @example Activating a loaded primary font family
+    ## ```kirana
+    ## if app.load_font("Inter", "fonts/Inter-Regular.ttf"):
+    ##     app.set_default_font("Inter")
+    ## ```
+    ## @example Attempting to select an unloaded font family (returns false)
+    ## ```kirana
+    ## ok = app.set_default_font("NotLoaded")  # false
+    ## ```
     def set_default_font(name: str) -> bool:
         return call_ptr_cstr_i64(self.lib, "kui_app_set_default_font", self.handle, name) == 1
 
-    ## Appends a fallback font family (e.g. Indic/Kannada or emoji scripts) to the shaping chain.
-    ## @param name: Font family name previously loaded via `load_font()`.
+    ## Appends a loaded fallback font family (e.g. Kannada/Indic or symbols) to shaping.
+    ##
+    ## @param name: Font family name previously registered via `load_font()`.
     ## @returns `true` if the fallback font was added, otherwise `false`.
+    ## @see load_font, set_default_font
+    ## @example Registering Noto Sans Kannada as a script fallback font
+    ## ```kirana
+    ## if app.load_font("Kannada", "fonts/NotoSansKannada-Regular.ttf"):
+    ##     app.add_fallback_font("Kannada")
+    ## ```
+    ## @example Returning false when the fallback family name has not been loaded
+    ## ```kirana
+    ## ok = app.add_fallback_font("UnknownScript")  # false
+    ## ```
     def add_fallback_font(name: str) -> bool:
         return call_ptr_cstr_i64(self.lib, "kui_app_add_fallback_font", self.handle, name) == 1
 
     ## Opens the native OS window and runs the event loop until the window closes.
+    ##
+    ## Repeatedly calls `kui_app_step`, dispatches queued FFI callbacks via
+    ## `self.registry.dispatch_all()`, and executes all registered `on_tick` handlers.
+    ## Exceptions in callbacks or tick hooks are caught and routed through `_report_error()`
+    ## so a single faulty handler does not terminate the native loop.
+    ##
+    ## @see on_tick, on_error, close_window, destroy
+    ## @example Running a standard desktop application loop inside with App(...)
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## with App("Viewer", 960, 640) as app:
+    ##     app.mount(app.text("Ready"))
+    ##     app.run()
+    ## ```
+    ## @example Combining on_error and on_tick before entering run()
+    ## ```kirana
+    ## app.on_error(lambda err: print("UI error:", err))
+    ## app.on_tick(lambda: pass)
+    ## app.run()
+    ## ```
     def run():
         call_ptr_i64(self.lib, "kui_app_open_window", self.handle)
         while call_ptr_i64(self.lib, "kui_app_step", self.handle) == 1:
@@ -364,7 +880,29 @@ class App(AppBase):
                 except err:
                     self._report_error(str(err))
 
-    ## Disposes the reactive root, destroys the native app handle, releases FFI resources, and closes the library.
+    ## Disposes the reactive root, destroys the native app handle, and closes the FFI library.
+    ##
+    ## Releases resources in deterministic order: `reactive.dispose()`, `kui_app_destroy`,
+    ## `ptr_release(handle)`, `ptr_release(trampoline)`, and `close(lib)`. Invoked
+    ## automatically on exit from `with App(...) as app:`.
+    ##
+    ## @warning Do not call any native or reactive methods on `self` after `destroy()`.
+    ## @see __exit__, App.__init__
+    ## @example Manual teardown when not using a with statement
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## app = App("Manual", 400, 300)
+    ## app.mount(app.text("Hello")).layout()
+    ## app.destroy()
+    ## ```
+    ## @example Preferring with App(...) so destroy() always runs on exceptions
+    ## ```kirana
+    ## from kiranaui import App
+    ##
+    ## with App("Managed", 400, 300) as app:
+    ##     app.mount(app.text("Managed"))
+    ## ```
     def destroy():
         self.reactive.dispose()
         call_void_ptr(self.lib, "kui_app_destroy", self.handle)

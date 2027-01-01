@@ -1,7 +1,7 @@
 # kirana: language=en
 ## Navigation components inheriting from `Element`:
-## `TabBar` (`"pill"`, `"underline"`, `"boxed"`, `"vertical"` with icons, badges, and closable tabs),
-## lazy-mounting `PageRouter`, and clickable `Breadcrumb` trails.
+## multi-variant `TabBar`, lazy-mounting `PageRouter`, and clickable `Breadcrumb` trails.
+## All widgets manage their own reactive effects and expose deterministic `test_id` hooks.
 
 from kiranaui.element import Element
 from kiranaui.layout import Row, merge_css
@@ -42,15 +42,68 @@ def _bind_close_tab(close_btn, key, on_close):
     close_btn.on_click(lambda ev, nid: on_close(key))
 
 ## Multi-variant tab bar supporting icons, badges, reactive active state, and optional close buttons.
+##
+## Renders one clickable row per entry in `items` and attaches a reactive effect to each tab
+## that updates its visual state whenever `active_sig` changes. Effects are disposed via
+## `on_dispose` when tab nodes are torn down.
+##
+## Test IDs: each tab receives `tab-{variant}-{key}`, and each close button (when `closable`
+## is `true` and `on_close` is provided) receives `tab-close-{key}`.
+##
+## @note `items` is read once during construction. To add or remove tabs dynamically,
+## rebuild the `TabBar` inside a reactive container.
+## @see PageRouter
+## @example Pill tab bar switching an active view signal
+## ```kirana
+## active = app.signal("overview")
+## tabs = TabBar(app, [
+##     {"key": "overview", "label": "Overview", "icon": "home"},
+##     {"key": "metrics", "label": "Metrics", "badge": "4"}
+## ], active, "pill")
+## ```
+## @example Vertical closable sidebar tabs with close callback
+## ```kirana
+## active = app.signal("doc1")
+## open_tabs = [
+##     {"key": "doc1", "label": "main.krn", "icon": "file"},
+##     {"key": "doc2", "label": "table.krn", "icon": "file"}
+## ]
+## bar = TabBar(
+##     app, open_tabs, active, "vertical",
+##     true, lambda k: close_document(k), "width: 210px;"
+## )
+## ```
 class TabBar(Element):
     ## Initializes a `TabBar` bound to `active_sig`.
+    ##
+    ## Each dict in `items` requires `"key"` and `"label"`, and optionally accepts `"icon"`
+    ## (icon registry name) and `"badge"` (muted badge text). Unrecognized `variant` strings
+    ## fall back to `"pill"` styling.
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param items: List of tab dicts containing `"key"`, `"label"`, and optional `"icon"` and `"badge"`.
+    ## @param items: List of tab dicts with `"key"`, `"label"`, and optional `"icon"`/`"badge"`.
     ## @param active_sig: Reactive `Signal` storing the active tab key.
-    ## @param variant: Visual layout style (`"pill"`, `"underline"`, `"boxed"`, or `"vertical"`).
-    ## @param closable: When `true` and `on_close` is set, displays a close icon on each tab.
-    ## @param on_close: Optional callback `(key)` invoked when a tab's close button is clicked.
+    ## @param variant: Layout style: `"pill"`, `"underline"`, `"boxed"`, or `"vertical"`.
+    ## @param closable: When `true` and `on_close` is non-`none`, renders an `x` close button.
+    ## @param on_close: Optional callback `(key)` invoked when a tab close button is clicked.
     ## @param css: Optional extra CSS merged into the outer tab bar container.
+    ## @returns New `TabBar` instance.
+    ## @example Underline tabs with icons and badges
+    ## ```kirana
+    ## sig = app.signal("alerts")
+    ## nav = TabBar(app, [
+    ##     {"key": "alerts", "label": "Alerts", "icon": "bell", "badge": "3"},
+    ##     {"key": "logs", "label": "Logs", "icon": "list"}
+    ## ], sig, "underline")
+    ## ```
+    ## @example Boxed closable tabs with custom spacing
+    ## ```kirana
+    ## sig = app.signal("s1")
+    ## nav = TabBar(
+    ##     app, [{"key": "s1", "label": "Session 1"}],
+    ##     sig, "boxed", true, lambda k: drop_session(k), "gap: 8px;"
+    ## )
+    ## ```
     def __init__(app, items, active_sig, variant: str = "pill", closable: bool = false, on_close = none, css: str = ""):
         self.items = items
         self.active_sig = active_sig
@@ -92,13 +145,57 @@ class TabBar(Element):
             _bind_tab_item(app, tbtn, txt_node, ico_node, key, active_sig, variant)
             self.add(tbtn)
 
-## Lazy page router that mounts only the active route and destroys previous page trees on navigation.
+## Lazy page router that mounts only the active route and destroys previous page trees.
+##
+## Observes `route_sig` via a tracked effect. On every route transition, the previously mounted
+## page is cleared from the host container and explicitly destroyed (`prev.destroy()` for raw
+## `Node` instances or `prev.node().destroy()` for `Element` subclasses) to reclaim native Zig
+## nodes, effects, and event callbacks before invoking the next route's builder.
+##
+## @note Unknown route keys unmount the current page and leave the router container empty.
+## @see TabBar
+## @example Multi-page router paired with a TabBar
+## ```kirana
+## route = app.signal("home")
+## router = PageRouter(app, route, [
+##     ["home", lambda: HomePage(app)],
+##     ["settings", lambda: SettingsPage(app)]
+## ])
+## ```
+## @example Reloading the active route after an external state reset
+## ```kirana
+## route = app.signal("inspector")
+## router = PageRouter(app, route, [
+##     ["inspector", lambda: build_inspector(app)]
+## ], "flex: 1; padding: 12px;")
+## router.reload()
+## ```
 class PageRouter(Element):
     ## Initializes a `PageRouter` observing `route_sig` against `routes`.
+    ##
+    ## Immediately subscribes to `route_sig` via `track_effect`, mounting the initial matching
+    ## route synchronously during construction.
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param route_sig: Reactive `Signal` holding the active route key string.
-    ## @param routes: List of `[route_key, builder_fn]` pairs where `builder_fn()` returns a page element/node.
-    ## @param css: Optional extra CSS merged into the router host container (default `"flex: 1;"`).
+    ## @param route_sig: Reactive `Signal` holding the active route key (coerced via `str()`).
+    ## @param routes: List of `[route_key, builder_fn]` pairs returning an `Element`, `Node`, or `none`.
+    ## @param css: Optional extra CSS merged into the host container (default `"flex: 1;"`).
+    ## @returns New `PageRouter` instance.
+    ## @example Standard flex-filling router
+    ## ```kirana
+    ## page_sig = app.signal("dashboard")
+    ## router = PageRouter(app, page_sig, [
+    ##     ["dashboard", lambda: DashboardView(app)],
+    ##     ["reports", lambda: ReportsView(app)]
+    ## ])
+    ## ```
+    ## @example Router with raw Node builders and custom padding
+    ## ```kirana
+    ## page_sig = app.signal("empty")
+    ## router = PageRouter(app, page_sig, [
+    ##     ["empty", lambda: app.text("No selection", "color: var(--text-muted);")]
+    ## ], "flex: 1; padding: 16px;")
+    ## ```
     def __init__(app, route_sig, routes, css: str = "flex: 1;"):
         self.route_sig = route_sig
         self._routes = routes
@@ -109,13 +206,42 @@ class PageRouter(Element):
         self.track_effect(lambda: self.sync_route())
 
     ## Forces the currently active route to unmount and remount fresh from its builder function.
+    ##
+    ## Clears the cached mounted key (`_mounted_key`) so `sync_route()` destroys the existing
+    ## subtree and re-invokes the active route builder even though `route_sig` did not change.
+    ##
     ## @returns `none`.
+    ## @example Reloading a route after changing workspace selection
+    ## ```kirana
+    ## current_workspace.set("staging")
+    ## router.reload()
+    ## ```
+    ## @example Binding a reload action to a toolbar button
+    ## ```kirana
+    ## refresh_btn = Button(app, "Reload", lambda: router.reload())
+    ## ```
     def reload():
         self._mounted_key[0] = ""
         self.sync_route()
 
     ## Reactive effect callback that tears down the previous page and lazily mounts the active route.
+    ##
+    ## Short-circuits when `str(self.route_sig.get())` already matches `_mounted_key[0]` and a
+    ## mounted page is present. Otherwise destroys the previous page's native subtree, finds the
+    ## first `[route_key, builder_fn]` matching the key, mounts the returned page, and invokes
+    ## `page.mount_lifecycle()` when the page is an `Element` rather than a raw `Node`.
+    ##
     ## @returns `none`.
+    ## @note Called automatically by the tracked effect; direct invocation is rarely needed
+    ## outside `reload()`.
+    ## @example Manual synchronization after mutating internal route state
+    ## ```kirana
+    ## router.sync_route()
+    ## ```
+    ## @example Switching routes via signal so sync_route executes reactively
+    ## ```kirana
+    ## route_sig.set("settings")
+    ## ```
     def sync_route():
         key = str(self.route_sig.get())
         if key == self._mounted_key[0] and self._mounted_page[0] is not none:
@@ -143,12 +269,52 @@ class PageRouter(Element):
                 return
 
 ## Horizontal hierarchical breadcrumb trail with clickable ancestor segments.
+##
+## Renders each `[key, label]` segment separated by a 13px `chevron_right` icon. Ancestor
+## segments render in muted normal weight and invoke `on_navigate(key)` on click when
+## `on_navigate` is provided. The final segment renders bold in `var(--text)` and is not
+## clickable.
+##
+## @note Passing an empty `items` list produces an empty horizontal `Row`.
+## @see TabBar
+## @example File-browser breadcrumb with navigation callback
+## ```kirana
+## trail = Breadcrumb(app, [
+##     ["/", "Workspace"],
+##     ["/lib", "lib"],
+##     ["/lib/kiranaui", "kiranaui"]
+## ], lambda path: open_dir(path))
+## ```
+## @example Read-only single-item breadcrumb without click handler
+## ```kirana
+## trail = Breadcrumb(app, [["root", "Dashboard"]], none, "padding: 4px 0;")
+## ```
 class Breadcrumb(Element):
     ## Initializes a `Breadcrumb` row separated by right chevrons.
+    ##
+    ## Iterates `items` in order; every entry except the last gets a click handler (when
+    ## `on_navigate` is not `none`) and a trailing `chevron_right` icon.
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param items: Ordered list of `[key, label]` pairs; the final entry renders bold as the current location.
+    ## @param items: Ordered list of `[key, label]` pairs; final entry renders bold as current.
     ## @param on_navigate: Optional callback `(key)` invoked when any non-final crumb is clicked.
     ## @param css: Optional extra CSS merged into the breadcrumb row container.
+    ## @returns New `Breadcrumb` instance.
+    ## @example Updating a route signal when clicking an ancestor crumb
+    ## ```kirana
+    ## crumbs = Breadcrumb(app, [
+    ##     ["home", "Home"],
+    ##     ["projects", "Projects"],
+    ##     ["ravi", "Ravi"]
+    ## ], lambda key: route_sig.set(key))
+    ## ```
+    ## @example Static non-interactive trail with custom spacing
+    ## ```kirana
+    ## crumbs = Breadcrumb(app, [
+    ##     ["step1", "Import"],
+    ##     ["step2", "Review"]
+    ## ], none, "gap: 10px;")
+    ## ```
     def __init__(app, items, on_navigate = none, css: str = ""):
         row = Row(app, [], merge_css("gap: 6px; align-items: center;", css))
         super.__init__(app, row)

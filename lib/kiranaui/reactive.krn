@@ -1,16 +1,52 @@
 # kirana: language=en
-## kiranaui.reactive — Fine-grained reactive runtime (SolidJS `createRoot` + Angular Signals model).
+## kiranaui.reactive — Fine-grained reactive runtime (scoped roots, signals, effects, computed).
 ##
 ## Provides `ReactiveRoot`, `Signal`, `Effect`, `Computed`, `create_root`, and
-## `read_reactive` with automatic dependency tracking, batched flushing, context
-## injection, zero Virtual DOM overhead, and deterministic effect disposal.
+## `read_reactive` with automatic dependency tracking, nested `batch()` transactions,
+## cycle protection (1000-iteration flush cap), DI context, and deterministic disposal.
 
-## Scoped reactive graph owner managing signals, effects, batching, and DI context.
+## Scoped reactive graph owner isolating observers, batch queues, context, and effects.
 ##
-## Isolates all observer stacks, pending flush queues, error handlers, and owned
-## `Effect`/`Computed` disposals within a single root instance (no global state).
+## No global mutable state is shared across roots: every `App` owns one `ReactiveRoot`,
+## and calling `dispose()` tears down all tracked `Effect` and `Computed` instances.
+##
+## @see create_root, Signal, Effect, Computed
+## @example Creating an isolated reactive root and disposing it deterministically
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## n = rt.signal(2)
+## doubled = rt.computed(lambda: n.get() * 2)
+## rt.dispose()
+## ```
+## @example Sharing state across components via provide/inject on a root
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## rt.provide("theme", rt.signal("dark"))
+## theme_sig = rt.inject("theme")
+## ```
 class ReactiveRoot:
-    ## Initializes an empty reactive root with no active observers or effects.
+    ## Initializes an empty reactive root with zero observers, effects, or context keys.
+    ##
+    ## Starts with `_batch_depth == 0`, `_next_id == 1`, and `_error_handler == none`.
+    ##
+    ## @see create_root, dispose
+    ## @example Constructing a root directly
+    ## ```kirana
+    ## from kiranaui.reactive import ReactiveRoot
+    ##
+    ## rt = ReactiveRoot()
+    ## ```
+    ## @example Constructing two independent roots that never interfere
+    ## ```kirana
+    ## from kiranaui.reactive import ReactiveRoot
+    ##
+    ## r1 = ReactiveRoot()
+    ## r2 = ReactiveRoot()
+    ## ```
     def __init__():
         self._observers = []
         self._pending = []
@@ -20,15 +56,40 @@ class ReactiveRoot:
         self._context = {}
         self._error_handler = none
 
-    ## Registers a callback invoked when an `Effect` raises an unhandled exception.
+    ## Registers a callback invoked when an `Effect` throws or a cyclic flush trips.
     ##
-    ## @param handler: Callback accepting a single error message string (`handler(err_txt)`).
+    ## Pass `none` to restore default stdout error logging.
+    ##
+    ## @param handler: Callback `handler(err_txt: str)` or `none`.
+    ## @see report_error
+    ## @example Capturing reactive effect exceptions in a list
+    ## ```kirana
+    ## errs = []
+    ## rt.set_error_handler(lambda msg: errs.append(msg))
+    ## ```
+    ## @example Resetting back to default error logging
+    ## ```kirana
+    ## rt.set_error_handler(none)
+    ## ```
     def set_error_handler(handler):
         self._error_handler = handler
 
-    ## Forwards an error message string to the registered error handler, or logs it when unhandled.
+    ## Routes an error message string to the registered handler or prints it to stdout.
     ##
-    ## @param err_txt: String representation of the captured error.
+    ## If the registered error handler itself raises, catches that exception and logs
+    ## `"[KiranaUI] error handler failed: ..."` so reactive execution never crashes.
+    ##
+    ## @param err_txt: Error description string.
+    ## @see set_error_handler
+    ## @example Forwarding a custom error through the root's error channel
+    ## ```kirana
+    ## rt.report_error("invalid state transition")
+    ## ```
+    ## @example Handling errors safely when no custom handler is set
+    ## ```kirana
+    ## rt.set_error_handler(none)
+    ## rt.report_error("fallback log entry")
+    ## ```
     def report_error(err_txt: str):
         if self._error_handler != none:
             try:
@@ -38,39 +99,110 @@ class ReactiveRoot:
         else:
             print("[KiranaUI] unhandled reactive error: " + err_txt)
 
-    ## Returns the currently tracking `Effect` at the top of the observer stack.
+    ## Returns the active `Effect` at the top of the dependency-tracking observer stack.
     ##
-    ## @returns The active observer `Effect`, or `none` if outside a tracking scope or untracked.
+    ## @returns Active observer `Effect`, or `none` when outside a tracking scope or untracked.
+    ## @see push_observer, pop_observer, untrack
+    ## @example Checking whether code is currently running inside an Effect
+    ## ```kirana
+    ## outside = rt.current_observer()  # none
+    ## ```
+    ## @example Reading the active observer inside an executing effect
+    ## ```kirana
+    ## seen = []
+    ## rt.effect(lambda: seen.append(rt.current_observer() is not none))
+    ## ```
     def current_observer():
         n = self._observers.length()
         if n == 0:
             return none
         return self._observers[n - 1]
 
-    ## Pushes an observer (or `none` to untrack) onto the active dependency tracking stack.
+    ## Pushes an observer (or `none` to suspend tracking) onto the observer stack.
     ##
-    ## @param obs: `Effect` instance to track dependencies for, or `none` to suppress tracking.
+    ## Always pair with `pop_observer()` inside a `try ... finally` block.
+    ##
+    ## @param obs: `Effect` to track dependencies for, or `none` to suppress tracking.
+    ## @see pop_observer, untrack
+    ## @example Temporarily suppressing dependency tracking manually
+    ## ```kirana
+    ## rt.push_observer(none)
+    ## try:
+    ##     val = sig.get()
+    ## finally:
+    ##     rt.pop_observer()
+    ## ```
+    ## @example Inspecting current_observer after pushing none
+    ## ```kirana
+    ## rt.push_observer(none)
+    ## is_untracked = rt.current_observer() is none
+    ## rt.pop_observer()
+    ## ```
     def push_observer(obs):
         self._observers.append(obs)
 
-    ## Pops the most recently pushed observer from the dependency tracking stack.
+    ## Pops the most recently pushed entry from the observer stack.
+    ##
+    ## @warning Calling on an empty observer stack is an invariant violation; match every
+    ##   `push_observer()` call with one `pop_observer()` in a `finally` block.
+    ## @see push_observer, current_observer
+    ## @example Restoring the previous observer in a finally block
+    ## ```kirana
+    ## rt.push_observer(none)
+    ## try:
+    ##     _ = sig.get()
+    ## finally:
+    ##     rt.pop_observer()
+    ## ```
+    ## @example Verifying stack returns to none after balanced push/pop
+    ## ```kirana
+    ## rt.push_observer(none)
+    ## rt.pop_observer()
+    ## empty = rt.current_observer() is none
+    ## ```
     def pop_observer():
         self._observers.pop()
 
-    ## Allocates the next monotonically increasing numeric ID within this reactive root.
+    ## Allocates the next monotonically increasing positive ID within this root.
     ##
-    ## @returns Unique positive integer identifier for an `Effect`.
+    ## Used by `Effect.__init__` to assign stable unique IDs for deduplication and removal.
+    ##
+    ## @returns Unique positive integer starting from `1`.
+    ## @see Effect.__init__
+    ## @example Allocating sequential unique IDs
+    ## ```kirana
+    ## id1 = rt.alloc_id()  # 1
+    ## id2 = rt.alloc_id()  # 2
+    ## ```
+    ## @example Observing root-local ID isolation across separate roots
+    ## ```kirana
+    ## from kiranaui.reactive import create_root
+    ##
+    ## first = create_root().alloc_id()  # 1
+    ## ```
     def alloc_id() -> int:
         nid = self._next_id
         self._next_id = nid + 1
         return nid
 
-    ## Runs or queues a reactive effect when one of its signal dependencies changes.
+    ## Executes or queues `eff` when one of its subscribed signals changes.
     ##
-    ## Inside a `batch()`, deduplicates effects by `eff.id` and defers execution until
-    ## the outermost batch completes; outside a batch, executes `eff.execute()` immediately.
+    ## No-op when `eff.is_disposed()` is `true`. When `_batch_depth > 0`, deduplicates
+    ## by `eff.id` in `_pending` and defers execution until the outermost `batch()` exits;
+    ## otherwise executes `eff.execute()` synchronously.
     ##
-    ## @param eff: Target `Effect` instance to schedule.
+    ## @param eff: Target `Effect` instance to run or enqueue.
+    ## @see batch, Effect.execute
+    ## @example Triggering immediate execution outside a batch
+    ## ```kirana
+    ## eff = rt.effect(lambda: pass)
+    ## rt.schedule(eff)
+    ## ```
+    ## @example Deduplicating repeated schedules inside a batch
+    ## ```kirana
+    ## eff = rt.effect(lambda: pass)
+    ## rt.batch(lambda: (rt.schedule(eff), rt.schedule(eff)))
+    ## ```
     def schedule(eff):
         if eff.is_disposed():
             return
@@ -98,11 +230,27 @@ class ReactiveRoot:
                 if not eff.is_disposed():
                     eff.execute()
 
-    ## Groups multiple signal updates into a single transaction and flushes effects once at the end.
+    ## Runs `fn` in a transaction, flushing queued effects once when the outermost batch exits.
     ##
-    ## Supports nested `batch()` calls; effects flush only when the outermost batch finishes.
+    ## Supports arbitrary nesting (`_batch_depth` counter) and decrements depth inside
+    ## `finally` so exceptions never wedge the queue. Flush aborts and reports an error
+    ## after 1000 chained iterations to break cyclic effects.
     ##
-    ## @param fn: Zero-argument callback performing one or more signal mutations.
+    ## @param fn: Zero-argument callback performing one or more signal writes.
+    ## @see schedule, report_error
+    ## @example Updating two signals with a single downstream effect run
+    ## ```kirana
+    ## a = rt.signal(1)
+    ## b = rt.signal(2)
+    ## runs = [0]
+    ## rt.effect(lambda: (a.get(), b.get(), runs.append(1)))
+    ## rt.batch(lambda: (a.set(10), b.set(20)))  # effect runs once more, not twice
+    ## ```
+    ## @example Nesting batches so flush waits for the outer transaction
+    ## ```kirana
+    ## x = rt.signal(0)
+    ## rt.batch(lambda: rt.batch(lambda: x.set(5)))
+    ## ```
     def batch(fn):
         self._batch_depth = self._batch_depth + 1
         try:
@@ -112,10 +260,25 @@ class ReactiveRoot:
             if self._batch_depth == 0:
                 self._flush()
 
-    ## Executes a function without subscribing the current observer to any signals read inside it.
+    ## Runs `fn()` without subscribing the active observer to any signals read inside `fn`.
     ##
-    ## @param fn: Zero-argument callback to run untracked.
-    ## @returns The return value produced by `fn()`.
+    ## Pushes `none` onto the observer stack and restores the prior observer in `finally`.
+    ##
+    ## @param fn: Zero-argument callback to evaluate untracked.
+    ## @returns Return value produced by `fn()`.
+    ## @see Signal.peek, current_observer
+    ## @example Reading a secondary signal inside an effect without subscribing to it
+    ## ```kirana
+    ## trigger = rt.signal(0)
+    ## meta = rt.signal("v1")
+    ## rt.effect(lambda: print(trigger.get(), rt.untrack(lambda: meta.get())))
+    ## ```
+    ## @example Returning a computed dictionary from an untracked read
+    ## ```kirana
+    ## a = rt.signal(3)
+    ## b = rt.signal(4)
+    ## pair = rt.untrack(lambda: [a.get(), b.get()])
+    ## ```
     def untrack(fn):
         self.push_observer(none)
         try:
@@ -123,63 +286,152 @@ class ReactiveRoot:
         finally:
             self.pop_observer()
 
-    ## Registers a cleanup callback on the currently executing `Effect`, if any.
+    ## Registers a cleanup callback on the currently executing `Effect`.
     ##
-    ## The cleanup runs before the effect re-executes and when the effect is disposed.
+    ## The cleanup runs immediately before the effect re-executes and when the effect is
+    ## disposed. Silently does nothing when called outside an executing `Effect`.
     ##
     ## @param fn: Zero-argument cleanup callback.
+    ## @see Effect.add_cleanup, Effect.dispose
+    ## @example Registering teardown inside an effect body
+    ## ```kirana
+    ## active = rt.signal(true)
+    ## rt.effect(lambda: (active.get(), rt.on_cleanup(lambda: print("cleaned"))))
+    ## ```
+    ## @example Calling on_cleanup outside an effect (safe no-op)
+    ## ```kirana
+    ## rt.on_cleanup(lambda: print("never runs"))
+    ## ```
     def on_cleanup(fn):
         obs = self.current_observer()
         if obs is not none:
             obs.add_cleanup(fn)
 
-    ## Stores a value in this root's dependency-injection context dictionary under `key`.
+    ## Stores `value` under `key` in this root's dependency-injection context map.
     ##
-    ## @param key: Context lookup key.
-    ## @param value: Arbitrary value or signal to provide to descendants.
+    ## Overwrites any prior value stored under the same `key`.
+    ##
+    ## @param key: String lookup key.
+    ## @param value: Value, service, or `Signal` to share.
     ## @returns The stored `value`.
+    ## @see inject
+    ## @example Providing a reactive store to descendants
+    ## ```kirana
+    ## user_sig = rt.provide("user", rt.signal("guest"))
+    ## ```
+    ## @example Overwriting an existing context key
+    ## ```kirana
+    ## rt.provide("locale", "en")
+    ## rt.provide("locale", "kn")
+    ## ```
     def provide(key: str, value):
         self._context[key] = value
         return value
 
-    ## Retrieves a value previously stored via `provide(key, value)`.
+    ## Looks up a context value registered via `provide(key, value)`.
     ##
-    ## @param key: Context lookup key.
-    ## @param default_val: Fallback returned if `key` is not present (default `none`).
-    ## @returns The provided value for `key`, or `default_val` if missing.
+    ## @param key: String lookup key.
+    ## @param default_val: Fallback returned when `key` is absent (default `none`).
+    ## @returns Stored context value for `key`, or `default_val` if not present.
+    ## @see provide
+    ## @example Retrieving a previously provided signal
+    ## ```kirana
+    ## rt.provide("api_url", "https://example.invalid")
+    ## url = rt.inject("api_url")
+    ## ```
+    ## @example Falling back to a default when the key is missing
+    ## ```kirana
+    ## timeout = rt.inject("timeout_ms", 5000)  # 5000
+    ## ```
     def inject(key: str, default_val = none):
         if key in self._context:
             return self._context[key]
         return default_val
 
-    ## Creates a new reactive `Signal` bound to this root.
+    ## Creates a new `Signal` bound to this reactive root.
     ##
     ## @param initial: Initial value stored in the signal.
     ## @returns Newly created `Signal` instance.
+    ## @see Signal, computed, effect
+    ## @example Creating a primitive counter signal
+    ## ```kirana
+    ## count = rt.signal(0)
+    ## count.set(1)
+    ## ```
+    ## @example Storing structured data such as a list or none
+    ## ```kirana
+    ## items = rt.signal([])
+    ## selected = rt.signal(none)
+    ## ```
     def signal(initial):
         return Signal(self, initial)
 
-    ## Creates, immediately executes, and tracks a reactive `Effect` owned by this root.
+    ## Creates, immediately runs, and tracks an `Effect` owned by this root.
     ##
-    ## @param fn: Zero-argument callback automatically re-run whenever read signals change.
+    ## Tracked effects are disposed automatically when `dispose()` is called on this root.
+    ##
+    ## @param fn: Zero-argument callback automatically re-run on dependency changes.
     ## @returns Newly created `Effect` instance.
+    ## @see Effect, computed, dispose
+    ## @example Reacting whenever a signal changes
+    ## ```kirana
+    ## name = rt.signal("Kirana")
+    ## eff = rt.effect(lambda: print("Hello " + name.get()))
+    ## name.set("World")
+    ## ```
+    ## @example Stopping an effect early with dispose()
+    ## ```kirana
+    ## count = rt.signal(0)
+    ## eff = rt.effect(lambda: print(count.get()))
+    ## eff.dispose()
+    ## count.set(1)  # no longer triggers eff
+    ## ```
     def effect(fn):
         eff = Effect(self, fn)
         self._effects.append(eff)
         return eff
 
-    ## Creates and tracks a derived `Computed` value owned by this root.
+    ## Creates and tracks a read-only derived `Computed` value owned by this root.
     ##
-    ## @param fn: Zero-argument computation callback deriving a value from reactive signals.
+    ## Evaluates `fn` immediately to seed its initial value and recomputes whenever any
+    ## tracked signal read inside `fn` changes.
+    ##
+    ## @param fn: Zero-argument derivation function reading reactive signals.
     ## @returns Newly created `Computed` instance.
+    ## @see Computed, signal, effect
+    ## @example Computing a derived total from price and quantity signals
+    ## ```kirana
+    ## price = rt.signal(10)
+    ## qty = rt.signal(3)
+    ## total = rt.computed(lambda: price.get() * qty.get())
+    ## ```
+    ## @example Chaining one Computed from another Computed
+    ## ```kirana
+    ## base = rt.signal(5)
+    ## dbl = rt.computed(lambda: base.get() * 2)
+    ## quad = rt.computed(lambda: dbl.get() * 2)
+    ## ```
     def computed(fn):
         c = Computed(self, fn)
         self._effects.append(c)
         return c
 
-    ## Removes a disposed `Effect` or `Computed` from this root's tracked list by numeric ID.
+    ## Removes a tracked `Effect` or `Computed` from this root by its numeric ID.
     ##
-    ## @param eff_id: Numeric effect identifier to remove.
+    ## Called automatically by `Effect.dispose()` and `Computed.dispose()`; removing an
+    ## unknown ID is a safe no-op.
+    ##
+    ## @param eff_id: Numeric `Effect.id` or `Computed.id` to untrack.
+    ## @see dispose, Effect.dispose
+    ## @example Removing an effect ID after manual teardown
+    ## ```kirana
+    ## eff = rt.effect(lambda: pass)
+    ## rt.remove_effect(eff.id)
+    ## ```
+    ## @example Removing a non-existent ID safely
+    ## ```kirana
+    ## rt.remove_effect(99999)
+    ## ```
     def remove_effect(eff_id: int):
         kept = []
         for e in self._effects:
@@ -188,6 +440,23 @@ class ReactiveRoot:
         self._effects = kept
 
     ## Disposes all tracked effects and computed values and clears internal queues.
+    ##
+    ## Snapshots `self._effects` before disposing so re-entrant `remove_effect()` calls
+    ## do not mutate the iterated list. Safe to call more than once.
+    ##
+    ## @see effect, computed, Effect.dispose
+    ## @example Tearing down a root and stopping all reactive subscriptions
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## rt.effect(lambda: print(s.get()))
+    ## rt.dispose()
+    ## s.set(1)  # no effects run
+    ## ```
+    ## @example Calling dispose() twice safely
+    ## ```kirana
+    ## rt.dispose()
+    ## rt.dispose()
+    ## ```
     def dispose():
         snapshot = []
         for eff in self._effects:
@@ -198,58 +467,176 @@ class ReactiveRoot:
         self._pending.clear()
         self._observers.clear()
 
-## Fine-grained reactive state container that tracks readers and notifies subscribers on change.
+## Fine-grained reactive state cell tracking reader effects and notifying on value change.
+##
+## Equality check `self._value == next_val` suppresses redundant notifications when the
+## same value is written again.
+##
+## @see ReactiveRoot.signal, Computed, Effect
+## @example Reading and updating a Signal inside an Effect
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## count = rt.signal(0)
+## rt.effect(lambda: print(count.get()))
+## count.set(1)
+## ```
+## @example Peeking without creating a subscription
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## s = rt.signal("init")
+## current = s.peek()
+## ```
 class Signal:
-    ## Initializes a signal with an initial value under a `ReactiveRoot`.
+    ## Initializes a signal with `initial` under the given `ReactiveRoot`.
     ##
     ## @param rt: Owning `ReactiveRoot` runtime.
-    ## @param initial: Initial signal value.
+    ## @param initial: Initial value stored in the signal.
+    ## @see ReactiveRoot.signal
+    ## @example Constructing a Signal directly with a root
+    ## ```kirana
+    ## from kiranaui.reactive import create_root, Signal
+    ##
+    ## rt = create_root()
+    ## s = Signal(rt, 42)
+    ## ```
+    ## @example Initializing a Signal with none as an unset state
+    ## ```kirana
+    ## from kiranaui.reactive import create_root, Signal
+    ##
+    ## s = Signal(create_root(), none)
+    ## ```
     def __init__(rt, initial):
         self._rt = rt
         self._value = initial
         self._subscribers = []
 
-    ## Reads the current value and subscribes the active observer effect, if any.
+    ## Returns the current value and subscribes the active observer `Effect`, if any.
     ##
-    ## @returns The signal's current value.
+    ## @returns Current signal value.
+    ## @see peek, set
+    ## @example Tracking a signal read inside an effect
+    ## ```kirana
+    ## count = rt.signal(1)
+    ## rt.effect(lambda: print(count.get()))
+    ## ```
+    ## @example Reading a signal outside any effect (no subscriber added)
+    ## ```kirana
+    ## count = rt.signal(5)
+    ## val = count.get()  # 5
+    ## ```
     def get():
         obs = self._rt.current_observer()
         if obs is not none:
             self.subscribe(obs)
         return self._value
 
-    ## Reads the current value without registering a reactive dependency.
+    ## Returns the current value without subscribing the active observer.
     ##
-    ## @returns The signal's current value.
+    ## @returns Current signal value.
+    ## @see get, ReactiveRoot.untrack
+    ## @example Reading a signal inside an effect without re-running on its changes
+    ## ```kirana
+    ## a = rt.signal(1)
+    ## b = rt.signal(10)
+    ## rt.effect(lambda: print(a.get() + b.peek()))
+    ## ```
+    ## @example Inspecting a signal's value in an event handler
+    ## ```kirana
+    ## ready = rt.signal(false)
+    ## if not ready.peek():
+    ##     ready.set(true)
+    ## ```
     def peek():
         return self._value
 
-    ## Updates the signal's value and notifies subscribed effects if `next_val != current`.
+    ## Updates the stored value and schedules subscribers when `next_val != current`.
+    ##
+    ## No-op when `self._value == next_val`. Notifies a snapshot of subscribers so
+    ## mutations to `_subscribers` during effect re-execution remain safe.
     ##
     ## @param next_val: New value to assign.
+    ## @see set_silent, update
+    ## @example Updating a signal to notify dependent effects
+    ## ```kirana
+    ## count = rt.signal(0)
+    ## count.set(1)
+    ## ```
+    ## @example Writing the identical value (no notification emitted)
+    ## ```kirana
+    ## count = rt.signal(5)
+    ## count.set(5)  # no-op
+    ## ```
     def set(next_val):
         if self._value == next_val:
             return
         self._value = next_val
         self._notify()
 
-    ## Overwrites the signal's stored value without notifying any subscribers.
+    ## Overwrites the stored value without notifying any subscribers.
+    ##
+    ## Useful for initial seeding (such as `Computed`'s first run) or out-of-band sync
+    ## where downstream effects must not fire.
     ##
     ## @param next_val: New value to store silently.
+    ## @see set
+    ## @example Updating stored state silently without triggering effects
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## s.set_silent(99)
+    ## val = s.peek()  # 99
+    ## ```
+    ## @example Following a silent seed with a tracked update
+    ## ```kirana
+    ## s = rt.signal(none)
+    ## s.set_silent(1)
+    ## s.set(2)
+    ## ```
     def set_silent(next_val):
         self._value = next_val
 
-    ## Updates the signal by applying a transformation function to its current value.
+    ## Replaces the value with `updater(current_value)` via `self.set()`.
+    ##
+    ## Does not subscribe any active observer because it reads `self._value` directly.
     ##
     ## @param updater: Single-argument function `(current_val) -> next_val`.
+    ## @see set, peek
+    ## @example Incrementing a numeric counter signal
+    ## ```kirana
+    ## count = rt.signal(0)
+    ## count.update(lambda c: c + 1)
+    ## ```
+    ## @example Returning the same value from updater (no-op notification)
+    ## ```kirana
+    ## clamped = rt.signal(10)
+    ## clamped.update(lambda v: 10 if v >= 10 else v + 1)
+    ## ```
     def update(updater):
         self.set(updater(self._value))
 
-    ## Subscribes an `Effect` to be notified whenever this signal's value changes.
+    ## Subscribes `eff` to future notifications from this signal.
     ##
-    ## Deduplicates by `eff.id` and records this signal as a source on `eff`.
+    ## Deduplicates by `eff.id` and registers this signal on `eff` via `eff.add_source()`
+    ## so `eff` unsubscribes cleanly before re-run or disposal.
     ##
     ## @param eff: Observer `Effect` to subscribe.
+    ## @see unsubscribe, Effect.add_source
+    ## @example Subscribing an effect manually
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## eff = rt.effect(lambda: pass)
+    ## s.subscribe(eff)
+    ## ```
+    ## @example Subscribing the same effect twice (deduplicated by eff.id)
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## eff = rt.effect(lambda: pass)
+    ## s.subscribe(eff)
+    ## s.subscribe(eff)
+    ## ```
     def subscribe(eff):
         for s in self._subscribers:
             if s.id == eff.id:
@@ -257,9 +644,23 @@ class Signal:
         self._subscribers.append(eff)
         eff.add_source(self)
 
-    ## Removes a subscriber effect from this signal by its numeric effect ID.
+    ## Removes a subscriber `Effect` matching `eff_id` from this signal.
     ##
-    ## @param eff_id: Numeric `Effect.id` to unsubscribe.
+    ## Safe no-op if `eff_id` is not currently subscribed.
+    ##
+    ## @param eff_id: Numeric `Effect.id` to remove.
+    ## @see subscribe, Effect.dispose
+    ## @example Unsubscribing an effect by ID
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## eff = rt.effect(lambda: s.get())
+    ## s.unsubscribe(eff.id)
+    ## ```
+    ## @example Unsubscribing an unknown ID safely
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## s.unsubscribe(404)
+    ## ```
     def unsubscribe(eff_id: int):
         kept = []
         for s in self._subscribers:
@@ -274,18 +675,72 @@ class Signal:
         for eff in snapshot:
             self._rt.schedule(eff)
 
-    ## Formats a human-readable string representation of the signal and its value.
+    ## Formats a debug string representation of this signal and its current value.
     ##
-    ## @returns String in the form `"Signal(<value>)"`.
+    ## Does not subscribe any active observer.
+    ##
+    ## @returns String formatted as `"Signal(<value>)"`.
+    ## @see Computed.__str__
+    ## @example Formatting a signal for debug logging
+    ## ```kirana
+    ## s = rt.signal(42)
+    ## text = str(s)  # "Signal(42)"
+    ## ```
+    ## @example Formatting a signal holding none
+    ## ```kirana
+    ## s = rt.signal(none)
+    ## text = str(s)  # "Signal(none)"
+    ## ```
     def __str__() -> str:
         return f"Signal({self._value})"
 
-## Reactive side-effect computation that automatically tracks signals read during execution.
+## Reactive side-effect runner that dynamically tracks signal reads on each execution.
+##
+## Before each run, runs registered cleanups and clears old source subscriptions so
+## conditional branches never retain stale dependencies.
+##
+## @see ReactiveRoot.effect, Signal, Computed
+## @example Creating a dynamic conditional effect that drops unused dependencies
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## show = rt.signal(false)
+## detail = rt.signal("hidden")
+## eff = rt.effect(lambda: detail.get() if show.get() else "off")
+## ```
+## @example Disposing an effect when no longer needed
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## eff = rt.effect(lambda: pass)
+## eff.dispose()
+## ```
 class Effect:
-    ## Creates a reactive effect under `rt` and immediately performs its initial run.
+    ## Creates a reactive effect under `rt` and executes `fn()` immediately.
+    ##
+    ## Allocates a unique `self.id` via `rt.alloc_id()`. Prefer `rt.effect(fn)` so the
+    ## root also tracks and disposes the effect on `rt.dispose()`.
     ##
     ## @param rt: Owning `ReactiveRoot` runtime.
-    ## @param fn: Zero-argument side-effect function to execute and re-run on dependency changes.
+    ## @param fn: Zero-argument callback executed immediately and on dependency changes.
+    ## @see ReactiveRoot.effect, execute, dispose
+    ## @example Constructing an Effect directly
+    ## ```kirana
+    ## from kiranaui.reactive import create_root, Effect
+    ##
+    ## rt = create_root()
+    ## s = rt.signal(1)
+    ## eff = Effect(rt, lambda: print(s.get()))
+    ## ```
+    ## @example Disposing a standalone Effect manually
+    ## ```kirana
+    ## from kiranaui.reactive import create_root, Effect
+    ##
+    ## eff = Effect(create_root(), lambda: pass)
+    ## eff.dispose()
+    ## ```
     def __init__(rt, fn):
         self._rt = rt
         self.id = rt.alloc_id()
@@ -295,21 +750,68 @@ class Effect:
         self._disposed = false
         self.execute()
 
-    ## Returns whether this effect has already been disposed.
+    ## Reports whether `dispose()` has already permanently stopped this effect.
     ##
-    ## @returns `true` if `dispose()` has been called, otherwise `false`.
+    ## @returns `true` after disposal, otherwise `false`.
+    ## @see dispose
+    ## @example Checking liveness before and after disposal
+    ## ```kirana
+    ## eff = rt.effect(lambda: pass)
+    ## alive = not eff.is_disposed()  # true
+    ## eff.dispose()
+    ## dead = eff.is_disposed()       # true
+    ## ```
+    ## @example Checking disposal after root.dispose()
+    ## ```kirana
+    ## eff = rt.effect(lambda: pass)
+    ## rt.dispose()
+    ## dead = eff.is_disposed()       # true
+    ## ```
     def is_disposed() -> bool:
         return self._disposed
 
-    ## Records a `Signal` dependency so it can be unsubscribed before re-run or disposal.
+    ## Records `src` as a subscribed signal so `_clear_deps()` can unsubscribe it later.
     ##
-    ## @param src: `Signal` instance that this effect subscribed to.
+    ## Invoked automatically by `Signal.subscribe(eff)`.
+    ##
+    ## @param src: `Signal` instance that added this effect as a subscriber.
+    ## @see Signal.subscribe, dispose
+    ## @example Recording a signal source (normally called by Signal.subscribe)
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## eff = rt.effect(lambda: pass)
+    ## s.subscribe(eff)  # calls eff.add_source(s)
+    ## ```
+    ## @example Clearing recorded sources on disposal
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## eff = rt.effect(lambda: s.get())
+    ## eff.dispose()  # unsubscribes from s
+    ## ```
     def add_source(src):
         self._sources.append(src)
 
-    ## Registers a cleanup callback executed before the next re-run or upon disposal.
+    ## Registers a zero-argument cleanup callback on this effect.
+    ##
+    ## Cleanups execute in registration order right before the next re-run and once
+    ## during `dispose()`, then the cleanup list is cleared.
     ##
     ## @param cb: Zero-argument cleanup callback.
+    ## @see ReactiveRoot.on_cleanup, dispose
+    ## @example Attaching a cleanup callback directly to an Effect
+    ## ```kirana
+    ## eff = rt.effect(lambda: pass)
+    ## eff.add_cleanup(lambda: print("disposed"))
+    ## eff.dispose()
+    ## ```
+    ## @example Registering multiple cleanups that run in FIFO order
+    ## ```kirana
+    ## log = []
+    ## eff = rt.effect(lambda: pass)
+    ## eff.add_cleanup(lambda: log.append(1))
+    ## eff.add_cleanup(lambda: log.append(2))
+    ## eff.dispose()  # log == [1, 2]
+    ## ```
     def add_cleanup(cb):
         self._cleanups.append(cb)
 
@@ -323,9 +825,25 @@ class Effect:
             cb()
         self._cleanups = []
 
-    ## Executes cleanups, resets dependencies, pushes this effect as observer, and runs `self._fn`.
+    ## Runs cleanups, clears prior subscriptions, pushes `self` as observer, and runs `_fn`.
     ##
-    ## No-op if the effect has been disposed. Exceptions are caught and routed to `rt.report_error()`.
+    ## Returns immediately if already disposed. Exceptions thrown by `self._fn()` are
+    ## caught and forwarded to `self._rt.report_error(str(err))`, and the observer stack
+    ## is always popped in `finally`.
+    ##
+    ## @see dispose, ReactiveRoot.schedule
+    ## @example Manually re-running an active effect
+    ## ```kirana
+    ## runs = [0]
+    ## eff = rt.effect(lambda: runs.append(1))
+    ## eff.execute()
+    ## ```
+    ## @example Calling execute() after dispose() (safe no-op)
+    ## ```kirana
+    ## eff = rt.effect(lambda: pass)
+    ## eff.dispose()
+    ## eff.execute()  # ignored
+    ## ```
     def execute():
         if self._disposed:
             return
@@ -339,7 +857,24 @@ class Effect:
         finally:
             self._rt.pop_observer()
 
-    ## Permanently stops this effect, runs registered cleanups, and unsubscribes from all sources.
+    ## Permanently stops this effect, runs cleanups, unsubscribes sources, and untracks it.
+    ##
+    ## Idempotent: subsequent calls after the first disposal return immediately.
+    ##
+    ## @see is_disposed, ReactiveRoot.remove_effect
+    ## @example Disposing an effect to stop future signal reactions
+    ## ```kirana
+    ## s = rt.signal(0)
+    ## eff = rt.effect(lambda: print(s.get()))
+    ## eff.dispose()
+    ## s.set(1)
+    ## ```
+    ## @example Calling dispose() multiple times safely
+    ## ```kirana
+    ## eff = rt.effect(lambda: pass)
+    ## eff.dispose()
+    ## eff.dispose()
+    ## ```
     def dispose():
         if self._disposed:
             return
@@ -348,12 +883,55 @@ class Effect:
         self._clear_deps()
         self._rt.remove_effect(self.id)
 
-## Derived read-only reactive value automatically recomputed when its dependencies change.
+## Read-only derived reactive value backed by an internal `Signal` and tracking `Effect`.
+##
+## Recomputes eagerly when upstream dependencies change and only notifies downstream
+## subscribers when the derived value actually changes (`!=`).
+##
+## @see ReactiveRoot.computed, Signal, Effect
+## @example Deriving a formatted label from two signals
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## first = rt.signal("Ada")
+## last = rt.signal("Lovelace")
+## full = rt.computed(lambda: first.get() + " " + last.get())
+## ```
+## @example Preventing redundant downstream updates when the derived value is unchanged
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## n = rt.signal(2)
+## is_even = rt.computed(lambda: (n.get() % 2) == 0)
+## n.set(4)  # is_even stays true, downstream effects do not re-run
+## ```
 class Computed:
-    ## Initializes a computed value backed by an internal `Signal` and tracking `Effect`.
+    ## Initializes a computed value under `rt` and runs `compute_fn` once immediately.
+    ##
+    ## Seeds the backing signal silently on the initial run so no spurious notification
+    ## fires during construction. Prefer `rt.computed(fn)` for automatic root disposal.
     ##
     ## @param rt: Owning `ReactiveRoot` runtime.
-    ## @param compute_fn: Zero-argument function computing the derived value.
+    ## @param compute_fn: Zero-argument function deriving the computed value.
+    ## @see ReactiveRoot.computed, recompute, get
+    ## @example Constructing a Computed directly
+    ## ```kirana
+    ## from kiranaui.reactive import create_root, Computed
+    ##
+    ## rt = create_root()
+    ## x = rt.signal(3)
+    ## sq = Computed(rt, lambda: x.get() * x.get())
+    ## ```
+    ## @example Reading the initial value immediately after construction
+    ## ```kirana
+    ## from kiranaui.reactive import create_root, Computed
+    ##
+    ## rt = create_root()
+    ## c = Computed(rt, lambda: 10 + 5)
+    ## val = c.peek()  # 15
+    ## ```
     def __init__(rt, compute_fn):
         self._rt = rt
         self._compute = compute_fn
@@ -362,7 +940,25 @@ class Computed:
         self._effect = Effect(rt, lambda: self.recompute())
         self.id = self._effect.id
 
-    ## Evaluates `self._compute()` and updates the backing signal (silently on initial run).
+    ## Re-evaluates `self._compute()` and writes the result to the backing signal.
+    ##
+    ## Uses `set_silent()` on the first evaluation (`not self._initialized`) and `set()`
+    ## on all subsequent runs so downstream observers are notified only on value changes.
+    ##
+    ## @see Computed.__init__, Signal.set
+    ## @example Observing automatic recomputation on upstream signal write
+    ## ```kirana
+    ## n = rt.signal(2)
+    ## dbl = rt.computed(lambda: n.get() * 2)
+    ## n.set(5)        # triggers dbl.recompute() -> 10
+    ## ```
+    ## @example Calling recompute() manually after an untracked external change
+    ## ```kirana
+    ## box = [1]
+    ## c = rt.computed(lambda: box[0] * 10)
+    ## box[0] = 2
+    ## c.recompute()   # c.peek() == 20
+    ## ```
     def recompute():
         next_val = self._compute()
         if not self._initialized:
@@ -371,42 +967,129 @@ class Computed:
             return
         self._signal.set(next_val)
 
-    ## Reads the current computed value and subscribes the active observer, if any.
+    ## Returns the current derived value and subscribes the active observer, if any.
     ##
-    ## @returns Current derived value.
+    ## @returns Current computed value.
+    ## @see peek
+    ## @example Subscribing an effect to a Computed value
+    ## ```kirana
+    ## n = rt.signal(3)
+    ## triple = rt.computed(lambda: n.get() * 3)
+    ## rt.effect(lambda: print(triple.get()))
+    ## ```
+    ## @example Reading a Computed value outside an effect
+    ## ```kirana
+    ## c = rt.computed(lambda: 7 * 6)
+    ## ans = c.get()  # 42
+    ## ```
     def get():
         return self._signal.get()
 
-    ## Reads the current computed value without registering a reactive dependency.
+    ## Returns the current derived value without subscribing any active observer.
     ##
-    ## @returns Current derived value.
+    ## @returns Current computed value.
+    ## @see get, Signal.peek
+    ## @example Peeking at a Computed inside another effect without subscribing
+    ## ```kirana
+    ## c = rt.computed(lambda: 100)
+    ## rt.effect(lambda: print(c.peek()))
+    ## ```
+    ## @example Reading cached derived state synchronously
+    ## ```kirana
+    ## a = rt.signal(4)
+    ## inc = rt.computed(lambda: a.get() + 1)
+    ## val = inc.peek()  # 5
+    ## ```
     def peek():
         return self._signal.peek()
 
-    ## Disposes the internal tracking effect, stopping further recomputation.
+    ## Disposes the internal tracking effect and untracks this `Computed` from its root.
+    ##
+    ## After disposal, upstream signal mutations no longer recompute the cached value;
+    ## `peek()` continues returning the last computed value.
+    ##
+    ## @see Effect.dispose, ReactiveRoot.dispose
+    ## @example Disposing a Computed so upstream writes stop updating it
+    ## ```kirana
+    ## a = rt.signal(1)
+    ## dbl = rt.computed(lambda: a.get() * 2)
+    ## dbl.dispose()
+    ## a.set(10)  # dbl.peek() remains 2
+    ## ```
+    ## @example Calling dispose() safely more than once
+    ## ```kirana
+    ## c = rt.computed(lambda: 1)
+    ## c.dispose()
+    ## c.dispose()
+    ## ```
     def dispose():
         self._effect.dispose()
         self._rt.remove_effect(self.id)
 
-    ## Formats a human-readable string representation of the computed value.
+    ## Formats a debug string representation of this computed value without tracking.
     ##
-    ## @returns String in the form `"Computed(<value>)"`.
+    ## @returns String formatted as `"Computed(<value>)"`.
+    ## @see Signal.__str__
+    ## @example Printing a Computed value for debugging
+    ## ```kirana
+    ## c = rt.computed(lambda: 12)
+    ## s = str(c)  # "Computed(12)"
+    ## ```
+    ## @example Formatting a Computed that evaluates to a string
+    ## ```kirana
+    ## c = rt.computed(lambda: "ready")
+    ## s = str(c)  # "Computed(ready)"
+    ## ```
     def __str__() -> str:
         return f"Computed({self._signal.peek()})"
 
 ## Creates a new isolated `ReactiveRoot` instance.
 ##
 ## @returns Newly constructed `ReactiveRoot`.
+## @see ReactiveRoot
+## @example Creating a standalone reactive runtime for unit tests
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## rt = create_root()
+## s = rt.signal(1)
+## rt.dispose()
+## ```
+## @example Running two isolated reactive graphs side by side
+## ```kirana
+## from kiranaui.reactive import create_root
+##
+## left = create_root()
+## right = create_root()
+## ```
 def create_root() -> ReactiveRoot:
     return ReactiveRoot()
 
-## Resolves a potentially reactive value (`Signal`, `Computed`, function, closure, or static value).
+## Resolves a `Signal`, `Computed`, zero-argument callable, or static plain value.
 ##
-## Calls `.get()` on `Signal`/`Computed`, invokes zero-argument functions/closures, and
-## returns plain static values unchanged.
+## Calls `.get()` when `type(val)` is `"Signal"` or `"Computed"`, invokes `val()` when
+## `type(val)` is `"function"` or `"closure"`, and returns all other values unchanged.
+## When called inside an `Effect`, reactive sources automatically register dependencies.
 ##
-## @param val: Reactive source or static value to read.
-## @returns The resolved current value.
+## @param val: Reactive source (`Signal`, `Computed`, callable) or static value.
+## @returns Resolved current value.
+## @see kiranaui.control_flow.Show, kiranaui.control_flow.For
+## @example Reading Signals, Computed values, and lambdas uniformly
+## ```kirana
+## from kiranaui.reactive import create_root, read_reactive
+##
+## rt = create_root()
+## s = rt.signal(5)
+## v1 = read_reactive(s)                 # 5
+## v2 = read_reactive(lambda: s.get() * 2)  # 10
+## ```
+## @example Passing static literals or none through unchanged
+## ```kirana
+## from kiranaui.reactive import read_reactive
+##
+## a = read_reactive("static")  # "static"
+## b = read_reactive(none)      # none
+## ```
 def read_reactive(val):
     t = type(val)
     if t == "Signal" or t == "Computed":

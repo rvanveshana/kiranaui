@@ -1,16 +1,38 @@
 # kirana: language=en
-## kiranaui.app_nodes — Node factory, layout, rendering, inspection, and synthetic input mixin for `App`.
+## kiranaui.app_nodes — Node factories, layout, offscreen rendering, and input dispatch for `App`.
 ##
-## Separated from `kiranaui.krn` so every maintained `.krn` module stays well within the
-## 450-line budget while keeping `App`'s public API unified via single inheritance.
+## Provides `AppBase`, inherited by `kiranaui.App`, keeping retained-tree builders,
+## offscreen rasterization, JSON tree dumps, and headless input helpers organized in
+## a dedicated module.
 
 from kirana.ffi import call_ptr_cstr_i64, call_ptr_i64, call_ptr_i64_i64
 from kirana.ffi import call_ptr_i64_i64_i64, call_ptr_i64_cstr_ret, call_ptr_buf_i64
 from kirana.buffers import bytes_alloc
 from kiranaui.node import Node
 
-## Base class providing `App`'s retained node builders, offscreen rendering, tree inspection,
-## and synthetic input dispatch helpers for desktop applications and headless testing.
+## Base class implementing `App`'s node builders, offscreen rendering, and test input APIs.
+##
+## Expects concrete subclasses (`App`) to initialize `self.lib`, `self.handle`,
+## `self.width`, `self.height`, and `self.registry` before invoking these methods.
+##
+## @see kiranaui.App, kiranaui.node.Node
+## @example Building, mounting, and rendering a headless frame via AppBase methods
+## ```kirana
+## from kiranaui import App
+##
+## with App("Headless", 320, 200) as app:
+##     root = app.box("padding: 12px;").add(app.text("Ready"))
+##     app.mount(root).layout()
+##     rgba = app.render_rgba()
+## ```
+## @example Querying a node by test_id and clicking it synthetically
+## ```kirana
+## from kiranaui import App
+##
+## with App("ClickTest", 320, 200) as app:
+##     btn = app.button("Run").test_id("run-btn")
+##     app.mount(btn).click_node(app.find_by_test_id("run-btn"))
+## ```
 class AppBase:
     def _create(kind: int, css: str = "") -> Node:
         nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, kind, 0)
@@ -19,117 +41,323 @@ class AppBase:
             n.style(css)
         return n
 
-    ## Creates a generic container box node (`NODE_BOX`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created box `Node`.
+    ## Creates a generic container box node (`NODE_BOX`, kind `0`).
+    ##
+    ## Applies `css` immediately when non-empty; otherwise leaves default engine styles.
+    ##
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated box `Node`.
+    ## @see scroll, kiranaui.node.Node.add
+    ## @example Creating a flex column container with inline CSS
+    ## ```kirana
+    ## root = app.box("display: flex; flex-direction: column; gap: 8px;")
+    ## root.add(app.text("Row 1")).add(app.text("Row 2"))
+    ## ```
+    ## @example Creating an unstyled box and styling it afterward
+    ## ```kirana
+    ## slot = app.box()
+    ## slot.style("padding: 10px; background: var(--surface);")
+    ## ```
     def box(css: str = "") -> Node:
         return self._create(0, css)
 
-    ## Creates a text node (`NODE_TEXT`) with initial text content.
-    ## @param content: Text string to render.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created text `Node`.
+    ## Creates a text node (`NODE_TEXT`, kind `1`) initialized with `content`.
+    ##
+    ## Supports UTF-8 text including OpenType-shaped scripts (e.g. Kannada) when matching
+    ## fonts are loaded.
+    ##
+    ## @param content: Initial UTF-8 text string to render.
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated text `Node`.
+    ## @see kiranaui.node.Node.text
+    ## @example Creating styled heading text
+    ## ```kirana
+    ## heading = app.text("Dashboard", "font-size: 20px; color: var(--text);")
+    ## ```
+    ## @example Creating an empty text node populated later by a reactive effect
+    ## ```kirana
+    ## label = app.text("")
+    ## label.text("Loaded")
+    ## ```
     def text(content: str, css: str = "") -> Node:
         return self._create(1, css).text(content)
 
-    ## Creates a button node (`NODE_BUTTON`) with an initial label.
+    ## Creates a clickable button node (`NODE_BUTTON`, kind `2`) with `label`.
+    ##
     ## @param label: Button text label.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created button `Node`.
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated button `Node`.
+    ## @see kiranaui.node.Node.on_click
+    ## @example Creating a primary action button with a click callback
+    ## ```kirana
+    ## save = app.button("Save", "background: var(--accent);")
+    ## save.on_click(lambda ev, nid: print("Saved"))
+    ## ```
+    ## @example Creating a default-styled button with an empty label for an icon child
+    ## ```kirana
+    ## icon_btn = app.button("").add(app.svg("<svg viewBox='0 0 16 16'></svg>"))
+    ## ```
     def button(label: str, css: str = "") -> Node:
         return self._create(2, css).text(label)
 
-    ## Creates a single-line text input node (`NODE_INPUT`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created input `Node`.
+    ## Creates a single-line text input node (`NODE_INPUT`, kind `3`).
+    ##
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated input `Node`.
+    ## @see textarea, kiranaui.node.Node.placeholder, kiranaui.node.Node.flags
+    ## @example Creating a search input with placeholder and submit handler
+    ## ```kirana
+    ## query = app.input("width: 240px;").placeholder("Search...")
+    ## query.on_submit(lambda ev, nid: print(query.get_text()))
+    ## ```
+    ## @example Creating a masked password input
+    ## ```kirana
+    ## secret = app.input().flags(false, true).placeholder("Password")
+    ## ```
     def input(css: str = "") -> Node:
         return self._create(3, css)
 
-    ## Creates a checkbox node (`NODE_CHECKBOX`) with an optional label.
-    ## @param label: Optional text label displayed beside the checkbox.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created checkbox `Node`.
+    ## Creates a checkbox node (`NODE_CHECKBOX`, kind `4`) with an optional label.
+    ##
+    ## Only calls `.text(label)` when `label` is non-empty. Toggle state is read/written
+    ## via `get_value()` / `set_value()` (`0` unchecked, `1` checked).
+    ##
+    ## @param label: Optional text label shown beside the checkbox (default `""`).
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated checkbox `Node`.
+    ## @see toggle, radio
+    ## @example Creating a pre-checked option with a change handler
+    ## ```kirana
+    ## cb = app.checkbox("Auto-save").set_value(1)
+    ## cb.on_change(lambda ev, nid: print(cb.get_value()))
+    ## ```
+    ## @example Creating a standalone unlabeled checkbox for table rows
+    ## ```kirana
+    ## row_sel = app.checkbox("", "margin-right: 6px;")
+    ## ```
     def checkbox(label: str = "", css: str = "") -> Node:
         n = self._create(4, css)
         if label != "":
             n.text(label)
         return n
 
-    ## Creates a range slider node (`NODE_SLIDER`) configured with `[min_val, max_val]`.
-    ## @param min_val: Inclusive minimum slider value (default `0`).
-    ## @param max_val: Inclusive maximum slider value (default `100`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created slider `Node`.
+    ## Creates a range slider node (`NODE_SLIDER`, kind `5`) bounded to `[min_val, max_val]`.
+    ##
+    ## Calls `.set_range(min_val, max_val)` on creation. Read or set the current position
+    ## via `Node.get_value()` and `Node.set_value()`.
+    ##
+    ## @param min_val: Inclusive minimum integer bound (default `0`).
+    ## @param max_val: Inclusive maximum integer bound (default `100`).
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated slider `Node`.
+    ## @see progress, kiranaui.node.Node.set_range
+    ## @example Creating a volume slider with custom bounds and initial value
+    ## ```kirana
+    ## vol = app.slider(0, 100, "width: 200px;").set_value(60)
+    ## vol.on_change(lambda ev, nid: print(vol.get_value()))
+    ## ```
+    ## @example Using default 0..100 bounds or negative-to-positive ranges
+    ## ```kirana
+    ## default_sl = app.slider()
+    ## pan_sl = app.slider(-50, 50).set_value(0)
+    ## ```
     def slider(min_val: int = 0, max_val: int = 100, css: str = "") -> Node:
         return self._create(5, css).set_range(min_val, max_val)
 
-    ## Creates a progress bar node (`NODE_PROGRESS`) with range `[0, max_val]`.
-    ## @param max_val: Maximum progress value (default `100`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created progress `Node`.
+    ## Creates a progress bar node (`NODE_PROGRESS`, kind `6`) spanning `[0, max_val]`.
+    ##
+    ## Calls `.set_range(0, max_val)` on creation; update completion via `set_value()`.
+    ##
+    ## @param max_val: Maximum integer progress value (default `100`).
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated progress `Node`.
+    ## @see slider, kiranaui.node.Node.set_value
+    ## @example Creating a percentage progress bar at 45%
+    ## ```kirana
+    ## bar = app.progress(100, "width: 240px; height: 8px;").set_value(45)
+    ## ```
+    ## @example Tracking discrete step progress with custom max_val
+    ## ```kirana
+    ## steps = app.progress(5).set_value(2)
+    ## ```
     def progress(max_val: int = 100, css: str = "") -> Node:
         return self._create(6, css).set_range(0, max_val)
 
-    ## Creates a scrollable container node (`NODE_SCROLL`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created scroll `Node`.
+    ## Creates a scrollable viewport container node (`NODE_SCROLL`, kind `7`).
+    ##
+    ## Vertical scroll offset can be queried or updated with `Node.get_scroll()` and
+    ## `Node.set_scroll()`, or driven via `dispatch_wheel()`.
+    ##
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated scroll `Node`.
+    ## @see kiranaui.node.Node.set_scroll, dispatch_wheel
+    ## @example Creating a bounded vertical scroll container
+    ## ```kirana
+    ## scroller = app.scroll("height: 240px; display: flex; flex-direction: column;")
+    ## scroller.add(app.text("Long content"))
+    ## ```
+    ## @example Resetting scroll offset programmatically on a default scroll node
+    ## ```kirana
+    ## list_box = app.scroll().set_scroll(0)
+    ## ```
     def scroll(css: str = "") -> Node:
         return self._create(7, css)
 
-    ## Creates a toggle switch node (`NODE_TOGGLE`) with an optional label.
-    ## @param label: Optional text label displayed beside the toggle.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created toggle `Node`.
+    ## Creates a toggle switch node (`NODE_TOGGLE`, kind `8`) with an optional label.
+    ##
+    ## Only calls `.text(label)` when `label` is non-empty. Switch state is `0` (off)
+    ## or `1` (on) via `get_value()` / `set_value()`.
+    ##
+    ## @param label: Optional text label shown beside the switch (default `""`).
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated toggle `Node`.
+    ## @see checkbox, radio
+    ## @example Creating a labeled dark-mode switch
+    ## ```kirana
+    ## sw = app.toggle("Dark Mode").set_value(1)
+    ## sw.on_change(lambda ev, nid: app.set_theme("dark" if sw.get_value() == 1 else "light"))
+    ## ```
+    ## @example Creating an unlabeled toggle switch inside a settings row
+    ## ```kirana
+    ## compact_sw = app.toggle("", "margin-left: auto;")
+    ## ```
     def toggle(label: str = "", css: str = "") -> Node:
         n = self._create(8, css)
         if label != "":
             n.text(label)
         return n
 
-    ## Creates a multi-line text area node (`NODE_TEXTAREA`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created textarea `Node`.
+    ## Creates a multi-line text area node (`NODE_TEXTAREA`, kind `9`).
+    ##
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated textarea `Node`.
+    ## @see input, kiranaui.node.Node.select_all, kiranaui.node.Node.paste
+    ## @example Creating a notes editor with placeholder text
+    ## ```kirana
+    ## notes = app.textarea("width: 360px; height: 140px;").placeholder("Write notes...")
+    ## ```
+    ## @example Pre-populating a default textarea and reading its contents
+    ## ```kirana
+    ## ta = app.textarea().text("Line 1\nLine 2")
+    ## current = ta.get_text()
+    ## ```
     def textarea(css: str = "") -> Node:
         return self._create(9, css)
 
-    ## Creates a radio button node (`NODE_RADIO`) with an optional label.
-    ## @param label: Optional text label displayed beside the radio button.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created radio `Node`.
+    ## Creates a radio button node (`NODE_RADIO`, kind `10`) with an optional label.
+    ##
+    ## Only calls `.text(label)` when `label` is non-empty. Selection state is controlled
+    ## via `get_value()` / `set_value()` (`0` unselected, `1` selected).
+    ##
+    ## @param label: Optional text label shown beside the radio button (default `""`).
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated radio `Node`.
+    ## @see checkbox, toggle
+    ## @example Creating a labeled radio option
+    ## ```kirana
+    ## opt = app.radio("ReleaseSafe").set_value(1)
+    ## ```
+    ## @example Creating an unlabeled radio indicator with custom spacing
+    ## ```kirana
+    ## dot = app.radio("", "margin-right: 4px;")
+    ## ```
     def radio(label: str = "", css: str = "") -> Node:
         n = self._create(10, css)
         if label != "":
             n.text(label)
         return n
 
-    ## Creates a vector SVG node (`NODE_SVG`) populated with `xml`.
+    ## Creates a vector SVG node (`NODE_SVG`, kind `11`) populated with inline `xml`.
+    ##
     ## @param xml: Inline `<svg>...</svg>` XML markup string.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created SVG `Node`.
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated SVG `Node`.
+    ## @see kiranaui.node.Node.svg
+    ## @example Rendering a 24x24 vector checkmark icon
+    ## ```kirana
+    ## icon = app.svg("<svg viewBox='0 0 24 24'><path d='M5 13l4 4L19 7'/></svg>", "width: 24px; height: 24px;")
+    ## ```
+    ## @example Creating an empty SVG node and injecting markup later
+    ## ```kirana
+    ## slot = app.svg("")
+    ## slot.svg("<svg viewBox='0 0 16 16'><circle cx='8' cy='8' r='6'/></svg>")
+    ## ```
     def svg(xml: str, css: str = "") -> Node:
         return self._create(11, css).svg(xml)
 
-    ## Creates a vector canvas node (`NODE_CANVAS`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created canvas `Node`.
+    ## Creates a vector/pixel canvas surface node (`NODE_CANVAS`, kind `12`).
+    ##
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated canvas `Node`.
+    ## @see image, video, kiranaui.node.Node.upload_frame
+    ## @example Creating a fixed-size canvas node for RGBA frame uploads
+    ## ```kirana
+    ## c = app.canvas("width: 320px; height: 240px;")
+    ## ```
+    ## @example Creating an unstyled canvas and applying viewport zoom
+    ## ```kirana
+    ## c = app.canvas().set_media_transform(150, 10, -5)
+    ## ```
     def canvas(css: str = "") -> Node:
         return self._create(12, css)
 
-    ## Creates a raster image node (`NODE_IMAGE`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created image `Node`.
+    ## Creates a raster image node (`NODE_IMAGE`, kind `13`).
+    ##
+    ## Populate with `Node.load_image(path)` or `Node.upload_frame(rgba, w, h)`.
+    ##
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated image `Node`.
+    ## @see kiranaui.node.Node.load_image, kiranaui.node.Node.upload_frame
+    ## @example Creating an image node and loading a PNG asset
+    ## ```kirana
+    ## pic = app.image("width: 200px; height: 150px;")
+    ## ok = pic.load_image("assets/banner.png")
+    ## ```
+    ## @example Creating a default image node with zoom/pan controls
+    ## ```kirana
+    ## viewer = app.image().set_media_transform(200, 0, 0)
+    ## ```
     def image(css: str = "") -> Node:
         return self._create(13, css)
 
-    ## Creates a video surface node (`NODE_VIDEO`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created video `Node`.
+    ## Creates a video frame surface node (`NODE_VIDEO`, kind `14`).
+    ##
+    ## Stream decoded RGBA8 frames into the surface using `Node.upload_frame()`.
+    ##
+    ## @param css: Optional inline CSS rules applied to the node (default `""`).
+    ## @returns Newly allocated video `Node`.
+    ## @see canvas, kiranaui.node.Node.upload_frame
+    ## @example Creating a 16:9 video viewport surface
+    ## ```kirana
+    ## player = app.video("width: 640px; height: 360px; background: #000000;")
+    ## ```
+    ## @example Creating a default video node with a test identifier
+    ## ```kirana
+    ## feed = app.video().test_id("camera-feed")
+    ## ```
     def video(css: str = "") -> Node:
         return self._create(14, css)
 
-    ## Mounts a root `Node` or `Element` as the application's top-level UI tree.
-    ## @param root_node: Top-level `Node` or `Element` to mount.
+    ## Mounts `root_node` as the application's top-level UI tree.
+    ##
+    ## Accepts either a raw `Node` or an `Element` (unwrapped via `.node()`). When given
+    ## an `Element`, invokes `root_node.mount_lifecycle()` right after attaching the
+    ## native root handle.
+    ##
+    ## @param root_node: Top-level `Node` or `Element` to attach to the window.
     ## @returns This `App` instance for method chaining.
+    ## @see layout, kiranaui.element.Element.mount_lifecycle
+    ## @example Mounting a raw box Node
+    ## ```kirana
+    ## app.mount(app.box("padding: 16px;").add(app.text("Hello")))
+    ## ```
+    ## @example Mounting an Element subclass so on_mount() runs automatically
+    ## ```kirana
+    ## from kiranaui.element import Element
+    ##
+    ## root_el = Element(app, app.box())
+    ## app.mount(root_el)
+    ## ```
     def mount(root_node):
         target = root_node.node() if type(root_node) != "Node" else root_node
         call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, target.id, 0)
@@ -137,77 +365,232 @@ class AppBase:
             root_node.mount_lifecycle()
         return self
 
-    ## Runs the native Flexbox/Grid layout pass synchronously for the mounted tree.
+    ## Executes the native Flexbox/Grid layout pass synchronously on the mounted tree.
+    ##
+    ## Call before reading `Node.x()`, `Node.y()`, `Node.w()`, `Node.h()`, or dispatching
+    ## coordinate-based synthetic pointer events in headless tests.
+    ##
     ## @returns This `App` instance for method chaining.
+    ## @see mount, render_rgba, click_node
+    ## @example Measuring computed geometry after mounting
+    ## ```kirana
+    ## card = app.box("width: 180px; height: 90px;")
+    ## app.mount(card).layout()
+    ## bounds = [card.x(), card.y(), card.w(), card.h()]
+    ## ```
+    ## @example Re-running layout after a dynamic style update
+    ## ```kirana
+    ## box = app.box("width: 100px;")
+    ## app.mount(box).layout()
+    ## box.style("width: 240px;")
+    ## app.layout()
+    ## ```
     def layout():
         call_ptr_i64(self.lib, "kui_app_layout", self.handle)
         return self
 
-    ## Renders the current UI frame offscreen into a newly allocated RGBA8 byte buffer.
-    ## @returns Byte buffer of size `width * height * 4` containing rendered RGBA pixels.
+    ## Renders the current mounted tree offscreen into a newly allocated RGBA8 buffer.
+    ##
+    ## Allocates `self.width * self.height * 4` bytes via `kirana.buffers.bytes_alloc`
+    ## and fills them via `kui_app_render_rgba`. Does not require opening an OS window.
+    ##
+    ## @returns Byte buffer of length `width * height * 4` containing RGBA8 pixel data.
+    ## @see save_png, layout
+    ## @example Rendering a headless frame and verifying byte length
+    ## ```kirana
+    ## app.mount(app.box("background: var(--bg);")).layout()
+    ## pixels = app.render_rgba()
+    ## ```
+    ## @example Inspecting pixel output after mutating a reactive signal
+    ## ```kirana
+    ## label = app.text("Before")
+    ## app.mount(label).layout()
+    ## frame1 = app.render_rgba()
+    ## label.text("After")
+    ## frame2 = app.layout().render_rgba()
+    ## ```
     def render_rgba():
         buf = bytes_alloc(self.width * self.height * 4)
         call_ptr_buf_i64(self.lib, "kui_app_render_rgba", self.handle, buf)
         return buf
 
-    ## Renders the current UI frame and saves it as a PNG file to disk.
-    ## @param path: Destination `.png` file path.
-    ## @returns `true` if the PNG was written successfully, otherwise `false`.
+    ## Renders the current frame offscreen and writes it as a PNG file to `path`.
+    ##
+    ## @param path: Destination `.png` filesystem path.
+    ## @returns `true` if encoding and writing succeeded, otherwise `false`.
+    ## @see render_rgba, dump_tree_json
+    ## @example Saving a visual regression snapshot to disk
+    ## ```kirana
+    ## app.mount(app.text("Snapshot")).layout()
+    ## ok = app.save_png("out/snapshot.png")
+    ## ```
+    ## @example Handling a non-existent output directory cleanly
+    ## ```kirana
+    ## wrote = app.save_png("missing_dir/fail.png")  # false if path is unwritable
+    ## ```
     def save_png(path: str) -> bool:
         return call_ptr_cstr_i64(self.lib, "kui_app_save_png", self.handle, path) == 1
 
-    ## Serializes the current native UI node tree and computed layout bounds to JSON.
-    ## @returns JSON string snapshot of the mounted UI tree.
+    ## Serializes the native UI node tree and computed layout geometry to JSON.
+    ##
+    ## Call `layout()` beforehand when up-to-date coordinates and sizes are required.
+    ##
+    ## @returns UTF-8 JSON string snapshot of the mounted tree.
+    ## @see layout, find_by_test_id
+    ## @example Inspecting serialized layout output in a headless test
+    ## ```kirana
+    ## app.mount(app.text("Hi").test_id("greeting")).layout()
+    ## tree_json = app.dump_tree_json()
+    ## ```
+    ## @example Dumping an empty app tree before calling mount()
+    ## ```kirana
+    ## empty_json = app.dump_tree_json()
+    ## ```
     def dump_tree_json() -> str:
         return call_ptr_i64_cstr_ret(self.lib, "kui_app_dump_tree_json", self.handle, 0)
 
-    ## Looks up a mounted UI node by its assigned `test_id`.
-    ## @param tid: Test automation identifier set via `Node.test_id()`.
-    ## @returns Matching `Node` wrapper if found, or `none` if no node matches `tid`.
+    ## Looks up a mounted UI node by its `test_id` string.
+    ##
+    ## Returns a new `Node` wrapper around the matched native ID, or `none` if no node
+    ## in the engine matches `tid` (`nid <= 0`).
+    ##
+    ## @param tid: Test automation identifier previously set via `Node.test_id()`.
+    ## @returns Matching `Node` wrapper, or `none` if not found.
+    ## @see kiranaui.node.Node.test_id, click_node
+    ## @example Finding and clicking a tagged button in a test
+    ## ```kirana
+    ## app.mount(app.button("Confirm").test_id("confirm-btn"))
+    ## btn = app.find_by_test_id("confirm-btn")
+    ## if btn is not none:
+    ##     app.click_node(btn)
+    ## ```
+    ## @example Handling a missing test identifier safely
+    ## ```kirana
+    ## missing = app.find_by_test_id("does-not-exist")  # none
+    ## ```
     def find_by_test_id(tid: str):
         nid = call_ptr_cstr_i64(self.lib, "kui_app_find_by_test_id", self.handle, tid)
         if nid <= 0:
             return none
         return Node(self, nid)
 
-    ## Synthetically dispatches a pointer event and drains queued event callbacks.
+    ## Synthetically dispatches a pointer event at `(x, y)` and drains queued callbacks.
+    ##
+    ## Forwards `(x, y, action)` to `kui_app_dispatch_pointer` and immediately runs
+    ## `self.registry.dispatch_all()` so click/hover handlers execute synchronously.
+    ##
     ## @param x: Pointer X coordinate in logical pixels.
     ## @param y: Pointer Y coordinate in logical pixels.
-    ## @param action: Pointer action constant (`POINTER_MOVE`, `POINTER_DOWN`, or `POINTER_UP`).
-    ## @returns Native node ID hit by the pointer event (`0` if none).
+    ## @param action: `POINTER_MOVE` (`0`), `POINTER_DOWN` (`1`), or `POINTER_UP` (`2`).
+    ## @returns Native node ID hit at `(x, y)`, or `0` if no node was hit.
+    ## @see click_node, dispatch_wheel
+    ## @example Simulating a full hover and click sequence at explicit coordinates
+    ## ```kirana
+    ## app.layout()
+    ## hit = app.dispatch_pointer(40, 24, 0)  # POINTER_MOVE
+    ## app.dispatch_pointer(40, 24, 1)        # POINTER_DOWN
+    ## app.dispatch_pointer(40, 24, 2)        # POINTER_UP
+    ## ```
+    ## @example Checking hit-testing on empty background coordinates
+    ## ```kirana
+    ## missed = app.dispatch_pointer(950, 630, 0)
+    ## ```
     def dispatch_pointer(x: int, y: int, action: int) -> int:
         hit = call_ptr_i64_i64_i64(self.lib, "kui_app_dispatch_pointer", self.handle, x, y, action)
         self.registry.dispatch_all()
         return hit
 
     ## Synthetically dispatches a mouse wheel scroll event at `(x, y)`.
+    ##
+    ## Updates scroll offset on any `NODE_SCROLL` container hit at `(x, y)`.
+    ##
     ## @param x: Pointer X coordinate in logical pixels.
     ## @param y: Pointer Y coordinate in logical pixels.
-    ## @param delta: Scroll wheel delta value.
+    ## @param delta: Scroll delta value (sign and magnitude passed to the native engine).
     ## @returns This `App` instance for method chaining.
+    ## @see scroll, kiranaui.node.Node.get_scroll
+    ## @example Scrolling a viewport container downward in a headless test
+    ## ```kirana
+    ## sc = app.scroll("width: 300px; height: 120px;")
+    ## app.mount(sc).layout().dispatch_wheel(50, 50, -120)
+    ## ```
+    ## @example Chaining wheel scroll with layout inspection
+    ## ```kirana
+    ## app.dispatch_wheel(100, 100, 60).layout()
+    ## ```
     def dispatch_wheel(x: int, y: int, delta: int):
         call_ptr_i64_i64_i64(self.lib, "kui_app_dispatch_wheel", self.handle, x, y, delta)
         return self
 
     ## Synthetically dispatches a Unicode character key event and drains callbacks.
-    ## @param codepoint: Unicode scalar codepoint integer (e.g. `65` for `'A'`).
+    ##
+    ## Sends `codepoint` to the currently focused input/textarea and synchronously runs
+    ## `self.registry.dispatch_all()` so `on_change` handlers fire immediately.
+    ##
+    ## @param codepoint: Unicode scalar value (e.g. `65` for `'A'`, `3221` for `'ಕ'`).
     ## @returns This `App` instance for method chaining.
+    ## @see dispatch_special_key, press_enter
+    ## @example Typing ASCII characters into a focused input node
+    ## ```kirana
+    ## inp = app.input("width: 200px; height: 32px;")
+    ## app.mount(inp).click_node(inp).dispatch_key(72).dispatch_key(105)
+    ## # inp.get_text() == "Hi"
+    ## ```
+    ## @example Typing a non-ASCII Kannada Unicode scalar value
+    ## ```kirana
+    ## app.dispatch_key(0x0C95)  # 'ಕ'
+    ## ```
     def dispatch_key(codepoint: int):
         call_ptr_i64_i64(self.lib, "kui_app_dispatch_key", self.handle, codepoint, 0)
         self.registry.dispatch_all()
         return self
 
-    ## Synthetically dispatches a special navigation/control key event and drains callbacks.
-    ## @param key_code: Special key constant (`KEY_LEFT`, `KEY_RIGHT`, `KEY_HOME`, `KEY_END`, `KEY_DELETE`, `KEY_TAB`, `KEY_ENTER`, `KEY_ESCAPE`, or `KEY_BACKSPACE`).
+    ## Synthetically dispatches a special control/navigation key and drains callbacks.
+    ##
+    ## Supported `key_code` constants from `kiranaui`: `KEY_LEFT` (`1`), `KEY_RIGHT` (`2`),
+    ## `KEY_HOME` (`3`), `KEY_END` (`4`), `KEY_DELETE` (`5`), `KEY_TAB` (`6`),
+    ## `KEY_ENTER` (`7`), `KEY_ESCAPE` (`8`), and `KEY_BACKSPACE` (`9`).
+    ##
+    ## @param key_code: Special key constant integer (`1`–`9`).
     ## @returns This `App` instance for method chaining.
+    ## @see dispatch_key, press_enter
+    ## @example Deleting the last character in a focused input with KEY_BACKSPACE
+    ## ```kirana
+    ## from kiranaui import KEY_BACKSPACE
+    ##
+    ## app.dispatch_special_key(KEY_BACKSPACE)
+    ## ```
+    ## @example Moving focus or dismissing an overlay with KEY_TAB and KEY_ESCAPE
+    ## ```kirana
+    ## from kiranaui import KEY_TAB, KEY_ESCAPE
+    ##
+    ## app.dispatch_special_key(KEY_TAB).dispatch_special_key(KEY_ESCAPE)
+    ## ```
     def dispatch_special_key(key_code: int):
         call_ptr_i64_i64(self.lib, "kui_app_dispatch_special_key", self.handle, key_code, 0)
         self.registry.dispatch_all()
         return self
 
-    ## Runs layout and simulates a pointer down + up click at the center of `node`.
-    ## @param node: Target `Node` whose center bounds will be clicked.
+    ## Runs `layout()` and simulates a pointer down + up click at the center of `node`.
+    ##
+    ## Computes `cx = node.x() + (node.w() // 2)` and `cy = node.y() + (node.h() // 2)`,
+    ## then dispatches `POINTER_DOWN` (`1`) followed by `POINTER_UP` (`2`) and drains
+    ## queued callbacks.
+    ##
+    ## @param node: Target `Node` whose computed bounding box center will be clicked.
     ## @returns This `App` instance for method chaining.
+    ## @see dispatch_pointer, find_by_test_id
+    ## @example Clicking a mounted button in a headless integration test
+    ## ```kirana
+    ## count = app.signal(0)
+    ## btn = app.button("Inc").on_click(lambda ev, nid: count.update(lambda c: c + 1))
+    ## app.mount(btn).click_node(btn)
+    ## ```
+    ## @example Focusing an input node before dispatching key events
+    ## ```kirana
+    ## inp = app.input("width: 200px; height: 32px;")
+    ## app.mount(inp).click_node(inp).dispatch_key(65)
+    ## ```
     def click_node(node):
         self.layout()
         cx = node.x() + (node.w() // 2)
@@ -217,6 +600,22 @@ class AppBase:
         return self
 
     ## Synthetically dispatches `KEY_ENTER` (code `7`) to the currently focused node.
+    ##
+    ## Convenience wrapper around `dispatch_special_key(7)` that triggers `on_submit`
+    ## callbacks on focused inputs and drains the callback queue.
+    ##
     ## @returns This `App` instance for method chaining.
+    ## @see dispatch_special_key, kiranaui.node.Node.on_submit
+    ## @example Submitting a focused search input in a headless test
+    ## ```kirana
+    ## submitted = app.signal("")
+    ## inp = app.input("width: 200px; height: 32px;")
+    ## inp.on_submit(lambda ev, nid: submitted.set(inp.get_text()))
+    ## app.mount(inp).click_node(inp).dispatch_key(65).press_enter()
+    ## ```
+    ## @example Pressing Enter on an empty focused input
+    ## ```kirana
+    ## app.press_enter()
+    ## ```
     def press_enter():
         return self.dispatch_special_key(7)

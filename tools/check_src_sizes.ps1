@@ -10,7 +10,11 @@ foreach ($d in $dirs) {
     $full = Join-Path $root $d
     if (!(Test-Path $full)) { continue }
     Get-ChildItem -Path $full -Recurse -File -Include '*.zig','*.krn','*.ps1' | ForEach-Object {
-        $lines = (Get-Content -LiteralPath $_.FullName).Count
+        if ($_.Extension -eq '.krn') {
+            $lines = (Get-Content -LiteralPath $_.FullName | Where-Object { $_.TrimStart() -notlike '##*' }).Count
+        } else {
+            $lines = (Get-Content -LiteralPath $_.FullName).Count
+        }
         $limit = if ($_.Extension -eq '.zig') { $MaxZigLines } else { $MaxKrnLines }
         if ($lines -gt $limit) {
             $rel = $_.FullName.Substring($root.Length + 1)

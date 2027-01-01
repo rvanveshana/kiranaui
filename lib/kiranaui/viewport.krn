@@ -1,6 +1,7 @@
 # kirana: language=en
 ## Studio `ImageViewport` and `SyncViewportGroup` for synchronized pan/zoom inspection,
 ## split before/after curtain comparison, and AI face/focus quality overlay rendering.
+## Multiple viewports sharing one `SyncViewportGroup` lock camera transforms automatically.
 
 from kiranaui.element import Element
 
@@ -12,9 +13,41 @@ def _clamp_i(v: int, lo: int, hi: int) -> int:
     return v
 
 ## Shared reactive camera and split-curtain state linking one or more `ImageViewport` instances.
+##
+## Owns five reactive signals: `zoom` (default `100`), `pan_x` (`0`), `pan_y` (`0`),
+## `split_on` (`false`), and `split_pct` (`50`). Pass the same group into side-by-side
+## `ImageViewport` instances so zooming, panning, or dragging the split curtain in one
+## viewport synchronizes all linked viewports.
+##
+## @note `zoom_in()` and `zoom_out()` clamp zoom to `[100, 600]`, whereas `focus_point()`
+## clamps `zoom_pct` to `[25, 400]` and pan offsets to `[-50, 50]`.
+## @see ImageViewport
+## @example Linking two side-by-side viewports with shared pan/zoom
+## ```kirana
+## grp = SyncViewportGroup(app)
+## left_vp = ImageViewport(app, 640, 420, grp, "Before")
+## right_vp = ImageViewport(app, 640, 420, grp, "After")
+## grp.zoom_in().zoom_in()  # both jump to 150%
+## ```
+## @example Focusing on a detected face region and enabling split curtain
+## ```kirana
+## grp = SyncViewportGroup(app)
+## grp.focus_point(62, 34, 250).toggle_split().set_split(40)
+## ```
 class SyncViewportGroup:
-    ## Initializes a `SyncViewportGroup` at 100% zoom, centered pan `(0, 0)`, and split mode disabled.
+    ## Initializes a `SyncViewportGroup` at 100% zoom, centered pan `(0, 0)`, and split off.
+    ##
     ## @param app: Active KiranaUI `App` instance used to allocate reactive signals.
+    ## @returns New `SyncViewportGroup` instance.
+    ## @example Creating a shared camera group for compare mode
+    ## ```kirana
+    ## sync = SyncViewportGroup(app)
+    ## ```
+    ## @example Reading initial camera signals
+    ## ```kirana
+    ## sync = SyncViewportGroup(app)
+    ## z = sync.zoom.get()  # 100
+    ## ```
     def __init__(app):
         self.zoom = app.signal(100)       # 25 .. 400 (%)
         self.pan_x = app.signal(0)        # -100 .. +100 (%)
@@ -23,13 +56,37 @@ class SyncViewportGroup:
         self.split_pct = app.signal(50)   # 0 .. 100 (%)
 
     ## Increases zoom by 25 percentage points, clamped to `[100, 600]`.
+    ##
     ## @returns `self` for method chaining.
+    ## @example Stepping zoom up to 150%
+    ## ```kirana
+    ## group.zoom_in().zoom_in()
+    ## ```
+    ## @example Clamping at the 600% upper bound
+    ## ```kirana
+    ## group.zoom.set(590)
+    ## group.zoom_in()  # clamps to 600
+    ## ```
     def zoom_in():
         self.zoom.set(_clamp_i(self.zoom.get() + 25, 100, 600))
         return self
 
     ## Decreases zoom by 25 percentage points (clamped to `[100, 600]`) and resets pan at `<= 100%`.
+    ##
+    ## Whenever the clamped result is `<= 100`, both `pan_x` and `pan_y` reset to `0` so the
+    ## image re-centers cleanly at 1:1 fit.
+    ##
     ## @returns `self` for method chaining.
+    ## @example Zooming out and recentering at 100%
+    ## ```kirana
+    ## group.zoom.set(125)
+    ## group.pan_x.set(30)
+    ## group.zoom_out()  # zoom=100, pan_x=0, pan_y=0
+    ## ```
+    ## @example Binding minus key to zoom out
+    ## ```kirana
+    ## shortcuts.bind("-", lambda: group.zoom_out())
+    ## ```
     def zoom_out():
         nz = _clamp_i(self.zoom.get() - 25, 100, 600)
         self.zoom.set(nz)
@@ -39,7 +96,18 @@ class SyncViewportGroup:
         return self
 
     ## Resets zoom to `100%` and centers pan at `(0, 0)`.
+    ##
+    ## Does not alter `split_on` or `split_pct`.
+    ##
     ## @returns `self` for method chaining.
+    ## @example Resetting camera after inspecting a crop
+    ## ```kirana
+    ## group.reset_view()
+    ## ```
+    ## @example Resetting and chaining a split toggle
+    ## ```kirana
+    ## group.reset_view().toggle_split()
+    ## ```
     def reset_view():
         self.zoom.set(100)
         self.pan_x.set(0)
@@ -47,10 +115,22 @@ class SyncViewportGroup:
         return self
 
     ## Centers the viewport camera on normalized image coordinates `(nx_pct, ny_pct)` at `zoom_pct`.
+    ##
+    ## Clamps `zoom_pct` to `[25, 400]` and translates `(nx_pct, ny_pct)` relative to center `50`
+    ## into `pan_x` and `pan_y` clamped to `[-50, 50]`.
+    ##
     ## @param nx_pct: Target horizontal position percentage in `0..100`.
     ## @param ny_pct: Target vertical position percentage in `0..100`.
     ## @param zoom_pct: Target zoom percentage clamped to `[25, 400]` (default `200`).
     ## @returns `self` for method chaining.
+    ## @example Jumping directly to a detected face center
+    ## ```kirana
+    ## group.focus_point(face["x"] + face["w"] // 2, face["y"] + face["h"] // 2, 250)
+    ## ```
+    ## @example Out-of-range coordinates clamping safely to [-50, 50] pan
+    ## ```kirana
+    ## group.focus_point(150, -20, 900)  # zoom=400, pan=(50, -50)
+    ## ```
     def focus_point(nx_pct: int, ny_pct: int, zoom_pct: int = 200):
         self.zoom.set(_clamp_i(zoom_pct, 25, 400))
         self.pan_x.set(_clamp_i(nx_pct - 50, -50, 50))
@@ -58,26 +138,79 @@ class SyncViewportGroup:
         return self
 
     ## Toggles the split before/after comparison curtain on or off.
+    ##
     ## @returns `self` for method chaining.
+    ## @example Toggling compare curtain from a toolbar button
+    ## ```kirana
+    ## group.toggle_split()
+    ## ```
+    ## @example Enabling split mode and positioning curtain at 35%
+    ## ```kirana
+    ## group.toggle_split().set_split(35)
+    ## ```
     def toggle_split():
         self.split_on.set(not self.split_on.get())
         return self
 
     ## Sets the split curtain divider position, clamped to `[5, 95]` percent.
+    ##
     ## @param pct: Desired horizontal split percentage (`5..95`).
     ## @returns `self` for method chaining.
+    ## @example Positioning the before/after divider at midpoint
+    ## ```kirana
+    ## group.set_split(50)
+    ## ```
+    ## @example Clamping extreme split positions inside [5, 95]
+    ## ```kirana
+    ## group.set_split(0)    # clamps to 5
+    ## group.set_split(100)  # clamps to 95
+    ## ```
     def set_split(pct: int):
         self.split_pct.set(_clamp_i(pct, 5, 95))
         return self
 
 ## Studio image viewer with native pan/zoom sync, split-curtain HUD, and AI face quality overlays.
+##
+## Composes a 28px HUD bar (`title_lbl`, `meta_lbl`), a flex-filling native `img_node`, and a
+## 28px vector `overlay_canvas`. Bi-directionally syncs native wheel/drag media transforms with
+## `self.group` and renders split-curtain indicators plus color-coded face quality markers:
+## `#f43f5e` when `eyes_open` is `false`, `#14b8a6` when `sharp >= 0.65`, and `#f59e0b` otherwise.
+##
+## @note Parameter order of `upload_rgba(w, h, rgba_buf)` places dimensions before the buffer,
+## whereas `Image.upload_frame(rgba_buf, width, height)` places the buffer first.
+## @see SyncViewportGroup
+## @example Standalone viewport loading a photo with face quality overlays
+## ```kirana
+## vp = ImageViewport(app, 640, 420, none, "IMG_4021.JPG")
+## vp.load_file("photos/IMG_4021.JPG")
+## vp.set_faces([{"x": 42, "y": 20, "w": 16, "h": 22, "sharp": 0.84, "eyes_open": true}])
+## ```
+## @example Synchronized dual-viewport compare studio layout
+## ```kirana
+## grp = SyncViewportGroup(app)
+## orig = ImageViewport(app, 640, 420, grp, "Original")
+## graded = ImageViewport(app, 640, 420, grp, "Graded")
+## ```
 class ImageViewport(Element):
-    ## Initializes an `ImageViewport` with HUD header, native image surface, and vector overlay strip.
+    ## Initializes an `ImageViewport` with HUD header, native image surface, and overlay strip.
+    ##
+    ## Allocates a private `SyncViewportGroup` when `sync_group` is `none`, hooks native
+    ## `on_change` transform sync, overlay click split positioning, and tracked `render_hud()`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param width: Nominal viewport width in pixels (default `640`).
     ## @param height: Nominal viewport height in pixels (default `420`).
     ## @param sync_group: Optional shared `SyncViewportGroup` (creates a private one when `none`).
     ## @param title: Optional header label displayed in the top-left HUD bar.
+    ## @returns New `ImageViewport` instance.
+    ## @example Private-camera viewport with title
+    ## ```kirana
+    ## vp = ImageViewport(app, 800, 500, none, "Raw Preview")
+    ## ```
+    ## @example Viewport bound to an external SyncViewportGroup
+    ## ```kirana
+    ## vp = ImageViewport(app, 640, 420, shared_group, "Candidate B")
+    ## ```
     def __init__(app, width: int = 640, height: int = 420, sync_group = none, title: str = ""):
         self.app = app
         self.vp_w = width
@@ -108,7 +241,20 @@ class ImageViewport(Element):
         self.track_effect(lambda: self.render_hud())
 
     ## Synchronizes native wheel/drag zoom and pan gestures from `img_node` back into `self.group`.
+    ##
+    ## Compares native `get_media_zoom()`, `get_media_pan_x()`, and `get_media_pan_y()` against
+    ## `.peek()` values before writing to avoid redundant reactive cycles.
+    ##
     ## @returns `none`.
+    ## @example Reading back native media transform state in a test
+    ## ```kirana
+    ## vp.on_native_transform()
+    ## ```
+    ## @example Inspecting synchronized group zoom after native wheel zoom
+    ## ```kirana
+    ## vp.on_native_transform()
+    ## cur_zoom = vp.group.zoom.get()
+    ## ```
     def on_native_transform():
         nz = self.img_node.get_media_zoom()
         npx = self.img_node.get_media_pan_x()
@@ -122,40 +268,103 @@ class ImageViewport(Element):
         return none
 
     ## Updates the viewport HUD title label.
+    ##
     ## @param txt: New title text to display.
     ## @returns `self` for method chaining.
+    ## @example Updating title when switching active asset
+    ## ```kirana
+    ## vp.set_title("DSC_0142.ARW")
+    ## ```
+    ## @example Chaining title update with face metadata
+    ## ```kirana
+    ## vp.set_title("Portrait #3").set_faces([])
+    ## ```
     def set_title(txt: str):
         self.title = txt
         self.title_lbl.text(txt)
         return self
 
     ## Decodes and displays an image file from disk inside the viewport.
+    ##
+    ## Updates `self.has_image` to the boolean result of `self.img_node.load_image(path)`.
+    ##
     ## @param path: Filesystem path to an image file.
     ## @returns `true` if loading succeeded, `false` otherwise.
+    ## @example Loading a photo and branching on success
+    ## ```kirana
+    ## if vp.load_file("exports/shot_01.jpg"):
+    ##     vp.set_title("shot_01.jpg")
+    ## ```
+    ## @example Handling a missing file path gracefully
+    ## ```kirana
+    ## ok = vp.load_file("missing.png")  # false; vp.has_image == false
+    ## ```
     def load_file(path: str) -> bool:
         ok = self.img_node.load_image(path)
         self.has_image = ok
         return ok
 
     ## Uploads a raw RGBA8 pixel buffer into the viewport image texture.
+    ##
+    ## Updates `self.has_image` with the upload result. Note that dimensions `(w, h)` precede
+    ## `rgba_buf`.
+    ##
     ## @param w: Frame width in pixels.
     ## @param h: Frame height in pixels.
-    ## @param rgba_buf: Byte buffer containing `w * h * 4` RGBA pixels.
+    ## @param rgba_buf: Byte buffer containing `w * h * 4` packed RGBA8 pixels.
     ## @returns `true` if the upload succeeded, `false` otherwise.
+    ## @example Uploading a color-graded RGBA8 buffer into the viewport
+    ## ```kirana
+    ## ok = vp.upload_rgba(1920, 1080, graded_rgba)
+    ## ```
+    ## @example Displaying a generated preview frame in the viewport
+    ## ```kirana
+    ## buf = generate_demo_video_frame(0, 320, 180)
+    ## vp.upload_rgba(320, 180, buf)
+    ## ```
     def upload_rgba(w: int, h: int, rgba_buf) -> bool:
         ok = self.img_node.upload_frame(rgba_buf, w, h)
         self.has_image = ok
         return ok
 
     ## Sets the detected face regions rendered on the viewport overlay strip.
-    ## @param face_list: List of face dicts with keys `"x"`, `"y"`, `"w"`, `"h"` (`0..100`), `"sharp"` (`float`), and `"eyes_open"` (`bool`).
+    ##
+    ## Each face dict must provide `"x"`, `"y"`, `"w"`, `"h"` (`0..100`), `"sharp"` (`float`),
+    ## and `"eyes_open"` (`bool`). Setting `face_list` triggers `render_hud()` reactively.
+    ##
+    ## @param face_list: List of face dicts with normalized bounds and focus/eye quality fields.
     ## @returns `self` for method chaining.
+    ## @example Highlighting two faces with different sharpness and eye states
+    ## ```kirana
+    ## vp.set_faces([
+    ##     {"x": 20, "y": 15, "w": 14, "h": 18, "sharp": 0.91, "eyes_open": true},
+    ##     {"x": 58, "y": 18, "w": 12, "h": 16, "sharp": 0.42, "eyes_open": false}
+    ## ])
+    ## ```
+    ## @example Clearing face overlays when switching to a landscape photo
+    ## ```kirana
+    ## vp.set_faces([])
+    ## ```
     def set_faces(face_list: list):
         self.faces.set(face_list)
         return self
 
-    ## Repositions the split comparison curtain when clicking along the overlay strip in split mode.
+    ## Repositions the split comparison curtain when clicking along the overlay strip.
+    ##
+    ## Active only when `self.group.split_on.get()` is `true` and `overlay_canvas.w() > 10`.
+    ## Maps pointer X to a `0..100` percentage and delegates clamping (`[5, 95]`) to `set_split()`.
+    ##
     ## @returns `none`.
+    ## @example Triggering overlay click handling in a test
+    ## ```kirana
+    ## vp.group.split_on.set(true)
+    ## vp.on_overlay_click()
+    ## ```
+    ## @example No-op behavior when split comparison is disabled
+    ## ```kirana
+    ## vp.group.split_on.set(false)
+    ## vp.on_overlay_click()  # split_pct remains unchanged
+    ## ```
     def on_overlay_click():
         if self.group.split_on.get():
             px = self.app.pointer_x() - self.overlay_canvas.x()
@@ -163,8 +372,21 @@ class ImageViewport(Element):
             if w > 10:
                 self.group.set_split((px * 100) // w)
 
-    ## Reactive effect callback applying media transforms, updating the HUD readout, and redrawing overlays.
+    ## Reactive effect callback applying media transforms, updating the HUD, and redrawing overlays.
+    ##
+    ## Pushes `(zoom, pan_x, pan_y)` to `img_node.set_media_transform()`, formats `meta_lbl`
+    ## with zoom, pan, optional split percentage, and face count, and redraws `overlay_canvas`
+    ## in normalized `0..1000` canvas space (clamping each face marker width to `>= 40`).
+    ##
     ## @returns `none`.
+    ## @example Hiding face markers while keeping face data loaded
+    ## ```kirana
+    ## vp.show_faces.set(false)  # triggers render_hud() automatically
+    ## ```
+    ## @example Invoking render_hud explicitly after manual setup
+    ## ```kirana
+    ## vp.render_hud()
+    ## ```
     def render_hud():
         z = self.group.zoom.get()
         px = self.group.pan_x.get()

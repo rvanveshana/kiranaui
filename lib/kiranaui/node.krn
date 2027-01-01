@@ -1,22 +1,49 @@
 # kirana: language=en
 ## kiranaui.node — Native UI `Node` wrapper for the KiranaUI rendering engine.
 ##
-## Wraps an FFI node ID with fluent chainable APIs for CSS styling, hover/active/focus
-## pseudo-states, text editing, image/video media frames, zoom/pan transforms, tree
-## manipulation, layout geometry inspection, scroll state, and deterministic cleanup.
+## Wraps an integer FFI node handle with fluent chainable methods for inline CSS,
+## pseudo-state styles, text editing, media frame uploads, zoom/pan transforms,
+## tree mutation, layout bounds inspection, scroll control, and callback cleanup.
 
 from kirana.ffi import call_ptr_i64_i64, call_ptr_i64_i64_i64
 from kirana.ffi import call_ptr_i64_cstr_i64, call_ptr_i64_cstr_ret, call_ptr_buf_i64
 
-## Native UI tree node managed by the KiranaUI C/Zig rendering engine.
+## Retained UI tree node managed by the native KiranaUI rendering engine.
 ##
-## Tracks child nodes, registered FFI callback IDs, and disposal hooks so that
-## `clear()` and `destroy()` release all Kirana-side handlers without leaking callbacks.
+## Tracks child `Node` wrappers, registered FFI callback IDs, and disposal hooks so
+## `clear()`, `clear_destroy()`, and `destroy()` remove Kirana-side handlers cleanly.
+##
+## @see kiranaui.app_nodes.AppBase, kiranaui.element.Element
+## @example Composing a styled container with a clickable button
+## ```kirana
+## root = app.box("display: flex; gap: 8px; padding: 12px;")
+## root.add(app.button("Save").on_click(lambda ev, nid: print("Clicked", nid)))
+## ```
+## @example Disposing a temporary subtree and recycling its native node slots
+## ```kirana
+## list_host = app.box().add(app.text("Temp item"))
+## list_host.clear_destroy()
+## ```
 class Node:
-    ## Wraps an existing native node handle ID belonging to `app_ctx`.
+    ## Wraps an existing native node ID belonging to `app_ctx`.
     ##
-    ## @param app_ctx: Owning `App` instance providing the FFI library, handle, and callback registry.
-    ## @param node_id: Positive integer node ID returned by `kui_node_create` or lookup APIs.
+    ## Normally constructed by `AppBase` factory methods or `App.find_by_test_id()`.
+    ##
+    ## @param app_ctx: Owning `App` providing `lib`, `handle`, and `registry`.
+    ## @param node_id: Positive native node ID returned by `kui_node_create` or lookup.
+    ## @see kiranaui.app_nodes.AppBase.find_by_test_id
+    ## @example Wrapping a native node handle manually
+    ## ```kirana
+    ## from kiranaui.node import Node
+    ##
+    ## wrapped = Node(app, existing_node.id)
+    ## ```
+    ## @example Comparing node IDs across lookup wrappers
+    ## ```kirana
+    ## btn = app.button("Ok").test_id("ok")
+    ## found = app.find_by_test_id("ok")
+    ## same_id = found.id == btn.id  # true
+    ## ```
     def __init__(app_ctx, node_id: int):
         self.app = app_ctx
         self.id = node_id
@@ -24,15 +51,47 @@ class Node:
         self._children = []
         self._cleanups = []
 
-    ## Registers a zero-argument cleanup callback invoked when this node's handles are released.
+    ## Registers a zero-argument cleanup callback invoked when handles are released.
     ##
-    ## @param fn: Cleanup callback executed during `release_handles()`, `clear()`, or `destroy()`.
+    ## Cleanups fire during `release_handles()`, `clear()`, `clear_destroy()`, and
+    ## `destroy()`. Used by `Element`, `Show`, and `For` to dispose reactive effects.
+    ##
+    ## @param fn: Zero-argument cleanup callback.
     ## @returns This `Node` instance for method chaining.
+    ## @see release_handles, destroy
+    ## @example Disposing a reactive effect when a node is destroyed
+    ## ```kirana
+    ## eff = app.effect(lambda: pass)
+    ## node = app.box().on_dispose(lambda: eff.dispose())
+    ## node.destroy()
+    ## ```
+    ## @example Registering multiple cleanup hooks executed in FIFO order
+    ## ```kirana
+    ## log = []
+    ## n = app.box().on_dispose(lambda: log.append(1)).on_dispose(lambda: log.append(2))
+    ## n.destroy()  # log == [1, 2]
+    ## ```
     def on_dispose(fn):
         self._cleanups.append(fn)
         return self
 
-    ## Recursively runs disposal cleanups and unregisters all FFI event callbacks for this subtree.
+    ## Recursively runs disposal hooks and unregisters FFI callbacks for this subtree.
+    ##
+    ## Does not destroy the native node itself; use `destroy()` or `clear_destroy()` to
+    ## release native memory slots as well. Idempotent on subsequent calls.
+    ##
+    ## @see on_dispose, clear, destroy
+    ## @example Releasing Kirana-side callbacks and cleanups explicitly
+    ## ```kirana
+    ## n = app.button("Go").on_click(lambda ev, nid: print(nid))
+    ## n.release_handles()
+    ## ```
+    ## @example Calling release_handles() twice safely
+    ## ```kirana
+    ## n = app.box()
+    ## n.release_handles()
+    ## n.release_handles()
+    ## ```
     def release_handles():
         for ch in self._children:
             ch.release_handles()
@@ -45,97 +104,221 @@ class Node:
                 self.app.registry.handlers.remove(cid)
         self._cb_ids.clear()
 
-    ## Sets the text label or input value of this node.
+    ## Sets the UTF-8 text label or input value of this node.
     ##
-    ## @param value: UTF-8 text string to display or assign.
+    ## @param value: UTF-8 string to display or assign.
     ## @returns This `Node` instance for method chaining.
+    ## @see get_text, placeholder
+    ## @example Updating a text node's label dynamically
+    ## ```kirana
+    ## lbl = app.text("Loading...").text("Ready")
+    ## ```
+    ## @example Clearing an input node's text with an empty string
+    ## ```kirana
+    ## inp = app.input().text("draft").text("")
+    ## ```
     def text(value: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_text", self.app.handle, self.id, value)
         return self
 
-    ## Sets the placeholder text displayed when an input or textarea node is empty.
+    ## Sets placeholder text rendered when an input or textarea node is empty.
     ##
-    ## @param value: Placeholder string.
+    ## @param value: Placeholder UTF-8 string.
     ## @returns This `Node` instance for method chaining.
+    ## @see text, flags
+    ## @example Adding a search hint to a text input
+    ## ```kirana
+    ## search = app.input().placeholder("Filter files...")
+    ## ```
+    ## @example Removing an existing placeholder with an empty string
+    ## ```kirana
+    ## search = app.input().placeholder("Hint").placeholder("")
+    ## ```
     def placeholder(value: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_placeholder", self.app.handle, self.id, value)
         return self
 
-    ## Assigns a test automation identifier (`test_id`) queryable via `App.find_by_test_id()`.
+    ## Assigns a test automation identifier queryable via `App.find_by_test_id()`.
     ##
-    ## @param tid: Unique test identifier string.
+    ## @param tid: Identifier string stored on the native node.
     ## @returns This `Node` instance for method chaining.
+    ## @see kiranaui.app_nodes.AppBase.find_by_test_id
+    ## @example Tagging a button for headless test lookup
+    ## ```kirana
+    ## btn = app.button("OK").test_id("ok-btn")
+    ## ```
+    ## @example Overwriting a node's test_id string
+    ## ```kirana
+    ## box = app.box().test_id("old-id").test_id("new-id")
+    ## ```
     def test_id(tid: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_test_id", self.app.handle, self.id, tid)
         return self
 
-    ## Sets the inline `<svg>` XML markup rendered by an SVG node.
+    ## Sets inline `<svg>` XML markup rendered by a `NODE_SVG` node.
     ##
     ## @param xml: SVG XML document string.
     ## @returns This `Node` instance for method chaining.
+    ## @see kiranaui.app_nodes.AppBase.svg
+    ## @example Updating an SVG icon node with new path geometry
+    ## ```kirana
+    ## icon = app.svg("").svg("<svg viewBox='0 0 16 16'><circle cx='8' cy='8' r='6'/></svg>")
+    ## ```
+    ## @example Clearing rendered SVG content with an empty string
+    ## ```kirana
+    ## icon = app.svg("<svg viewBox='0 0 16 16'></svg>").svg("")
+    ## ```
     def svg(xml: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_svg", self.app.handle, self.id, xml)
         return self
 
-    ## Loads a raster image file from disk into an image node.
+    ## Decodes and loads a raster image file from disk into a `NODE_IMAGE` node.
     ##
     ## @param path: Filesystem path to the image asset.
-    ## @returns `true` if the native engine successfully decoded and loaded the image, else `false`.
+    ## @returns `true` if native decoding and loading succeeded, otherwise `false`.
+    ## @see upload_frame, kiranaui.app_nodes.AppBase.image
+    ## @example Loading a PNG asset into an image node
+    ## ```kirana
+    ## img = app.image("width: 128px; height: 128px;")
+    ## ok = img.load_image("assets/logo.png")
+    ## ```
+    ## @example Checking failure when an image file does not exist
+    ## ```kirana
+    ## ok = app.image().load_image("assets/missing.png")  # false
+    ## ```
     def load_image(path: str) -> bool:
         return call_ptr_i64_cstr_i64(self.app.lib, "kui_node_load_image", self.app.handle, self.id, path) == 1
 
-    ## Uploads a raw RGBA pixel buffer frame into an image, canvas, or video node.
+    ## Uploads a raw RGBA8 pixel buffer into an image, canvas, or video node.
     ##
-    ## Calls `kui_media_prepare` with `(width, height)` before copying `rgba_buf` via `kui_media_upload_rgba`.
+    ## Calls `kui_media_prepare(handle, id, width, height)` first; returns `false` without
+    ## copying if preparation fails, else copies `rgba_buf` via `kui_media_upload_rgba`.
     ##
-    ## @param rgba_buf: Byte buffer containing `width * height * 4` packed RGBA8 bytes.
+    ## @param rgba_buf: Byte buffer containing `width * height * 4` RGBA8 bytes.
     ## @param width: Frame width in pixels.
     ## @param height: Frame height in pixels.
-    ## @returns `true` if both preparation and RGBA upload succeeded, otherwise `false`.
+    ## @returns `true` if both prepare and upload succeeded, otherwise `false`.
+    ## @see load_image, set_media_transform
+    ## @example Uploading a freshly allocated 64x64 RGBA8 buffer to a canvas
+    ## ```kirana
+    ## from kirana.buffers import bytes_alloc
+    ##
+    ## frame = bytes_alloc(64 * 64 * 4)
+    ## ok = app.canvas("width: 64px; height: 64px;").upload_frame(frame, 64, 64)
+    ## ```
+    ## @example Handling invalid zero dimensions safely (returns false)
+    ## ```kirana
+    ## from kirana.buffers import bytes_alloc
+    ##
+    ## ok = app.video().upload_frame(bytes_alloc(4), 0, 0)  # false
+    ## ```
     def upload_frame(rgba_buf, width: int, height: int) -> bool:
         if call_ptr_i64_i64_i64(self.app.lib, "kui_media_prepare", self.app.handle, self.id, width, height) != 1:
             return false
         return call_ptr_buf_i64(self.app.lib, "kui_media_upload_rgba", self.app.handle, rgba_buf) == 1
 
-    ## Sets the native viewport zoom percentage and pan offset for a media node.
+    ## Sets native viewport zoom percentage and pan offsets on a media node.
     ##
-    ## @param zoom_pct: Zoom percentage (e.g. `100` for 100%, `200` for 2x zoom).
+    ## Packs `pan_x` and `pan_y` with a `+10000` bias into `(pan_x + 10000) * 65536 + (pan_y + 10000)`,
+    ## supporting pan offsets within `[-10000, 55535]` pixels.
+    ##
+    ## @param zoom_pct: Zoom percentage integer (e.g. `100` for 1.0x, `250` for 2.5x).
     ## @param pan_x: Horizontal pan offset in pixels (default `0`).
     ## @param pan_y: Vertical pan offset in pixels (default `0`).
     ## @returns This `Node` instance for method chaining.
+    ## @see get_media_zoom, get_media_pan_x, get_media_pan_y
+    ## @example Zooming to 200% and panning negatively on an image viewport
+    ## ```kirana
+    ## img = app.image().set_media_transform(200, -40, 25)
+    ## ```
+    ## @example Resetting zoom to 100% with default zero pan offsets
+    ## ```kirana
+    ## img = app.image().set_media_transform(100)
+    ## ```
     def set_media_transform(zoom_pct: int, pan_x: int = 0, pan_y: int = 0):
         packed = (pan_x + 10000) * 65536 + (pan_y + 10000)
         call_ptr_i64_i64_i64(self.app.lib, "kui_media_set_transform", self.app.handle, self.id, zoom_pct, packed)
         return self
 
-    ## Reads the current native zoom percentage of a media node.
+    ## Reads the current zoom percentage of a media node.
     ##
-    ## @returns Current zoom percentage integer.
+    ## @returns Current zoom percentage integer (e.g. `100`).
+    ## @see set_media_transform, get_media_pan_x, get_media_pan_y
+    ## @example Querying zoom after set_media_transform
+    ## ```kirana
+    ## img = app.image().set_media_transform(175, 0, 0)
+    ## z = img.get_media_zoom()  # 175
+    ## ```
+    ## @example Checking default zoom on a newly created media node
+    ## ```kirana
+    ## z = app.image().get_media_zoom()
+    ## ```
     def get_media_zoom() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 0)
 
     ## Reads the current horizontal pan offset of a media node in pixels.
     ##
-    ## @returns Current horizontal pan offset in pixels.
+    ## @returns Signed horizontal pan offset in pixels.
+    ## @see set_media_transform, get_media_pan_y
+    ## @example Reading a negative horizontal pan offset
+    ## ```kirana
+    ## img = app.image().set_media_transform(150, -30, 10)
+    ## px = img.get_media_pan_x()  # -30
+    ## ```
+    ## @example Reading default pan X before any transform is applied
+    ## ```kirana
+    ## px = app.canvas().get_media_pan_x()  # 0
+    ## ```
     def get_media_pan_x() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 1)
 
     ## Reads the current vertical pan offset of a media node in pixels.
     ##
-    ## @returns Current vertical pan offset in pixels.
+    ## @returns Signed vertical pan offset in pixels.
+    ## @see set_media_transform, get_media_pan_x
+    ## @example Reading a positive vertical pan offset
+    ## ```kirana
+    ## img = app.image().set_media_transform(150, 0, 45)
+    ## py = img.get_media_pan_y()  # 45
+    ## ```
+    ## @example Reading default pan Y before any transform is applied
+    ## ```kirana
+    ## py = app.canvas().get_media_pan_y()  # 0
+    ## ```
     def get_media_pan_y() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 2)
 
-    ## Reads the current UTF-8 text content of this node from the native engine.
+    ## Reads the current UTF-8 text content stored on this node in the native engine.
     ##
-    ## @returns Current text string stored on the node.
+    ## @returns Current text string (or `""` if empty).
+    ## @see text, clear_text
+    ## @example Reading user-edited text inside an on_change callback
+    ## ```kirana
+    ## inp = app.input()
+    ## inp.on_change(lambda ev, nid: print(inp.get_text()))
+    ## ```
+    ## @example Reading initial text on a newly created empty input
+    ## ```kirana
+    ## empty = app.input().get_text()  # ""
+    ## ```
     def get_text() -> str:
         return call_ptr_i64_cstr_ret(self.app.lib, "kui_node_get_text", self.app.handle, self.id)
 
-    ## Applies inline CSS rules to this node's default visual state.
+    ## Applies inline CSS declarations to this node's default visual state.
     ##
-    ## @param css: Inline CSS declarations string (supports `var(--token)` theme variables).
+    ## Supports `var(--token)` theme custom properties resolved by the native engine.
+    ##
+    ## @param css: Inline CSS declarations string.
     ## @returns This `Node` instance for method chaining.
+    ## @see hover_style, active_style, focus_style
+    ## @example Styling a container using semantic theme variables
+    ## ```kirana
+    ## card = app.box().style("padding: 16px; background: var(--surface); border-radius: 8px;")
+    ## ```
+    ## @example Hiding a node dynamically via display: none
+    ## ```kirana
+    ## panel = app.box("display: flex;").style("display: none;")
+    ## ```
     def style(css: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_style", self.app.handle, self.id, css)
         return self
@@ -144,6 +327,15 @@ class Node:
     ##
     ## @param css: Inline CSS declarations string for hover state.
     ## @returns This `Node` instance for method chaining.
+    ## @see style, active_style
+    ## @example Highlighting a button background on hover
+    ## ```kirana
+    ## btn = app.button("Open").hover_style("background: var(--accent-hover);")
+    ## ```
+    ## @example Clearing hover rules with an empty string
+    ## ```kirana
+    ## btn = app.button("Plain").hover_style("")
+    ## ```
     def hover_style(css: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_hover_style", self.app.handle, self.id, css)
         return self
@@ -152,6 +344,15 @@ class Node:
     ##
     ## @param css: Inline CSS declarations string for active/pressed state.
     ## @returns This `Node` instance for method chaining.
+    ## @see style, hover_style
+    ## @example Darkening a button while pressed
+    ## ```kirana
+    ## btn = app.button("Run").active_style("background: var(--accent-active);")
+    ## ```
+    ## @example Chaining hover_style and active_style on one button
+    ## ```kirana
+    ## btn = app.button("Go").hover_style("opacity: 0.9;").active_style("opacity: 0.7;")
+    ## ```
     def active_style(css: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_active_style", self.app.handle, self.id, css)
         return self
@@ -160,38 +361,86 @@ class Node:
     ##
     ## @param css: Inline CSS declarations string for focus state.
     ## @returns This `Node` instance for method chaining.
+    ## @see style, hover_style
+    ## @example Drawing an accent border when an input receives focus
+    ## ```kirana
+    ## field = app.input().focus_style("border: 2px solid var(--accent);")
+    ## ```
+    ## @example Removing custom focus styling with an empty string
+    ## ```kirana
+    ## field = app.input().focus_style("")
+    ## ```
     def focus_style(css: str):
         call_ptr_i64_cstr_i64(self.app.lib, "kui_node_set_focus_style", self.app.handle, self.id, css)
         return self
 
-    ## Sets the numeric value of a stateful control (checkbox, toggle, radio, slider, progress).
+    ## Sets the integer value of a stateful control (checkbox, toggle, radio, slider, progress).
     ##
-    ## @param val: Integer value (`0`/`1` for booleans, or numeric position within range).
+    ## @param val: Integer value (`0`/`1` for booleans, or value within `[min_val, max_val]`).
     ## @returns This `Node` instance for method chaining.
+    ## @see get_value, set_range
+    ## @example Setting a slider position and a checkbox checked state
+    ## ```kirana
+    ## sl = app.slider(0, 100).set_value(75)
+    ## cb = app.checkbox("Enabled").set_value(1)
+    ## ```
+    ## @example Resetting a progress bar back to zero
+    ## ```kirana
+    ## bar = app.progress(100).set_value(0)
+    ## ```
     def set_value(val: int):
         call_ptr_i64_i64(self.app.lib, "kui_node_set_value", self.app.handle, self.id, val)
         return self
 
-    ## Reads the current numeric value of a stateful control node.
+    ## Reads the current integer value of a stateful control node.
     ##
-    ## @returns Current integer value stored on the node.
+    ## @returns Current integer value stored on the native node.
+    ## @see set_value
+    ## @example Reading a slider's value inside on_change
+    ## ```kirana
+    ## sl = app.slider(0, 100)
+    ## sl.on_change(lambda ev, nid: print(sl.get_value()))
+    ## ```
+    ## @example Checking initial value of an unchecked toggle (0)
+    ## ```kirana
+    ## is_on = app.toggle("Sync").get_value() == 1  # false
+    ## ```
     def get_value() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_value", self.app.handle, self.id, 0)
 
-    ## Configures the minimum and maximum integer bounds of a slider or progress node.
+    ## Configures inclusive `[min_val, max_val]` integer bounds on a slider or progress node.
     ##
     ## @param min_val: Inclusive minimum bound.
     ## @param max_val: Inclusive maximum bound.
     ## @returns This `Node` instance for method chaining.
+    ## @see set_value, kiranaui.app_nodes.AppBase.slider
+    ## @example Updating a slider's bounds dynamically
+    ## ```kirana
+    ## sl = app.slider().set_range(10, 500).set_value(100)
+    ## ```
+    ## @example Supporting negative minimum bounds for balance controls
+    ## ```kirana
+    ## bal = app.slider().set_range(-100, 100).set_value(0)
+    ## ```
     def set_range(min_val: int, max_val: int):
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_set_range", self.app.handle, self.id, min_val, max_val)
         return self
 
-    ## Configures boolean behavioral flags on an interactive input node.
+    ## Configures `disabled` and `password` masking flags on an interactive node.
     ##
-    ## @param disabled: When `true`, disables user interaction (default `false`).
-    ## @param password: When `true`, masks entered text characters (default `false`).
+    ## @param disabled: When `true`, blocks pointer/keyboard interaction (default `false`).
+    ## @param password: When `true`, masks entered characters (default `false`).
     ## @returns This `Node` instance for method chaining.
+    ## @see placeholder
+    ## @example Enabling password masking on an interactive input
+    ## ```kirana
+    ## pw = app.input().flags(false, true)
+    ## ```
+    ## @example Disabling and re-enabling a submit button
+    ## ```kirana
+    ## btn = app.button("Submit").flags(true)
+    ## btn.flags(false)
+    ## ```
     def flags(disabled: bool = false, password: bool = false):
         d = 1 if disabled else 0
         p = 1 if password else 0
@@ -200,26 +449,73 @@ class Node:
 
     ## Appends a child `Node` or `Element` (unwrapped via `.node()`) to this node.
     ##
-    ## @param child: Child `Node` or `Element` instance to append.
+    ## Records the unwrapped child in `self._children` so `clear()`, `clear_destroy()`,
+    ## and `destroy()` recursively release its handles.
+    ##
+    ## @param child: Child `Node` or `Element` to append.
     ## @returns This `Node` instance for method chaining.
+    ## @see remove, clear, clear_destroy
+    ## @example Chaining multiple child additions on a flex row
+    ## ```kirana
+    ## row = app.box("display: flex; gap: 8px;").add(app.text("Name:")).add(app.input())
+    ## ```
+    ## @example Adding an Element directly without calling .node() manually
+    ## ```kirana
+    ## from kiranaui.element import Element
+    ##
+    ## host = app.box().add(Element(app, app.text("Wrapped")))
+    ## ```
     def add(child):
         target = child.node() if type(child) != "Node" else child
         self._children.append(target)
         call_ptr_i64_i64(self.app.lib, "kui_node_append", self.app.handle, self.id, target.id)
         return self
 
-    ## Detaches a specific child `Node` or `Element` from this node's native children list.
+    ## Detaches `child` (`Node` or `Element`) from this node's native children list.
     ##
-    ## @param child: Child `Node` or `Element` to remove.
+    ## Does not destroy `child` or release its handles, allowing the child to be
+    ## re-parented or disposed separately by the caller.
+    ##
+    ## @param child: Child `Node` or `Element` to detach.
     ## @returns This `Node` instance for method chaining.
+    ## @see add, clear, destroy
+    ## @example Detaching a single child node without destroying it
+    ## ```kirana
+    ## item = app.text("Movable")
+    ## a = app.box().add(item)
+    ## a.remove(item)
+    ## b = app.box().add(item)
+    ## ```
+    ## @example Detaching an Element wrapper cleanly
+    ## ```kirana
+    ## from kiranaui.element import Element
+    ##
+    ## el = Element(app, app.text("Badge"))
+    ## host = app.box().add(el).remove(el)
+    ## ```
     def remove(child):
         target = child.node() if type(child) != "Node" else child
         call_ptr_i64_i64(self.app.lib, "kui_node_remove", self.app.handle, self.id, target.id)
         return self
 
-    ## Releases handles for all tracked child nodes and removes all children in the native engine.
+    ## Releases handles for all tracked children and detaches them in the native engine.
+    ##
+    ## Native child node slots remain allocated until destroyed (e.g. via `destroy()`);
+    ## use `clear_destroy()` when discarding dynamic lists to recycle native slots immediately.
     ##
     ## @returns This `Node` instance for method chaining.
+    ## @see clear_destroy, release_handles
+    ## @example Clearing a container before destroying tracked children individually
+    ## ```kirana
+    ## child = app.text("Old")
+    ## host = app.box().add(child)
+    ## host.clear()
+    ## child.destroy()
+    ## ```
+    ## @example Clearing an already empty container safely
+    ## ```kirana
+    ## host = app.box().clear()
+    ## ```
     def clear():
         for ch in self._children:
             ch.release_handles()
@@ -227,9 +523,22 @@ class Node:
         call_ptr_i64_i64(self.app.lib, "kui_node_clear", self.app.handle, self.id, 0)
         return self
 
-    ## Releases handles and destroys all child subtrees in the native engine so slots recycle immediately.
+    ## Releases handles and destroys all child subtrees in the native engine immediately.
+    ##
+    ## Preferred over `clear()` for dynamic lists and views so `App.live_node_count()`
+    ## stays bounded without leaking native node slots.
     ##
     ## @returns This `Node` instance for method chaining.
+    ## @see clear, destroy, kiranaui.App.live_node_count
+    ## @example Replacing all rows in a list container without leaking native nodes
+    ## ```kirana
+    ## host = app.box().add(app.text("Row 1")).add(app.text("Row 2"))
+    ## host.clear_destroy().add(app.text("Fresh row"))
+    ## ```
+    ## @example Calling clear_destroy() on an empty box safely
+    ## ```kirana
+    ## host = app.box().clear_destroy()
+    ## ```
     def clear_destroy():
         for ch in self._children:
             ch.release_handles()
@@ -237,35 +546,87 @@ class Node:
         call_ptr_i64_i64(self.app.lib, "kui_node_clear_destroy", self.app.handle, self.id, 0)
         return self
 
-    ## Releases all callbacks/cleanups for this subtree and destroys the native node.
+    ## Releases all callbacks and cleanups for this subtree and destroys the native node.
+    ##
+    ## Do not invoke further native mutator methods on this `Node` after `destroy()`.
+    ##
+    ## @see release_handles, clear_destroy
+    ## @example Destroying a standalone node and verifying live count drops
+    ## ```kirana
+    ## before = app.live_node_count()
+    ## tmp = app.text("Transient")
+    ## tmp.destroy()
+    ## after = app.live_node_count()  # after == before
+    ## ```
+    ## @example Destroying a parent box along with its registered cleanup hooks
+    ## ```kirana
+    ## cleaned = [false]
+    ## box = app.box().on_dispose(lambda: cleaned.append(true))
+    ## box.destroy()
+    ## ```
     def destroy():
         self.release_handles()
         call_ptr_i64_i64(self.app.lib, "kui_node_destroy", self.app.handle, self.id, 0)
 
-    ## Registers a click (`EVENT_CLICK`) event handler on this node.
+    ## Registers a click (`EVENT_CLICK`, code `1`) handler on this node.
     ##
-    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on click.
+    ## Callback ID is tracked in `self._cb_ids` and removed automatically on disposal.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)`.
     ## @returns This `Node` instance for method chaining.
+    ## @see on_hover, on_context_menu
+    ## @example Handling a button click to mutate a Signal
+    ## ```kirana
+    ## n = app.signal(0)
+    ## btn = app.button("+1").on_click(lambda ev, nid: n.update(lambda v: v + 1))
+    ## ```
+    ## @example Inspecting event kind and node ID inside a shared handler
+    ## ```kirana
+    ## btn = app.button("Log").on_click(lambda ev, nid: print(ev, nid))
+    ## ```
     def on_click(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 1, cid)
         return self
 
-    ## Registers a hover (`EVENT_HOVER`) event handler on this node.
+    ## Registers a hover (`EVENT_HOVER`, code `2`) handler on this node.
     ##
-    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on hover state change.
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on hover changes.
     ## @returns This `Node` instance for method chaining.
+    ## @see on_click, hover_style
+    ## @example Updating a status message when a toolbar item is hovered
+    ## ```kirana
+    ## tip = app.signal("")
+    ## btn = app.button("Help").on_hover(lambda ev, nid: tip.set("Open docs"))
+    ## ```
+    ## @example Combining hover_style with an on_hover callback
+    ## ```kirana
+    ## row = app.box().hover_style("background: var(--surface-hover);").on_hover(lambda ev, nid: pass)
+    ## ```
     def on_hover(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 2, cid)
         return self
 
-    ## Registers a value/text change (`EVENT_CHANGE`) event handler on this node.
+    ## Registers a value/text change (`EVENT_CHANGE`, code `3`) handler on this node.
     ##
-    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` whenever the node's value changes.
+    ## Fires for inputs, textareas, checkboxes, toggles, radios, and sliders.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on value change.
     ## @returns This `Node` instance for method chaining.
+    ## @see on_submit, get_text, get_value
+    ## @example Syncing a text input's contents into a reactive Signal
+    ## ```kirana
+    ## query = app.signal("")
+    ## inp = app.input().on_change(lambda ev, nid: query.set(inp.get_text()))
+    ## ```
+    ## @example Syncing a slider's numeric value into a Signal
+    ## ```kirana
+    ## level = app.signal(50)
+    ## sl = app.slider(0, 100).on_change(lambda ev, nid: level.set(sl.get_value()))
+    ## ```
     def on_change(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
@@ -274,110 +635,276 @@ class Node:
 
     ## Marks or unmarks this node as a native frameless window drag region.
     ##
-    ## @param enabled: `true` to allow dragging the OS window by clicking and dragging this node (default `true`).
+    ## @param enabled: `true` to drag the OS window from this node (default `true`).
     ## @returns This `Node` instance for method chaining.
+    ## @see kiranaui.App.set_frameless
+    ## @example Turning a custom titlebar container into a window drag handle
+    ## ```kirana
+    ## app.set_frameless(true)
+    ## titlebar = app.box("height: 36px;").drag_region()
+    ## ```
+    ## @example Disabling drag behavior on an interactive child button inside a bar
+    ## ```kirana
+    ## close_btn = app.button("X").drag_region(false)
+    ## ```
     def drag_region(enabled: bool = true):
         call_ptr_i64_i64(self.app.lib, "kui_node_set_drag_region", self.app.handle, self.id, 1 if enabled else 0)
         return self
 
-    ## Registers a context menu / right-click (`EVENT_CONTEXT_MENU`) event handler on this node.
+    ## Registers a context-menu / right-click (`EVENT_CONTEXT_MENU`, code `8`) handler.
     ##
-    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on context menu trigger.
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on right-click.
     ## @returns This `Node` instance for method chaining.
+    ## @see on_click, kiranaui.App.pointer_x, kiranaui.App.pointer_y
+    ## @example Opening a context menu at the current pointer coordinates
+    ## ```kirana
+    ## item = app.box().on_context_menu(lambda ev, nid: print(app.pointer_x(), app.pointer_y()))
+    ## ```
+    ## @example Tracking which item node was right-clicked
+    ## ```kirana
+    ## target_id = app.signal(0)
+    ## row = app.text("README.md").on_context_menu(lambda ev, nid: target_id.set(nid))
+    ## ```
     def on_context_menu(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 8, cid)
         return self
 
-    ## Cuts the selected text from an input/textarea node to the clipboard and dispatches change callbacks.
+    ## Cuts selected text from an input/textarea to the clipboard and drains callbacks.
+    ##
+    ## Invokes native text action `1` and immediately calls `registry.dispatch_all()` so
+    ## `on_change` listeners observe the updated text synchronously.
     ##
     ## @returns This `Node` instance for method chaining.
+    ## @see copy, paste, select_all
+    ## @example Selecting all text and cutting it out of an input
+    ## ```kirana
+    ## inp = app.input().text("hello").select_all().cut()
+    ## # inp.get_text() == ""
+    ## ```
+    ## @example Chaining cut() with paste() into a second input
+    ## ```kirana
+    ## dst = app.input()
+    ## app.input().text("move me").select_all().cut()
+    ## dst.paste()
+    ## ```
     def cut():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 1)
         self.app.registry.dispatch_all()
         return self
 
-    ## Copies the selected text from an input/textarea node to the clipboard.
+    ## Copies selected text from an input or textarea node to the system clipboard.
     ##
     ## @returns This `Node` instance for method chaining.
+    ## @see cut, paste, select_all
+    ## @example Copying all text from a read-only token input
+    ## ```kirana
+    ## token = app.input().text("abc-123").select_all().copy()
+    ## ```
+    ## @example Copying from one input and pasting into another
+    ## ```kirana
+    ## src = app.input().text("copy-test").select_all().copy()
+    ## dst = app.input().paste()
+    ## ```
     def copy():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 2)
         return self
 
-    ## Pastes clipboard text into an input/textarea node and dispatches change callbacks.
+    ## Pastes clipboard text into an input/textarea node and drains change callbacks.
+    ##
+    ## Invokes native text action `3` and immediately calls `registry.dispatch_all()`.
     ##
     ## @returns This `Node` instance for method chaining.
+    ## @see copy, cut, clear_text
+    ## @example Pasting clipboard contents into a destination input
+    ## ```kirana
+    ## dst = app.input().paste()
+    ## ```
+    ## @example Replacing existing input text by chaining select_all() and paste()
+    ## ```kirana
+    ## inp = app.input().text("old").select_all().paste()
+    ## ```
     def paste():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 3)
         self.app.registry.dispatch_all()
         return self
 
-    ## Selects all text inside an input/textarea node.
+    ## Selects all text inside an input or textarea node (native text action `4`).
     ##
     ## @returns This `Node` instance for method chaining.
+    ## @see copy, cut, clear_text
+    ## @example Selecting all text prior to copying
+    ## ```kirana
+    ## inp = app.input().text("select-me").select_all().copy()
+    ## ```
+    ## @example Selecting all on an empty input safely (no-op)
+    ## ```kirana
+    ## inp = app.input().select_all()
+    ## ```
     def select_all():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 4)
         return self
 
-    ## Clears all text inside an input/textarea node and dispatches change callbacks.
+    ## Clears all text inside an input/textarea node and drains change callbacks.
+    ##
+    ## Invokes native text action `5` and immediately calls `registry.dispatch_all()`.
     ##
     ## @returns This `Node` instance for method chaining.
+    ## @see text, get_text, cut
+    ## @example Resetting a search field from a Clear button
+    ## ```kirana
+    ## search = app.input().text("query")
+    ## search.clear_text()  # search.get_text() == ""
+    ## ```
+    ## @example Calling clear_text() on an already empty textarea safely
+    ## ```kirana
+    ## notes = app.textarea().clear_text()
+    ## ```
     def clear_text():
         call_ptr_i64_i64(self.app.lib, "kui_node_text_action", self.app.handle, self.id, 5)
         self.app.registry.dispatch_all()
         return self
 
-    ## Registers a submit (`EVENT_SUBMIT`, e.g. Enter key) event handler on this node.
+    ## Registers a submit (`EVENT_SUBMIT`, code `4`, e.g. Enter key) handler on this node.
     ##
-    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on submission.
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` on submit.
     ## @returns This `Node` instance for method chaining.
+    ## @see on_change, kiranaui.app_nodes.AppBase.press_enter
+    ## @example Submitting a search box when the user presses Enter
+    ## ```kirana
+    ## box = app.input().on_submit(lambda ev, nid: print("Search:", box.get_text()))
+    ## ```
+    ## @example Combining on_change and on_submit on the same input node
+    ## ```kirana
+    ## val = app.signal("")
+    ## inp = app.input().on_change(lambda e, i: val.set(inp.get_text())).on_submit(lambda e, i: print(val.peek()))
+    ## ```
     def on_submit(handler):
         cid = self.app.registry.register(handler)
         self._cb_ids.append(cid)
         call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 4, cid)
         return self
 
-    ## Returns the computed layout X coordinate of this node in logical pixels.
+    ## Returns this node's computed left-edge X coordinate in logical pixels.
     ##
-    ## @returns Left edge X coordinate after layout.
+    ## Run `app.layout()` first when querying outside an active rendered window frame.
+    ##
+    ## @returns Computed X coordinate in logical pixels (`0` before layout).
+    ## @see y, w, h, kiranaui.app_nodes.AppBase.layout
+    ## @example Inspecting X position after layout
+    ## ```kirana
+    ## child = app.box("width: 80px; height: 40px;")
+    ## app.mount(app.box("padding-left: 20px;").add(child)).layout()
+    ## left = child.x()  # 20
+    ## ```
+    ## @example Reading X before mounting or layout (returns 0)
+    ## ```kirana
+    ## unmounted_x = app.box().x()
+    ## ```
     def x() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_x", self.app.handle, self.id, 0)
 
-    ## Returns the computed layout Y coordinate of this node in logical pixels.
+    ## Returns this node's computed top-edge Y coordinate in logical pixels.
     ##
-    ## @returns Top edge Y coordinate after layout.
+    ## Run `app.layout()` first when querying outside an active rendered window frame.
+    ##
+    ## @returns Computed Y coordinate in logical pixels (`0` before layout).
+    ## @see x, w, h, kiranaui.app_nodes.AppBase.layout
+    ## @example Inspecting Y position inside a padded parent
+    ## ```kirana
+    ## child = app.box("width: 80px; height: 40px;")
+    ## app.mount(app.box("padding-top: 16px;").add(child)).layout()
+    ## top = child.y()  # 16
+    ## ```
+    ## @example Computing the vertical center of a laid-out node
+    ## ```kirana
+    ## cy = child.y() + (child.h() // 2)
+    ## ```
     def y() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_y", self.app.handle, self.id, 0)
 
-    ## Returns the computed layout width of this node in logical pixels.
+    ## Returns this node's computed layout width in logical pixels.
     ##
-    ## @returns Node width in pixels after layout.
+    ## @returns Computed width in logical pixels (`0` before layout or when `display: none`).
+    ## @see x, y, h
+    ## @example Verifying explicit CSS width after layout
+    ## ```kirana
+    ## box = app.box("width: 240px; height: 60px;")
+    ## app.mount(box).layout()
+    ## width = box.w()  # 240
+    ## ```
+    ## @example Checking width of a hidden node
+    ## ```kirana
+    ## hidden = app.box("display: none; width: 200px;")
+    ## app.mount(hidden).layout()
+    ## w = hidden.w()  # 0
+    ## ```
     def w() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_w", self.app.handle, self.id, 0)
 
-    ## Returns the computed layout height of this node in logical pixels.
+    ## Returns this node's computed layout height in logical pixels.
     ##
-    ## @returns Node height in pixels after layout.
+    ## @returns Computed height in logical pixels (`0` before layout or when `display: none`).
+    ## @see x, y, w
+    ## @example Verifying explicit CSS height after layout
+    ## ```kirana
+    ## box = app.box("width: 240px; height: 60px;")
+    ## app.mount(box).layout()
+    ## height = box.h()  # 60
+    ## ```
+    ## @example Checking bottom edge coordinate of a node
+    ## ```kirana
+    ## bottom = box.y() + box.h()
+    ## ```
     def h() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_h", self.app.handle, self.id, 0)
 
-    ## Sets the vertical scroll offset of a scroll container node.
+    ## Sets the vertical scroll offset of a `NODE_SCROLL` container in pixels.
     ##
     ## @param y: Vertical scroll offset in pixels.
     ## @returns This `Node` instance for method chaining.
+    ## @see get_scroll, kiranaui.app_nodes.AppBase.scroll
+    ## @example Scrolling a list viewport down by 120 pixels
+    ## ```kirana
+    ## sc = app.scroll("height: 200px;").set_scroll(120)
+    ## ```
+    ## @example Jumping back to the top of a scroll container
+    ## ```kirana
+    ## sc.set_scroll(0)
+    ## ```
     def set_scroll(y: int):
         call_ptr_i64_i64(self.app.lib, "kui_node_set_scroll", self.app.handle, self.id, y)
         return self
 
-    ## Reads the current vertical scroll offset of a scroll container node.
+    ## Reads the current vertical scroll offset of a `NODE_SCROLL` container in pixels.
     ##
-    ## @returns Vertical scroll offset in pixels.
+    ## @returns Current vertical scroll offset integer.
+    ## @see set_scroll, kiranaui.app_nodes.AppBase.dispatch_wheel
+    ## @example Verifying scroll offset after set_scroll()
+    ## ```kirana
+    ## sc = app.scroll("height: 200px;").set_scroll(80)
+    ## pos = sc.get_scroll()
+    ## ```
+    ## @example Reading initial scroll offset on a fresh scroll container (0)
+    ## ```kirana
+    ## pos = app.scroll().get_scroll()  # 0
+    ## ```
     def get_scroll() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_node_get_scroll", self.app.handle, self.id, 0)
 
-    ## Formats a human-readable debug string identifying this node by its native ID.
+    ## Formats a human-readable debug identifier for this node wrapper.
     ##
-    ## @returns String in the form `"Node(id=<id>)"`.
+    ## @returns String formatted as `"Node(id=<id>)"`.
+    ## @see Node.__init__
+    ## @example Printing a node handle for diagnostics
+    ## ```kirana
+    ## n = app.box()
+    ## print(str(n))  # e.g. "Node(id=1)"
+    ## ```
+    ## @example Interpolating a Node inside an f-string
+    ## ```kirana
+    ## msg = f"Created {app.text('hi')}"
+    ## ```
     def __str__() -> str:
         return f"Node(id={self.id})"

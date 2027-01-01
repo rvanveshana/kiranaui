@@ -1,17 +1,63 @@
 # kirana: language=en
 ## kiranaui.scaffolder.new_cmd — Project scaffolding command (`kiranaui new <app_name>`).
 ##
-## Generates Tier 1 (`minimal`), Tier 2 (`app`), or Tier 3 (`studio`) KiranaUI project layouts.
+## Creates Tier 1 (`minimal`), Tier 2 (`app`), or Tier 3 (`studio`) KiranaUI application
+## directory trees by rendering `.tmpl` files from the scaffolder templates root.
+##
+## @see kiranaui.scaffolder.generate_cmd
+## @see kiranaui.scaffolder.template_engine
 
 from kirana.path import path_join
 from kiranaui.scaffolder.template_engine import to_snake, to_pascal, ensure_dir, write_rendered
 
-## Creates a new KiranaUI project directory from the selected template tier.
-## @param templates_root: Directory containing `minimal/`, `app/`, `studio/`, and `schematics/` templates.
-## @param app_name: Human-readable or hyphenated project name.
-## @param template: Template tier (`"minimal"`, `"app"`, or `"studio"`).
+## Scaffolds a new KiranaUI project directory from the selected template tier.
+##
+## Normalizes `app_name` via `to_snake()` (used for the folder name and `{{snake_name}}`)
+## and `to_pascal()` (`{{PascalName}}`), preserving the original string as `{{name}}`.
+##
+## Generated layouts by `template`:
+## - `"minimal"`: flat root with `kirana.json`, `main.krn`, and `.gitignore`.
+## - `"studio"`: full `src/` tree (`config`, `models`, `services`, `stores`, `components`,
+##   `views`), `assets`, `docs`, `tests`, studio shell/store, and `src/views/workspace_view.krn`.
+## - `"app"` (default, also used for any unrecognized value): full `src/` tree with
+##   `app_store.krn`, `shell.krn`, and `home_view.krn`.
+##
+## @param templates_root: Directory containing `minimal/`, `app/`, `studio/`, and `schematics/`.
+## @param app_name: Project name in any casing (e.g., `"PhotoDesk"` or `"photo-desk"`).
+## @param template: Template tier (`"minimal"`, `"app"`, or `"studio"`; default `"app"`).
 ## @param base_dir: Parent directory under which the project folder is created (default `"."`).
-## @returns Filesystem path to the newly created project root directory.
+## @returns Filesystem path to the created project root (`path_join(base_dir, snake_name)`).
+## @warning Existing files at the destination paths are overwritten without prompting.
+## @note Raises a filesystem error if `templates_root` is missing any expected `.tmpl` file.
+## @see kiranaui.scaffolder.generate_cmd.run_generate
+## @see kiranaui.scaffolder.template_engine.write_rendered
+## @example Creating a default Tier 2 app project
+## ```kirana
+## from kiranaui.scaffolder.new_cmd import run_new_project
+##
+## root = run_new_project("lib/kiranaui/scaffolder/templates", "Invoice Desk")
+## # Creates ./invoice_desk with src/main.krn, src/views/home_view.krn, etc.
+## ```
+## @example Creating a minimal single-file prototype in a custom workspace directory
+## ```kirana
+## root = run_new_project(
+##     "lib/kiranaui/scaffolder/templates",
+##     "quick-demo",
+##     "minimal",
+##     "out/prototypes"
+## )
+## # Creates out/prototypes/quick_demo/{kirana.json, main.krn, .gitignore}
+## ```
+## @example Creating a Tier 3 studio workspace project
+## ```kirana
+## root = run_new_project(
+##     "lib/kiranaui/scaffolder/templates",
+##     "AudioStudio",
+##     "studio",
+##     "workspaces"
+## )
+## # Creates workspaces/audio_studio with src/views/workspace_view.krn
+## ```
 def run_new_project(templates_root: str, app_name: str, template: str = "app", base_dir: str = ".") -> str:
     snake = to_snake(app_name)
     pascal = to_pascal(app_name)

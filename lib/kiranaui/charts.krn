@@ -1,7 +1,7 @@
 # kirana: language=en
-## Plotly-style interactive vector charts and dashboard KPI widgets inheriting from `Element`.
+## Interactive vector chart and dashboard KPI widgets inheriting from `Element`.
 ## Provides `LineChart`, `BarChart`, `DonutChart`, `Sparkline`, and `KpiCard` with hover
-## crosshairs, floating dark tooltips, click selection, Area/Line toggling, and slice inspection.
+## crosshairs, floating dark tooltips, click selection, Area/Line toggling, and slice focus.
 
 from kiranaui.element import Element
 from kiranaui.layout import Column, Row, Card, merge_css
@@ -47,8 +47,41 @@ def _nearest_bar_index(canvas_node, px: int, count: int) -> int:
     return idx
 
 ## Interactive vector line/area chart with hover crosshairs, zoom toggle, and click selection.
+##
+## Wraps a vector canvas inside a `Card` with Area/Line mode toggle, Zoom/Reset button, and
+## live value readout badge. Exposes reactive signals `self.filled_sig`, `self.hover_idx`,
+## `self.selected_idx`, and `self.zoomed`. Pointer X coordinates map onto the normalized
+## `0..1000` plot span (`pad_l=90`, `span=875`) using nearest-point rounding.
+##
+## Test IDs: `"line-chart-readout"`, `"line-chart-mode"`, `"line-chart-zoom"`, and
+## `"line-chart-canvas"`.
+##
+## @note When `zoomed` is enabled on a series with more than 3 points, `active_slice()` slices
+## to the second half (`len // 2 .. end`), and `on_select` receives indices relative to that slice.
+## @see build_line_cmds
+## @see BarChart
+## @example Static area chart with click selection callback
+## ```kirana
+## chart = LineChart(
+##     app, "Requests / min",
+##     ["09:00", "10:00", "11:00", "12:00"],
+##     [120, 185, 160, 240],
+##     "#6366f1", true, 220, "",
+##     lambda idx, lbl, val: inspect_bucket(idx, lbl, val)
+## )
+## ```
+## @example Reactive Signal-backed line chart in line-only mode
+## ```kirana
+## labels_sig = app.signal(["Mon", "Tue", "Wed", "Thu"])
+## vals_sig = app.signal([42, 58, 51, 79])
+## chart = LineChart(app, "Latency (ms)", labels_sig, vals_sig, "#10b981", false, 200)
+## ```
 class LineChart(Element):
-    ## Initializes a `LineChart` card with Area/Line mode toggle, zoom button, and live readout badge.
+    ## Initializes a `LineChart` card with Area/Line mode toggle, zoom button, and readout badge.
+    ##
+    ## Subscribes to `labels_src`, `values_src`, and internal interaction signals via
+    ## `track_effect(redraw)` so any data or pointer state change updates the canvas SVG stream.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed in the card header.
     ## @param labels_src: List or reactive `Signal`/`Computed` of X-axis category labels.
@@ -58,6 +91,19 @@ class LineChart(Element):
     ## @param height: Canvas height in pixels (default `220`).
     ## @param css: Optional extra CSS merged into the outer card container.
     ## @param on_select: Optional callback `(index, label, value)` invoked on canvas click.
+    ## @returns New `LineChart` instance.
+    ## @example Line chart with default styling
+    ## ```kirana
+    ## lc = LineChart(app, "CPU %", ["t1", "t2", "t3"], [30, 55, 48])
+    ## ```
+    ## @example Reactive chart with custom height and selection handler
+    ## ```kirana
+    ## lc = LineChart(
+    ##     app, "Throughput", days_sig, tps_sig,
+    ##     "#38bdf8", false, 260, "flex: 1;",
+    ##     lambda i, l, v: selected_day.set(l)
+    ## )
+    ## ```
     def __init__(app, title: str, labels_src, values_src, color: str = "#6366f1", filled: bool = true, height: int = 220, css: str = "", on_select = none):
         self._labels = labels_src
         self._values = values_src
@@ -86,8 +132,23 @@ class LineChart(Element):
         self.add(self._canvas)
         self.track_effect(lambda: self.redraw())
 
-    ## Returns the currently visible `[labels, values]` slice, halving to the latest points when zoomed.
+    ## Returns the visible `[labels, values]` slice, halving to the latest points when zoomed.
+    ##
+    ## When `self.zoomed.get()` is `true` and the value list has more than 3 points, copies
+    ## elements from index `len // 2` through the end. Otherwise returns the full lists as-is.
+    ##
     ## @returns Two-element list `[labels, values]` for the active view window.
+    ## @example Inspecting the visible slice before and after zoom
+    ## ```kirana
+    ## full_pair = chart.active_slice()
+    ## chart.zoomed.set(true)
+    ## half_pair = chart.active_slice()
+    ## ```
+    ## @example Guarding against short series (<= 3 points stay unzoomed)
+    ## ```kirana
+    ## chart.zoomed.set(true)
+    ## pair = chart.active_slice()  # unchanged when length <= 3
+    ## ```
     def active_slice():
         raw_l = _read_val(self._labels)
         raw_v = _read_val(self._values)
@@ -105,7 +166,22 @@ class LineChart(Element):
         return [raw_l, raw_v]
 
     ## Formats the header readout badge text for the hovered or selected data point.
+    ##
+    ## Checks `hover_idx` first and falls back to `selected_idx`. Missing labels fall back to
+    ## `"#{idx}"`. Returns `"Interactive"` when neither index points to a valid element.
+    ##
     ## @returns Formatted `"label: value"` string, or `"Interactive"` when no point is active.
+    ## @example Reading the current badge readout in a test
+    ## ```kirana
+    ## chart.selected_idx.set(2)
+    ## label = chart.status_label()
+    ## ```
+    ## @example Idle readout when hover and selection are cleared
+    ## ```kirana
+    ## chart.hover_idx.set(-1)
+    ## chart.selected_idx.set(-1)
+    ## idle = chart.status_label()  # "Interactive"
+    ## ```
     def status_label() -> str:
         pair = self.active_slice()
         lbls = pair[0]
@@ -119,14 +195,38 @@ class LineChart(Element):
         return "Interactive"
 
     ## Updates `hover_idx` to the data point nearest the current pointer X coordinate.
+    ##
+    ## Sets `hover_idx` to `-1` when fewer than 2 points exist or canvas width is `<= 10px`.
+    ##
     ## @returns `none`.
+    ## @example Triggering hover resolution from a pointer test harness
+    ## ```kirana
+    ## chart.handle_hover()
+    ## ```
+    ## @example Clearing hover highlight explicitly
+    ## ```kirana
+    ## chart.hover_idx.set(-1)
+    ## ```
     def handle_hover():
         vals = self.active_slice()[1]
         idx = _nearest_line_index(self._canvas, self.app.pointer_x(), vals.length())
         self.hover_idx.set(idx)
 
     ## Locks selection to the clicked point and invokes the optional `on_select` callback.
+    ##
+    ## Writes the resolved index to both `selected_idx` and `hover_idx`, then invokes
+    ## `on_select(idx, label, value)` if configured and `idx` is within `active_slice()`.
+    ##
     ## @returns `none`.
+    ## @example Simulating a canvas click selection
+    ## ```kirana
+    ## chart.handle_click()
+    ## picked = chart.selected_idx.get()
+    ## ```
+    ## @example Clearing locked selection back to idle
+    ## ```kirana
+    ## chart.selected_idx.set(-1)
+    ## ```
     def handle_click():
         pair = self.active_slice()
         idx = _nearest_line_index(self._canvas, self.app.pointer_x(), pair[1].length())
@@ -137,15 +237,56 @@ class LineChart(Element):
             self._on_select(idx, lb, pair[1][idx])
 
     ## Rebuilds and submits the vector SVG command stream to the chart canvas.
+    ##
+    ## Delegates command generation to `build_line_cmds()` using the current `active_slice()`,
+    ## `filled_sig`, `hover_idx`, and `selected_idx`.
+    ##
     ## @returns `none`.
+    ## @see build_line_cmds
+    ## @example Forcing a manual redraw after mutating a plain list in place
+    ## ```kirana
+    ## values.append(310)
+    ## chart.redraw()
+    ## ```
+    ## @example Reactive redraw driven by toggling area fill mode
+    ## ```kirana
+    ## chart.filled_sig.set(false)
+    ## ```
     def redraw():
         pair = self.active_slice()
         cmds = build_line_cmds(pair[0], pair[1], self._color, self.filled_sig.get(), self.hover_idx.get(), self.selected_idx.get())
         self._canvas.svg(cmds)
 
 ## Interactive vertical bar chart with hover tooltips, active highlighting, and click selection.
+##
+## Exposes `self.hover_idx` and `self.selected_idx` signals (`-1` when idle). Pointer X maps
+## onto `0..1000` plot space (`pad_l=90`, `span=875`) divided into `count` equal bar slots.
+## Inactive bars dim to `0.55` opacity whenever a bar is hovered or selected.
+##
+## Test IDs: `"bar-chart-readout"` and `"bar-chart-canvas"`.
+##
+## @warning When `on_select` is provided, `labels_src` must have at least as many entries as
+## `values_src` because `handle_click()` indexes `lbls[idx]` directly.
+## @see build_bar_cmds
+## @see HorizontalBarChart
+## @example Quarterly revenue bar chart with selection callback
+## ```kirana
+## bars = BarChart(
+##     app, "Quarterly Revenue",
+##     ["Q1", "Q2", "Q3", "Q4"], [120, 145, 138, 190],
+##     "#10b981", 220, "", lambda i, l, v: select_quarter(l, v)
+## )
+## ```
+## @example Reactive Signal-backed bar chart
+## ```kirana
+## counts = app.signal([12, 27, 9, 41])
+## bars = BarChart(app, "Open Tickets", ["P0", "P1", "P2", "P3"], counts)
+## ```
 class BarChart(Element):
     ## Initializes a `BarChart` card with a live value badge and interactive canvas.
+    ##
+    ## Registers hover/click handlers on the canvas and binds `redraw()` via `track_effect`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed in the card header.
     ## @param labels_src: List or reactive `Signal`/`Computed` of X-axis category labels.
@@ -154,6 +295,15 @@ class BarChart(Element):
     ## @param height: Canvas height in pixels (default `220`).
     ## @param css: Optional extra CSS merged into the outer card container.
     ## @param on_select: Optional callback `(index, label, value)` invoked when a bar is clicked.
+    ## @returns New `BarChart` instance.
+    ## @example Default green bar chart
+    ## ```kirana
+    ## bc = BarChart(app, "Builds", ["Mon", "Tue", "Wed"], [14, 22, 18])
+    ## ```
+    ## @example Custom accent color and flex width
+    ## ```kirana
+    ## bc = BarChart(app, "Errors", svc_sig, err_sig, "#ef4444", 240, "flex: 1;")
+    ## ```
     def __init__(app, title: str, labels_src, values_src, color: str = "#10b981", height: int = 220, css: str = "", on_select = none):
         self._labels = labels_src
         self._values = values_src
@@ -175,7 +325,20 @@ class BarChart(Element):
         self.track_effect(lambda: self.redraw())
 
     ## Formats the header readout badge text for the hovered or selected bar.
+    ##
+    ## Prefers `hover_idx` when in bounds, falls back to `selected_idx`, and returns
+    ## `"Hover Bars"` when neither points to a valid bar.
+    ##
     ## @returns Formatted `"label: value"` string, or `"Hover Bars"` when idle.
+    ## @example Checking badge output for a selected bar
+    ## ```kirana
+    ## bars.selected_idx.set(1)
+    ## txt = bars.status_label()
+    ## ```
+    ## @example Default idle readout text
+    ## ```kirana
+    ## idle = bars.status_label()  # "Hover Bars"
+    ## ```
     def status_label() -> str:
         lbls = _read_val(self._labels)
         vals = _read_val(self._values)
@@ -188,13 +351,37 @@ class BarChart(Element):
         return "Hover Bars"
 
     ## Updates `hover_idx` to the bar slot under the current pointer X coordinate.
+    ##
+    ## Sets `hover_idx` to `-1` when `values_src` is empty or the canvas width is `<= 10px`.
+    ##
     ## @returns `none`.
+    ## @example Updating hover state in a pointer interaction test
+    ## ```kirana
+    ## bars.handle_hover()
+    ## ```
+    ## @example Resetting hover state programmatically
+    ## ```kirana
+    ## bars.hover_idx.set(-1)
+    ## ```
     def handle_hover():
         vals = _read_val(self._values)
         self.hover_idx.set(_nearest_bar_index(self._canvas, self.app.pointer_x(), vals.length()))
 
     ## Selects the clicked bar and fires `on_select(index, label, value)` if provided.
+    ##
+    ## Updates both `selected_idx` and `hover_idx` to the resolved bar slot before invoking
+    ## `on_select` when `idx` is within `[0, vals.length())`.
+    ##
     ## @returns `none`.
+    ## @example Invoking bar click selection
+    ## ```kirana
+    ## bars.handle_click()
+    ## chosen = bars.selected_idx.get()
+    ## ```
+    ## @example Clearing active bar selection
+    ## ```kirana
+    ## bars.selected_idx.set(-1)
+    ## ```
     def handle_click():
         lbls = _read_val(self._labels)
         vals = _read_val(self._values)
@@ -205,7 +392,21 @@ class BarChart(Element):
             self._on_select(idx, str(lbls[idx]), vals[idx])
 
     ## Rebuilds and submits vector bar drawing commands to the chart canvas.
+    ##
+    ## Delegates SVG generation to `build_bar_cmds()` with current labels, values, `hover_idx`,
+    ## and `selected_idx`.
+    ##
     ## @returns `none`.
+    ## @see build_bar_cmds
+    ## @example Forcing redraw after in-place list mutation
+    ## ```kirana
+    ## scores[0] = 95
+    ## bars.redraw()
+    ## ```
+    ## @example Updating a reactive Signal to trigger redraw automatically
+    ## ```kirana
+    ## counts_sig.set([10, 20, 30, 40])
+    ## ```
     def redraw():
         cmds = build_bar_cmds(_read_val(self._labels), _read_val(self._values), self._color, self.hover_idx.get(), self.selected_idx.get())
         self._canvas.svg(cmds)
@@ -222,14 +423,50 @@ def _make_donut_legend_row(app, idx: int, item, active_sig):
     return row
 
 ## Interactive donut chart with expandable slice inspection and clickable legend rows.
+##
+## Expects slices shaped as `[label, value, hex_color]`. Hovering a legend row expands the
+## corresponding arc and displays `{value}%` and `{label}` in the ring center; clicking a
+## legend row toggles selection, and clicking the canvas resets `self.active_idx` to `-1`.
+##
+## Test IDs: legend rows receive `donut-legend-{idx}`.
+##
+## @note Side legend rows are constructed once at initialization from `slices_src`, while the
+## ring canvas redraws reactively whenever `slices_src` or `active_idx` changes.
+## @see build_donut_cmds
+## @see PieChart
+## @example Traffic-source donut chart with center summary label
+## ```kirana
+## donut = DonutChart(app, "Traffic Split", [
+##     ["Direct", 45, "#6366f1"],
+##     ["Search", 35, "#10b981"],
+##     ["Referral", 20, "#f59e0b"]
+## ], "100%")
+## ```
+## @example Compact donut chart driven by a reactive Signal
+## ```kirana
+## slices_sig = app.signal([["Used", 72, "#ef4444"], ["Free", 28, "#334155"]])
+## disk = DonutChart(app, "Disk Usage", slices_sig, "72%", 160)
+## ```
 class DonutChart(Element):
-    ## Initializes a `DonutChart` card with a square vector canvas and side legend.
+    ## Initializes a `DonutChart` card with a square vector canvas and interactive side legend.
+    ##
+    ## Creates a `size x size` canvas and one hoverable/clickable legend row per initial slice.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Chart heading displayed at the top of the card.
-    ## @param slices_src: List or reactive `Signal`/`Computed` of `[label, value, hex_color]` slices.
+    ## @param slices_src: List or reactive `Signal`/`Computed` of `[label, value, hex_color]`.
     ## @param center_label: Default center text shown when no slice is highlighted.
     ## @param size: Canvas width and height in pixels (default `190`).
     ## @param css: Optional extra CSS merged into the outer card container.
+    ## @returns New `DonutChart` instance.
+    ## @example Default 190px donut chart
+    ## ```kirana
+    ## dc = DonutChart(app, "Memory", [["Heap", 60, "#6366f1"], ["Stack", 40, "#38bdf8"]], "4 GB")
+    ## ```
+    ## @example Custom-sized donut inside a flex dashboard row
+    ## ```kirana
+    ## dc = DonutChart(app, "Quota", quota_sig, "API", 150, "flex: 1;")
+    ## ```
     def __init__(app, title: str, slices_src, center_label: str = "", size: int = 190, css: str = ""):
         self._slices = slices_src
         self._center = center_label
@@ -248,19 +485,59 @@ class DonutChart(Element):
         self.track_effect(lambda: self.redraw())
 
     ## Rebuilds and renders the donut arcs and center label onto the canvas.
+    ##
+    ## Reads `slices_src` and `self.active_idx.get()`, then submits commands from
+    ## `build_donut_cmds()`. Clears the canvas (`""`) if total slice weight is `<= 0`.
+    ##
     ## @returns `none`.
+    ## @see build_donut_cmds
+    ## @example Highlighting a slice programmatically
+    ## ```kirana
+    ## donut.active_idx.set(0)
+    ## ```
+    ## @example Forcing redraw after mutating slice data in place
+    ## ```kirana
+    ## donut.redraw()
+    ## ```
     def redraw():
         cmds = build_donut_cmds(_read_val(self._slices), self._center, self.active_idx.get())
         self._canvas.svg(cmds)
 
 ## Compact axis-free vector sparkline chart for inline trend visualization.
+##
+## Renders a translucent shaded area and `2.2`-width line via `build_spark_cmds()`. Produces an
+## empty canvas when fewer than 2 data points are available.
+##
+## @see build_spark_cmds
+## @see KpiCard
+## @example Static sparkline inside a table or card footer
+## ```kirana
+## trend = Sparkline(app, [12, 19, 15, 24, 30, 28], "#10b981", 36)
+## ```
+## @example Reactive Signal-backed sparkline with custom width
+## ```kirana
+## hist = app.signal([5, 8, 12, 9, 16])
+## spark = Sparkline(app, hist, "#6366f1", 48, "width: 180px;")
+## ```
 class Sparkline(Element):
     ## Initializes a reactive `Sparkline` canvas bound to `values_src`.
+    ##
+    ## Tracks `values_src` via `track_effect` so updates automatically re-submit vector commands.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param values_src: List or reactive `Signal`/`Computed` of numeric data points.
     ## @param color: Hex accent color for the trend line and shaded area (default `"#6366f1"`).
     ## @param height: Canvas height in pixels (default `44`).
     ## @param css: Optional extra CSS merged into the canvas style.
+    ## @returns New `Sparkline` instance.
+    ## @example Default 44px indigo sparkline
+    ## ```kirana
+    ## sp = Sparkline(app, [10, 14, 13, 21, 19])
+    ## ```
+    ## @example Reactive sparkline with explicit margin
+    ## ```kirana
+    ## sp = Sparkline(app, latency_sig, "#f59e0b", 32, "margin-top: 6px;")
+    ## ```
     def __init__(app, values_src, color: str = "#6366f1", height: int = 44, css: str = ""):
         self._values = values_src
         self._color = color
@@ -269,16 +546,47 @@ class Sparkline(Element):
         self.track_effect(lambda: self.root.svg(build_spark_cmds(_read_val(self._values), self._color)))
 
 ## Dashboard KPI metric card combining a headline figure, delta badge, icon, and inline sparkline.
+##
+## Arranges three stacked rows inside a padded `Card`: muted title + 16px accent `Icon`,
+## 22px `Heading` (`value_src`) + semantic `Badge` (`delta_text`, `tone`), and a 40px `Sparkline`.
+##
+## @see Sparkline
+## @example Static KPI metric card
+## ```kirana
+## card = KpiCard(
+##     app, "Active Users", "14,280", "+8.4%",
+##     "success", "users", [110, 118, 125, 134, 142], "#10b981"
+## )
+## ```
+## @example Reactive KPI card bound to live value and trend signals
+## ```kirana
+## err_rate = app.signal("0.12%")
+## err_hist = app.signal([24, 18, 15, 14, 12])
+## card = KpiCard(app, "Error Rate", err_rate, "-0.04%", "info", "activity", err_hist, "#38bdf8")
+## ```
 class KpiCard(Element):
     ## Initializes a `KpiCard` summarizing a single metric and its recent trend.
+    ##
+    ## Both `value_src` and `spark_values` may be static values or reactive `Signal`/`Computed`
+    ## sources; the embedded `Heading` and `Sparkline` track them independently.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param title: Short metric label shown at the top of the card.
     ## @param value_src: Formatted primary metric string or reactive text source.
     ## @param delta_text: Change indicator displayed inside the status badge (e.g., `"+12.4%"`).
-    ## @param tone: Semantic badge tone (e.g., `"success"`, `"danger"`, `"info"`).
+    ## @param tone: Semantic badge tone (e.g., `"success"`, `"danger"`, `"info"`, `"muted"`).
     ## @param icon_name: Built-in icon name displayed in the card header.
     ## @param spark_values: List or reactive source of numeric points rendered in the sparkline.
     ## @param color: Accent hex color applied to the icon and sparkline (default `"#6366f1"`).
+    ## @returns New `KpiCard` instance.
+    ## @example Revenue KPI card with default indigo accent
+    ## ```kirana
+    ## rev = KpiCard(app, "MRR", "$48.2k", "+11%", "success", "trending_up", [38, 41, 44, 48])
+    ## ```
+    ## @example Alert KPI card with danger tone and reactive trend
+    ## ```kirana
+    ## p99 = KpiCard(app, "p99 Latency", p99_sig, "+18ms", "danger", "clock", p99_hist, "#ef4444")
+    ## ```
     def __init__(app, title: str, value_src, delta_text: str, tone: str, icon_name: str, spark_values, color: str = "#6366f1"):
         card = Card(app, [], "gap: 10px; padding: 16px;")
         super.__init__(app, card)

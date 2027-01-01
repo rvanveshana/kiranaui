@@ -1,15 +1,38 @@
 # kirana: language=en
 ## kiranaui.layout — Declarative Flexbox, Grid, and structural layout primitives.
 ##
-## Provides `Column`, `Row`, `Grid`, `Card`, `ScrollView`, `Divider`, `Spacer`,
-## `Sidebar`, and helper utilities (`merge_css`, `append_children`) for composing
-## responsive KiranaUI node hierarchies.
-
-## Concatenates a base CSS rule string with optional extra override rules.
+## Exposes `Column`, `Row`, `Grid`, `Card`, `ScrollView`, `Divider`, `Spacer`,
+## `Sidebar`, and composition helpers (`merge_css`, `append_children`).
 ##
-## @param base: Default inline CSS rules for a component.
+## All container factories wrap `app.box()` (or `app.scroll()` for `ScrollView`),
+## merge caller CSS after built-in defaults via `merge_css()`, and attach non-`none`
+## children through `append_children()`.
+
+## Concatenates a base inline CSS string with optional caller override rules.
+##
+## When either argument is empty, returns the other string without introducing
+## leading or trailing spaces. Because KiranaUI evaluates inline declarations
+## left-to-right, properties in `extra` override matching properties in `base`.
+##
+## @param base: Default inline CSS declarations for a component.
 ## @param extra: Optional caller-supplied CSS rules appended after `base`.
-## @returns Combined CSS string separated by a space, or the non-empty string if one is empty.
+## @returns Combined CSS string separated by a single space, or the non-empty input.
+## @note Passing `""` for both arguments returns `""`.
+##
+## @example Merging default layout rules with caller overrides
+## ```kirana
+## from kiranaui.layout import merge_css
+##
+## style = merge_css("display: flex; gap: 8px;", "gap: 16px; padding: 12px;")
+## ```
+##
+## @example Handling an empty base or empty override string
+## ```kirana
+## from kiranaui.layout import merge_css
+##
+## only_base = merge_css("height: 1px; background: var(--border);", "")
+## only_extra = merge_css("", "margin: 8px 0px;")
+## ```
 def merge_css(base: str, extra: str) -> str:
     if extra == "":
         return base
@@ -17,13 +40,38 @@ def merge_css(base: str, extra: str) -> str:
         return extra
     return base + " " + extra
 
-## Appends a list of child nodes or elements to a parent container.
+## Appends a list of child `Node` or `Element` instances to a parent container.
 ##
-## Safely ignores `none` lists and `none` items within `children`.
+## Returns `node` immediately when `children` is `none`, and skips any `none`
+## entries inside `children`. This lets callers place conditional expressions
+## directly inside child lists without filtering them first.
 ##
-## @param node: Parent `Node` or `Element` supporting `.add(child)`.
-## @param children: Optional list of child `Node` or `Element` instances to attach.
-## @returns The parent `node` after attaching all non-`none` children.
+## @param node: Parent `Node` or `Element` implementing `.add(child)`.
+## @param children: Optional list of child `Node` or `Element` items to attach.
+## @returns The same `node` instance after attaching all non-`none` children.
+## @see Column, Row, Card
+##
+## @example Attaching a static list of child nodes
+## ```kirana
+## from kiranaui.layout import append_children
+## from kiranaui.feedback import Text
+##
+## container = app.box("display: flex; flex-direction: column; gap: 6px;")
+## append_children(container, [Text(app, "First"), Text(app, "Second")])
+## ```
+##
+## @example Conditional children with `none` placeholders
+## ```kirana
+## from kiranaui.layout import append_children
+## from kiranaui.feedback import Badge, Text
+##
+## show_tag = false
+## header = app.box("display: flex; flex-direction: row; gap: 8px;")
+## append_children(header, [
+##     Text(app, "Release v1.2"),
+##     Badge(app, "Beta", "warning") if show_tag else none
+## ])
+## ```
 def append_children(node, children):
     if children is none:
         return node
@@ -32,85 +80,287 @@ def append_children(node, children):
             node.add(ch)
     return node
 
-## Creates a vertical Flexbox container (`display: flex; flex-direction: column;`).
+## Creates a vertical Flexbox container node.
+##
+## Uses base CSS `"display: flex; flex-direction: column;"` merged with `css`,
+## then attaches all non-`none` entries in `children`.
 ##
 ## @param app: Active `App` instance.
-## @param children: Optional list of child nodes or elements to append.
-## @param css: Optional extra inline CSS rules merged onto the column box.
-## @returns Configured box `Node` containing `children`.
+## @param children: Optional list of child `Node` or `Element` items to append.
+## @param css: Optional extra inline CSS declarations merged onto the column box.
+## @returns Configured vertical Flexbox `Node` containing `children`.
+## @see Row, Grid, Card
+##
+## @example Vertical stack with spacing and padding
+## ```kirana
+## from kiranaui.layout import Column
+## from kiranaui.feedback import Heading, Text
+##
+## panel = Column(app, [
+##     Heading(app, "Overview", 20),
+##     Text(app, "System metrics updated every second.")
+## ], "gap: 10px; padding: 16px;")
+## ```
+##
+## @example Empty column populated dynamically later
+## ```kirana
+## from kiranaui.layout import Column
+## from kiranaui.feedback import Text
+##
+## log_col = Column(app, none, "flex: 1; gap: 4px;")
+## log_col.add(Text(app, "Boot complete"))
+## ```
 def Column(app, children = none, css: str = ""):
     return append_children(app.box(merge_css("display: flex; flex-direction: column;", css)), children)
 
-## Creates a horizontal Flexbox container with cross-axis centering
-## (`display: flex; flex-direction: row; align-items: center;`).
+## Creates a horizontal Flexbox container with vertical cross-axis centering.
+##
+## Uses base CSS `"display: flex; flex-direction: row; align-items: center;"`
+## merged with `css`, then attaches all non-`none` entries in `children`.
 ##
 ## @param app: Active `App` instance.
-## @param children: Optional list of child nodes or elements to append.
-## @param css: Optional extra inline CSS rules merged onto the row box.
-## @returns Configured box `Node` containing `children`.
+## @param children: Optional list of child `Node` or `Element` items to append.
+## @param css: Optional extra inline CSS declarations merged onto the row box.
+## @returns Configured horizontal Flexbox `Node` containing `children`.
+## @note Override `align-items` in `css` (for example `"align-items: start;"`)
+##       when children have unequal heights and should top-align.
+## @see Column, Grid
+##
+## @example Action toolbar with horizontal spacing
+## ```kirana
+## from kiranaui.layout import Row
+## from kiranaui.inputs import Button
+##
+## actions = Row(app, [
+##     Button(app, "Cancel", lambda: close(), "outline"),
+##     Button(app, "Save", lambda: save(), "primary")
+## ], "gap: 8px; justify-content: flex-end;")
+## ```
+##
+## @example Top-aligned split layout overriding cross-axis centering
+## ```kirana
+## from kiranaui.layout import Row, Column
+## from kiranaui.feedback import Text
+##
+## split = Row(app, [
+##     Column(app, [Text(app, "Left pane")], "width: 240px;"),
+##     Column(app, [Text(app, "Main content")], "flex: 1;")
+## ], "align-items: start; gap: 16px;")
+## ```
 def Row(app, children = none, css: str = ""):
     return append_children(app.box(merge_css("display: flex; flex-direction: row; align-items: center;", css)), children)
 
-## Creates a CSS Grid container with a fixed column count
-## (`display: grid; grid-template-columns: {cols};`).
+## Creates a CSS Grid container with a fixed number of equal-width columns.
+##
+## Uses base CSS `f"display: grid; grid-template-columns: {cols};"` merged with
+## `css`, then attaches all non-`none` entries in `children`.
 ##
 ## @param app: Active `App` instance.
-## @param cols: Number of equal-width columns in the grid template.
-## @param children: Optional list of child nodes or elements to append.
-## @param css: Optional extra inline CSS rules merged onto the grid box.
-## @returns Configured grid box `Node` containing `children`.
+## @param cols: Positive integer column count passed to `grid-template-columns`.
+## @param children: Optional list of child `Node` or `Element` items to append.
+## @param css: Optional extra inline CSS declarations (such as `gap` or `padding`).
+## @returns Configured CSS Grid `Node` containing `children`.
+## @see Column, Row, Card
+##
+## @example Three-column KPI card dashboard grid
+## ```kirana
+## from kiranaui.layout import Grid, Card
+## from kiranaui.feedback import Heading, Text
+##
+## stats = Grid(app, 3, [
+##     Card(app, [Text(app, "CPU"), Heading(app, "24%", 22)]),
+##     Card(app, [Text(app, "RAM"), Heading(app, "4.1 GB", 22)]),
+##     Card(app, [Text(app, "Disk"), Heading(app, "68%", 22)])
+## ], "gap: 12px;")
+## ```
+##
+## @example Two-column form layout with custom padding
+## ```kirana
+## from kiranaui.layout import Grid
+## from kiranaui.inputs import Input
+##
+## first = app.signal("")
+## last = app.signal("")
+## form_grid = Grid(app, 2, [
+##     Input(app, first, "First name"),
+##     Input(app, last, "Last name")
+## ], "gap: 10px; padding: 8px 0px;")
+## ```
 def Grid(app, cols: int, children = none, css: str = ""):
     return append_children(app.box(merge_css(f"display: grid; grid-template-columns: {cols};", css)), children)
 
-## Creates a themed vertical surface card with padding, border, and rounded corners.
+## Creates a themed vertical surface card with border, padding, and rounded corners.
 ##
-## Defaults to `display: flex; flex-direction: column; gap: 12px; padding: 18px;
-## background: var(--surface); border: 1px solid var(--border); border-radius: 12px;`.
+## Base CSS is `"display: flex; flex-direction: column; gap: 12px; padding: 18px;
+## background: var(--surface); border: 1px solid var(--border); border-radius: 12px;"`
+## merged with `css`. Attaches all non-`none` entries in `children`.
 ##
 ## @param app: Active `App` instance.
-## @param children: Optional list of child nodes or elements to append.
-## @param css: Optional extra inline CSS rules merged onto the card box.
-## @returns Configured card `Node` containing `children`.
+## @param children: Optional list of child `Node` or `Element` items to append.
+## @param css: Optional extra inline CSS overrides (for example `width` or `box-shadow`).
+## @returns Configured card box `Node` containing `children`.
+## @see Column, Divider
+##
+## @example Standard settings card with default theme surface
+## ```kirana
+## from kiranaui.layout import Card
+## from kiranaui.feedback import Heading, Text
+##
+## card = Card(app, [
+##     Heading(app, "Account", 18),
+##     Text(app, "Manage credentials and active sessions.")
+## ])
+## ```
+##
+## @example Fixed-width elevated card with custom background and padding
+## ```kirana
+## from kiranaui.layout import Card
+## from kiranaui.feedback import Text
+##
+## summary = Card(app, [
+##     Text(app, "Build #418 passed")
+## ], "width: 320px; padding: 14px; background: var(--surface-2);")
+## ```
 def Card(app, children = none, css: str = ""):
     base = "display: flex; flex-direction: column; gap: 12px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;"
     return append_children(app.box(merge_css(base, css)), children)
 
-## Creates a scrollable vertical Flexbox container
-## (`display: flex; flex-direction: column; gap: 10px; overflow: scroll;`).
+## Creates a scrollable vertical Flexbox container backed by `app.scroll()`.
+##
+## Uses base CSS `"display: flex; flex-direction: column; gap: 10px; overflow: scroll;"`
+## merged with `css`, then attaches all non-`none` entries in `children`.
 ##
 ## @param app: Active `App` instance.
-## @param children: Optional list of child nodes or elements to append.
-## @param css: Optional extra inline CSS rules merged onto the scroll container.
+## @param children: Optional list of child `Node` or `Element` items to append.
+## @param css: Optional extra inline CSS rules (typically `flex: 1;` or fixed `height`).
 ## @returns Configured scroll `Node` containing `children`.
+## @note Give the container a constrained height (such as `flex: 1;` inside a fixed
+##       parent or an explicit `height: 360px;`) so vertical scrolling activates.
+## @see Column
+##
+## @example Full-height scrollable main content area
+## ```kirana
+## from kiranaui.layout import ScrollView, Card
+## from kiranaui.feedback import Text
+##
+## feed = ScrollView(app, [
+##     Card(app, [Text(app, "Entry 1")]),
+##     Card(app, [Text(app, "Entry 2")])
+## ], "flex: 1; padding: 16px;")
+## ```
+##
+## @example Fixed-height scrollable log box with tight item spacing
+## ```kirana
+## from kiranaui.layout import ScrollView
+## from kiranaui.feedback import Text
+##
+## logs = ScrollView(app, [
+##     Text(app, "INFO  server listening on :8080"),
+##     Text(app, "INFO  health check OK")
+## ], "height: 180px; gap: 4px; padding: 10px; background: var(--surface-2);")
+## ```
 def ScrollView(app, children = none, css: str = ""):
     return append_children(app.scroll(merge_css("display: flex; flex-direction: column; gap: 10px; overflow: scroll;", css)), children)
 
-## Creates a 1px horizontal divider line styled with `background: var(--border);`.
+## Creates a 1px horizontal divider line styled with the theme border token.
+##
+## Uses base CSS `"height: 1px; background: var(--border);"` merged with `css`.
 ##
 ## @param app: Active `App` instance.
-## @param css: Optional extra inline CSS rules (e.g. margin or custom color).
+## @param css: Optional extra inline CSS overrides (for example vertical margin or color).
 ## @returns Configured divider box `Node`.
+## @see Spacer
+##
+## @example Separating sections inside a card
+## ```kirana
+## from kiranaui.layout import Card, Divider
+## from kiranaui.feedback import Text
+##
+## box = Card(app, [
+##     Text(app, "General"),
+##     Divider(app),
+##     Text(app, "Advanced")
+## ])
+## ```
+##
+## @example Divider with custom vertical spacing and accent tint
+## ```kirana
+## from kiranaui.layout import Divider
+##
+## sep = Divider(app, "margin: 8px 0px; background: var(--accent);")
+## ```
 def Divider(app, css: str = ""):
     return app.box(merge_css("height: 1px; background: var(--border);", css))
 
-## Creates an empty square spacer box with equal width and height in pixels.
+## Creates an empty square spacer box with fixed pixel dimensions.
+##
+## Emits an `app.box` styled with `f"width: {size}px; height: {size}px;"`. Useful
+## for inserting an explicit gap between two siblings without changing container `gap`.
 ##
 ## @param app: Active `App` instance.
 ## @param size: Width and height of the spacer in pixels (default `12`).
 ## @returns Empty spacer box `Node`.
+## @see Divider
+##
+## @example Default 12px spacer between vertically stacked items
+## ```kirana
+## from kiranaui.layout import Column, Spacer
+## from kiranaui.feedback import Text
+##
+## col = Column(app, [
+##     Text(app, "Section A"),
+##     Spacer(app),
+##     Text(app, "Section B")
+## ])
+## ```
+##
+## @example Larger 24px spacer before a footer action row
+## ```kirana
+## from kiranaui.layout import Column, Spacer
+## from kiranaui.inputs import Button
+##
+## form = Column(app, [
+##     Spacer(app, 24),
+##     Button(app, "Submit", lambda: submit())
+## ])
+## ```
 def Spacer(app, size: int = 12):
     return app.box(f"width: {size}px; height: {size}px;")
 
-## Creates a vertical navigation sidebar container with a right border and surface fill.
+## Creates a fixed-width vertical navigation sidebar with a surface fill and right border.
 ##
-## Defaults to `display: flex; flex-direction: column; gap: 6px; width: {width}px;
-## padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--border);`.
+## Base CSS is `f"display: flex; flex-direction: column; gap: 6px; width: {width}px;
+## padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--border);"`
+## merged with `css`. Attaches all non-`none` entries in `children`.
 ##
 ## @param app: Active `App` instance.
-## @param children: Optional list of navigation items or child elements.
+## @param children: Optional list of navigation items or child elements to append.
 ## @param width: Fixed sidebar width in pixels (default `220`).
-## @param css: Optional extra inline CSS rules merged onto the sidebar box.
+## @param css: Optional extra inline CSS overrides merged onto the sidebar box.
 ## @returns Configured sidebar box `Node` containing `children`.
+## @see Column, NavItem
+##
+## @example Standard 220px navigation sidebar with `NavItem` entries
+## ```kirana
+## from kiranaui.layout import Sidebar
+## from kiranaui.feedback import NavItem
+##
+## route = app.signal("home")
+## nav = Sidebar(app, [
+##     NavItem(app, "home", "Home", "home", route, "nav-home"),
+##     NavItem(app, "settings", "Settings", "settings", route, "nav-settings")
+## ])
+## ```
+##
+## @example Compact 180px rail with full-height override
+## ```kirana
+## from kiranaui.layout import Sidebar
+## from kiranaui.feedback import Heading
+##
+## rail = Sidebar(app, [
+##     Heading(app, "Tools", 14)
+## ], 180, "height: 100%; background: var(--surface-2);")
+## ```
 def Sidebar(app, children = none, width: int = 220, css: str = ""):
     base = f"display: flex; flex-direction: column; gap: 6px; width: {width}px; padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--border);"
     return append_children(app.box(merge_css(base, css)), children)

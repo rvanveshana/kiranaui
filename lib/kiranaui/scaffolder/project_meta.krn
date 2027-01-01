@@ -1,15 +1,54 @@
 # kirana: language=en
 ## kiranaui.scaffolder.project_meta — Dynamic `kirana.json` path and schematics discovery.
 ##
-## Reads project path overrides from `kirana.json` so schematic generators honor custom
-## folder layouts without hardcoding directory conventions.
+## Reads optional `"paths"` and `"schematics"` overrides from a project's `kirana.json`
+## manifest so code generators respect custom folder layouts instead of assuming `src/`.
+##
+## @see kiranaui.scaffolder.generate_cmd.run_generate
 
 from kirana.json import decode as json_decode
 from kirana.path import exists, path_join, read_text
 
-## Resolves project source, test, output, and schematic directories from `project_dir/kirana.json`.
+## Resolves project source, test, output, and schematic paths from `project_dir/kirana.json`.
+##
+## Starts with conventional defaults (`src="src"`, `tests="tests"`, `out="dist"`, and each
+## schematic under `src/<kind>`). If `kirana.json` is absent or its root JSON value is not
+## a dictionary, those defaults are returned unchanged.
+##
+## Override precedence when `kirana.json` contains a root object:
+## 1. `paths.src` sets `"src"` and re-roots `"views"`, `"components"`, `"services"`,
+##    `"stores"`, and `"models"` underneath that directory; `paths.tests` and `paths.out`
+##    override `"tests"` and `"out"`.
+## 2. `schematics.<key>` (for `"views"`, `"components"`, `"services"`, `"stores"`,
+##    `"models"`) overrides individual schematic targets on top of any `paths.src` root.
+##
 ## @param project_dir: Root directory of the target KiranaUI project.
-## @returns Dictionary with resolved `"src"`, `"tests"`, `"out"`, `"views"`, `"components"`, `"services"`, `"stores"`, and `"models"` paths.
+## @returns Dictionary containing string paths for `"src"`, `"tests"`, `"out"`, `"views"`,
+##   `"components"`, `"services"`, `"stores"`, and `"models"`.
+## @note All returned paths are relative to `project_dir` unless overridden with absolute
+##   paths in `kirana.json`. Malformed JSON propagates a decode error from `kirana.json`.
+## @see kiranaui.scaffolder.generate_cmd.run_generate
+## @example Resolving default paths when kirana.json is absent
+## ```kirana
+## from kiranaui.scaffolder.project_meta import resolve_project_paths
+##
+## paths = resolve_project_paths("empty_dir")
+## assert paths["views"] == "src/views"
+## assert paths["tests"] == "tests"
+## assert paths["out"] == "dist"
+## ```
+## @example Resolving a project with custom paths.src and per-schematic overrides
+## ```kirana
+## # Given kirana.json:
+## # {
+## #   "paths": {"src": "app", "tests": "spec"},
+## #   "schematics": {"views": "app/pages"}
+## # }
+## paths = resolve_project_paths("custom_project")
+## assert paths["views"] == "app/pages"
+## assert paths["components"] == "app/components"
+## assert paths["tests"] == "spec"
+## ```
 def resolve_project_paths(project_dir: str) -> dict:
     paths = {
         "src": "src",

@@ -1,5 +1,12 @@
 # kirana: language=en
-## cli.main — Thin KiranaUI Scaffolder CLI entrypoint (`new`, `generate` / `g`).
+## cli.main — KiranaUI Scaffolder CLI entrypoint (`new`, `g` / `generate`).
+##
+## Parses process arguments from `kirana.sys.argv()`, discovers the scaffolder templates
+## directory, and dispatches to `run_new_project()` or `run_generate()`. Invoked directly
+## when executing `cli/main.krn` as a script or compiled AOT binary.
+##
+## @see kiranaui.scaffolder.new_cmd.run_new_project
+## @see kiranaui.scaffolder.generate_cmd.run_generate
 
 from kirana.sys import argv
 from kirana.path import exists
@@ -27,7 +34,47 @@ def _print_help():
     print("  new <app_name> [--template minimal|app|studio] [--dir <base>]")
     print("  g | generate <view|component|service|store|model> <name> [--dir <project>]")
 
-## Entry point parsing CLI arguments and invoking `run_new_project` or `run_generate`.
+## Parses CLI arguments and executes the requested KiranaUI scaffolder command.
+##
+## Reads `kirana.sys.argv()` and handles:
+## - No arguments, `--help`, `-h`, or unknown subcommands: prints usage help and returns `none`.
+## - `new <app_name> [--template minimal|app|studio] [--dir <base>] [--templates <dir>]`:
+##   scaffolds a project (defaults: `--template app`, `--dir .`) and prints its root path.
+## - `g | generate <kind> <name> [--dir <project>] [--templates <dir>]`:
+##   generates schematic files in `--dir` (default `.`) and prints every created path.
+##
+## Template discovery checks `--templates <dir>` first when provided and existing, then
+## falls back to `lib/kiranaui/scaffolder/templates`, `../lib/kiranaui/scaffolder/templates`,
+## and `templates`.
+##
+## @returns `none`.
+## @raises str: If no templates directory can be located, or if `new` / `generate` is
+##   invoked with missing required positional arguments, or if `run_generate` rejects `kind`.
+## @note Importing this module executes `main()` at top level; call `run_new_project()` or
+##   `run_generate()` directly for programmatic embedding.
+## @see kiranaui.scaffolder.new_cmd.run_new_project
+## @see kiranaui.scaffolder.generate_cmd.run_generate
+## @example Creating a new studio project from the command line
+## ```kirana
+## # Shell invocation:
+## # kirana run cli/main.krn -- new PhotoDesk --template studio --dir workspaces
+## # Output:
+## # Created KiranaUI project (studio): workspaces/photo_desk
+## ```
+## @example Generating a service and unit test with an explicit templates path
+## ```kirana
+## # Shell invocation:
+## # kirana run cli/main.krn -- g service Billing --dir workspaces/photo_desk \
+## #     --templates lib/kiranaui/scaffolder/templates
+## # Output:
+## # Generated: workspaces/photo_desk/src/services/billing_service.krn
+## # Generated: workspaces/photo_desk/tests/billing_service_test.krn
+## ```
+## @example Printing usage help without requiring a templates directory
+## ```kirana
+## # Shell invocation:
+## # kirana run cli/main.krn -- --help
+## ```
 def main():
     args = argv()
     if args.length() < 1 or args[0] == "--help" or args[0] == "-h":

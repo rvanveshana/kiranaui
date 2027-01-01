@@ -1,24 +1,45 @@
 # kirana: language=en
-## kiranaui.feedback — Display, navigation, data presentation, and overlay feedback controls.
+## kiranaui.feedback — Typography, iconography, navigation, tables, and overlays.
 ##
-## Provides reactive typography, iconography, status indicators, navigation bars,
-## collapsible sections, data tables, modals, and toast notifications:
-## `Text`, `Heading`, `Icon`, `Badge`, `Progress`, `Alert`, `Tabs`, `NavItem`,
-## `Accordion`, `Table`, `Modal`, and `Toast`.
+## Exposes `Text`, `Heading`, `Icon`, `Badge`, `Progress`, `Alert`, `Tabs`,
+## `NavItem`, `Accordion`, `Table`, `Modal`, and `Toast`.
+##
+## Reactive widgets accept `Signal`, `Computed`, function, or closure sources,
+## bind fine-grained `app.effect()` updates, and dispose those effects via
+## `on_dispose` when removed from the UI tree.
 
 from kiranaui.reactive import read_reactive
 from kiranaui.layout import merge_css, Row, Column, Card
 from kiranaui.icons import get_icon
 
-## Creates a text node supporting either static strings or reactive text sources.
+## Creates a text node supporting either static values or reactive text sources.
 ##
-## Defaults to `font-size: 14px; color: var(--text);`. When `content` is a `Signal`,
-## `Computed`, function, or closure, an effect keeps the rendered text synchronized.
+## Base CSS is `"font-size: 14px; color: var(--text);"` merged with `css`.
+## When `type(content)` is `"Signal"`, `"Computed"`, `"function"`, or `"closure"`,
+## subscribes an `app.effect` calling `n.text(str(read_reactive(content)))` and
+## disposes it on `n.on_dispose`. Static values are converted once via `str()`.
 ##
 ## @param app: Active `App` instance.
-## @param content: Static value or reactive source (`Signal`, `Computed`, function, or closure).
-## @param css: Optional extra inline CSS rules merged onto the text node.
+## @param content: Static value or reactive source (`Signal`, `Computed`, function, closure).
+## @param css: Optional extra inline CSS overrides merged onto the text node.
 ## @returns Configured text `Node`.
+## @see Heading, Badge
+##
+## @example Static muted label with wrapping enabled
+## ```kirana
+## from kiranaui.feedback import Text
+##
+## desc = Text(app, "Changes take effect on next restart.", "color: var(--text-muted); white-space: normal;")
+## ```
+##
+## @example Reactive text bound to a signal and a derived lambda
+## ```kirana
+## from kiranaui.feedback import Text
+##
+## items = app.signal(4)
+## direct = Text(app, items)
+## formatted = Text(app, lambda: f"{items.get()} pending jobs", "font-weight: bold;")
+## ```
 def Text(app, content, css: str = ""):
     n = app.text("", merge_css("font-size: 14px; color: var(--text);", css))
     t = type(content)
@@ -29,36 +50,102 @@ def Text(app, content, css: str = ""):
         n.text(str(content))
     return n
 
-## Creates a bold heading text node with configurable font size.
+## Creates a bold heading text node with configurable pixel font size.
+##
+## Delegates directly to `Text()` with base CSS
+## `f"font-size: {size}px; font-weight: bold; color: var(--text);"` merged with `css`,
+## so reactive `Signal`, `Computed`, function, and closure sources work identically.
 ##
 ## @param app: Active `App` instance.
-## @param content: Static string or reactive source (`Signal`, `Computed`, function, or closure).
+## @param content: Static string or reactive source (`Signal`, `Computed`, function, closure).
 ## @param size: Font size in pixels (default `22`).
-## @param css: Optional extra inline CSS rules merged onto the heading node.
+## @param css: Optional extra inline CSS declarations merged onto the heading node.
 ## @returns Configured heading text `Node`.
+## @see Text
+##
+## @example Page title with default 22px bold styling
+## ```kirana
+## from kiranaui.feedback import Heading
+##
+## title = Heading(app, "Build Pipelines")
+## ```
+##
+## @example Reactive section heading with custom size and color
+## ```kirana
+## from kiranaui.feedback import Heading
+##
+## section = app.signal("Metrics")
+## hdr = Heading(app, section, 16, "color: var(--accent);")
+## ```
 def Heading(app, content, size: int = 22, css: str = ""):
     return Text(app, content, merge_css(f"font-size: {size}px; font-weight: bold; color: var(--text);", css))
 
-## Creates an SVG icon node from a built-in icon name or raw `<svg>` XML string.
+## Creates a square SVG icon node from a built-in icon key or raw `<svg>` XML.
+##
+## Resolves `name_or_svg` through `get_icon()` and applies base CSS
+## `f"width: {size}px; height: {size}px; color: {col};"` merged with `css`. When
+## `color` is `""`, defaults to `"var(--text)"`. Built-in icons use `currentColor`
+## so they render in `col`.
 ##
 ## @param app: Active `App` instance.
-## @param name_or_svg: Built-in icon name resolved via `get_icon()` or raw `<svg>...</svg>` string.
+## @param name_or_svg: Built-in icon key (resolved via `get_icon()`) or raw `<svg>` XML.
 ## @param size: Square width and height in pixels (default `18`).
-## @param color: CSS color value inherited via `currentColor` (defaults to `"var(--text)"` when empty).
-## @param css: Optional extra inline CSS rules merged onto the SVG node.
+## @param color: CSS color string (defaults to `"var(--text)"` when empty).
+## @param css: Optional extra inline CSS declarations merged onto the SVG node.
 ## @returns Configured SVG `Node`.
+## @see get_icon, IconButton
+##
+## @example Built-in status icon with semantic theme color
+## ```kirana
+## from kiranaui.feedback import Icon
+##
+## ok_ico = Icon(app, "check", 16, "var(--success)")
+## ```
+##
+## @example Custom inline SVG passed directly to `Icon`
+## ```kirana
+## from kiranaui.feedback import Icon
+##
+## dot_svg = "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='6' fill='currentColor'/></svg>"
+## dot = Icon(app, dot_svg, 12, "var(--danger)", "margin-right: 4px;")
+## ```
 def Icon(app, name_or_svg: str, size: int = 18, color: str = "", css: str = ""):
     col = color if color != "" else "var(--text)"
     xml = get_icon(name_or_svg)
     return app.svg(xml, merge_css(f"width: {size}px; height: {size}px; color: {col};", css))
 
-## Creates a pill-shaped status badge supporting static or reactive label content.
+## Creates a pill-shaped status badge supporting static or reactive content.
+##
+## Delegates to `Text()` with base CSS `"padding: 4px 10px; border-radius: 99px;
+## font-size: 12px; font-weight: bold;"` plus tone background and foreground:
+## - `"success"`: `var(--success)` / `#ffffff`
+## - `"danger"`: `var(--danger)` / `#ffffff`
+## - `"warning"`: `var(--warning)` / `#ffffff`
+## - `"info"`: `var(--info)` / `#ffffff`
+## - `"muted"`: `var(--surface-2)` / `var(--text)`
+## - `"accent"` (and any other tone): `var(--accent)` / `#ffffff`
 ##
 ## @param app: Active `App` instance.
-## @param content: Static string or reactive source (`Signal`, `Computed`, function, or closure).
-## @param tone: Semantic color tone (`"accent"`, `"success"`, `"danger"`, `"warning"`, `"info"`, or `"muted"`).
-## @param css: Optional extra inline CSS rules merged onto the badge node.
+## @param content: Static string or reactive source (`Signal`, `Computed`, function, closure).
+## @param tone: Semantic tone (`"accent"`, `"success"`, `"danger"`, `"warning"`, `"info"`, `"muted"`).
+## @param css: Optional extra inline CSS overrides merged onto the badge node.
 ## @returns Configured badge text `Node`.
+## @see Text, Alert
+##
+## @example Static release status pill
+## ```kirana
+## from kiranaui.feedback import Badge
+##
+## status = Badge(app, "Healthy", "success")
+## ```
+##
+## @example Reactive unread counter badge with muted fallback tone
+## ```kirana
+## from kiranaui.feedback import Badge
+##
+## unread = app.signal(7)
+## pill = Badge(app, lambda: f"{unread.get()} new", "muted", "font-size: 11px;")
+## ```
 def Badge(app, content, tone: str = "accent", css: str = ""):
     bg = "var(--accent)"
     if tone == "success":
@@ -75,13 +162,36 @@ def Badge(app, content, tone: str = "accent", css: str = ""):
     base = f"padding: 4px 10px; border-radius: 99px; background: {bg}; color: {col}; font-size: 12px; font-weight: bold;"
     return Text(app, content, merge_css(base, css))
 
-## Creates a horizontal progress bar supporting static or reactive integer progress values.
+## Creates a horizontal progress bar supporting static or reactive integer values.
+##
+## Uses `app.progress(max_val, ...)` with base CSS `"height: 10px;
+## background: var(--surface-2); border-radius: 5px;"` merged with `css`. When
+## `value_src` is a `Signal`, `Computed`, function, or closure, subscribes an
+## `app.effect` calling `n.set_value(int(read_reactive(value_src)))` and disposes
+## it on `n.on_dispose`.
 ##
 ## @param app: Active `App` instance.
-## @param value_src: Integer value or reactive source (`Signal`, `Computed`, function, or closure) in `[0, max_val]`.
-## @param max_val: Maximum progress value representing 100% completion (default `100`).
-## @param css: Optional extra inline CSS rules merged onto the progress node.
+## @param value_src: Static int or reactive source (`Signal`, `Computed`, function, closure).
+## @param max_val: Maximum value corresponding to 100% fill (default `100`).
+## @param css: Optional extra inline CSS overrides (for example `width` or `height`).
 ## @returns Configured progress `Node`.
+## @see Slider, ProgressDialog
+##
+## @example Reactive download progress bar
+## ```kirana
+## from kiranaui.feedback import Progress
+##
+## pct = app.signal(45)
+## bar = Progress(app, pct, 100, "width: 300px;")
+## ```
+##
+## @example Static quota meter with custom maximum value
+## ```kirana
+## from kiranaui.feedback import Progress
+##
+## used_gb = 14
+## quota = Progress(app, used_gb, 20, "height: 8px; width: 100%;")
+## ```
 def Progress(app, value_src, max_val: int = 100, css: str = ""):
     n = app.progress(max_val, merge_css("height: 10px; background: var(--surface-2); border-radius: 5px;", css))
     t = type(value_src)
@@ -92,14 +202,42 @@ def Progress(app, value_src, max_val: int = 100, css: str = ""):
         n.set_value(int(value_src))
     return n
 
-## Creates a semantic callout banner with an icon, bold title, and wrapped message text.
+## Creates a semantic callout banner with an icon, bold title, and wrapped message.
+##
+## Renders a top-aligned `Row` (`gap: 12px; padding: 12px 14px; border-radius: 10px;
+## align-items: start;`) using soft background and accent border/icon by `tone`:
+## - `"success"`: `var(--success)` / `var(--success-soft)`, icon `"check"`
+## - `"warning"`: `var(--warning)` / `var(--warning-soft)`, icon `"alert"`
+## - `"danger"`: `var(--danger)` / `var(--danger-soft)`, icon `"alert"`
+## - `"info"` (and any other tone): `var(--info)` / `var(--info-soft)`, icon `"info"`
 ##
 ## @param app: Active `App` instance.
-## @param title: Bold heading line of the alert.
-## @param message: Body message displayed below the title with line wrapping enabled.
-## @param tone: Semantic severity tone (`"info"`, `"success"`, `"warning"`, or `"danger"`).
-## @param css: Optional extra inline CSS rules merged onto the alert `Row`.
+## @param title: Bold heading line colored with the tone accent token.
+## @param message: Body text rendered below `title` with `white-space: normal;`.
+## @param tone: Semantic severity (`"info"`, `"success"`, `"warning"`, or `"danger"`).
+## @param css: Optional extra inline CSS declarations merged onto the outer `Row`.
 ## @returns Configured alert `Row` `Node`.
+## @see Badge, Toast
+##
+## @example Informational callout banner
+## ```kirana
+## from kiranaui.feedback import Alert
+##
+## notice = Alert(app, "Update Ready", "Restart the app to apply v2.1.", "info")
+## ```
+##
+## @example Danger callout with custom margin override
+## ```kirana
+## from kiranaui.feedback import Alert
+##
+## err = Alert(
+##     app,
+##     "Connection Lost",
+##     "Unable to reach the build daemon on port 9090.",
+##     "danger",
+##     "margin-top: 8px;"
+## )
+## ```
 def Alert(app, title: str, message: str, tone: str = "info", css: str = ""):
     accent = "var(--info)"
     soft = "var(--info-soft)"
@@ -136,16 +274,44 @@ def _bind_tab(app, b, k, active_sig):
     b.on_dispose(lambda: eff.dispose())
     b.on_click(lambda ev, nid: active_sig.set(k))
 
-## Creates a segmented tab bar reactively synchronized with an active tab key signal.
+## Creates a segmented tab bar reactively synchronized with an active tab signal.
 ##
-## Clicking any tab updates `active_sig` to that item's key and highlights the active
-## button with `var(--accent)`.
+## Wraps one `app.button()` per `[key, label]` pair inside a `Row` styled with
+## `"gap: 6px; padding: 4px; background: var(--surface-2); border-radius: 10px;"`
+## merged with `css`. Each button tracks `active_sig.get() == key` via an
+## `app.effect` (disposed on `b.on_dispose`), switching between active
+## (`var(--accent)` / `#ffffff`) and inactive (`transparent` / `var(--text-muted)`).
+## Clicking a button writes its key to `active_sig`.
 ##
 ## @param app: Active `App` instance.
-## @param items: List of `[key, label]` pairs defining each tab button.
+## @param items: List of `[key, label]` two-element lists defining each tab.
 ## @param active_sig: Reactive `Signal` holding the currently selected tab key.
-## @param css: Optional extra inline CSS rules merged onto the tab bar `Row`.
+## @param css: Optional extra inline CSS declarations merged onto the tab bar `Row`.
 ## @returns Configured tab bar `Row` `Node`.
+## @see NavItem
+##
+## @example Basic tab strip driving conditional view state
+## ```kirana
+## from kiranaui.feedback import Tabs
+##
+## tab = app.signal("overview")
+## bar = Tabs(app, [
+##     ["overview", "Overview"],
+##     ["logs", "Logs"],
+##     ["config", "Config"]
+## ], tab)
+## ```
+##
+## @example Tab bar with custom spacing inside a toolbar
+## ```kirana
+## from kiranaui.feedback import Tabs
+##
+## mode = app.signal("code")
+## switcher = Tabs(app, [
+##     ["code", "Code"],
+##     ["preview", "Preview"]
+## ], mode, "gap: 4px; padding: 3px;")
+## ```
 def Tabs(app, items, active_sig, css: str = ""):
     bar = Row(app, [], merge_css("gap: 6px; padding: 4px; background: var(--surface-2); border-radius: 10px;", css))
     for item in items:
@@ -156,16 +322,40 @@ def Tabs(app, items, active_sig, css: str = ""):
 
 ## Creates a clickable sidebar navigation item with icon, label, and active highlight.
 ##
-## Highlights with `var(--accent)` background and white foreground whenever
-## `active_sig.get() == key`, and sets `active_sig` to `key` on click.
+## Builds a `Row` containing a 17px `Icon` and 14px bold `Text`. Assigns
+## `row.test_id(test_id)` when `test_id` is non-empty. A reactive effect (disposed
+## on `row.on_dispose`) switches the row background to `var(--accent)` and icon/text
+## to `#ffffff` whenever `active_sig.get() == key`; otherwise renders transparent
+## with `var(--text-muted)` foreground and `var(--surface-hover)` on hover.
 ##
 ## @param app: Active `App` instance.
 ## @param key: Unique route or section key associated with this navigation item.
-## @param label: Visible text label.
-## @param icon_name: Built-in icon name (or raw SVG XML) displayed beside `label`.
-## @param active_sig: Reactive `Signal` tracking the active navigation key.
-## @param test_id: Optional `test_id` assigned to the navigation row when non-empty.
+## @param label: Visible label text.
+## @param icon_name: Built-in icon key or raw `<svg>` XML rendered beside `label`.
+## @param active_sig: Reactive `Signal` tracking the active route key.
+## @param test_id: Optional test automation identifier assigned to the row when non-empty.
 ## @returns Configured navigation item `Row` `Node`.
+## @see Sidebar, Tabs
+##
+## @example Sidebar navigation item bound to an active route signal
+## ```kirana
+## from kiranaui.feedback import NavItem
+##
+## page = app.signal("dashboard")
+## item = NavItem(app, "dashboard", "Dashboard", "home", page, "nav-dashboard")
+## ```
+##
+## @example Sidebar list combining multiple routes without explicit test IDs
+## ```kirana
+## from kiranaui.layout import Sidebar
+## from kiranaui.feedback import NavItem
+##
+## active = app.signal("tables")
+## sb = Sidebar(app, [
+##     NavItem(app, "tables", "Tables", "table", active),
+##     NavItem(app, "alerts", "Alerts", "bell", active)
+## ])
+## ```
 def NavItem(app, key: str, label: str, icon_name: str, active_sig, test_id: str = ""):
     ico = Icon(app, icon_name, 17, "var(--text-muted)")
     txt = Text(app, label, "font-size: 14px; font-weight: bold; color: var(--text-muted);")
@@ -189,17 +379,42 @@ def NavItem(app, key: str, label: str, icon_name: str, active_sig, test_id: str 
     row.on_click(lambda ev, nid: active_sig.set(key))
     return row
 
-## Creates a collapsible accordion section with a clickable header and chevron indicator.
+## Creates a collapsible accordion section with a clickable header and chevron icon.
 ##
-## Manages an internal boolean signal initialized to `initially_open` to toggle visibility
-## of `body_children` and switch between `chevron_right` and `chevron_down`.
+## Allocates an internal boolean signal initialized to `initially_open`. Clicking
+## the header flips that signal, toggling the body between vertical flex layout and
+## `display: none;` while swapping the chevron SVG between `"chevron_down"` and
+## `"chevron_right"`. The sync effect disposes via `body.on_dispose`. Outer `Column`
+## base CSS is `"border: 1px solid var(--border); border-radius: 10px;
+## background: var(--surface);"` merged with `css`.
 ##
 ## @param app: Active `App` instance.
 ## @param title: Header title text.
-## @param body_children: List of child nodes or elements revealed when expanded.
-## @param initially_open: Whether the accordion starts expanded (default `false`).
-## @param css: Optional extra inline CSS rules merged onto the outer accordion `Column`.
+## @param body_children: List of child nodes or elements shown while expanded.
+## @param initially_open: When `true`, starts expanded instead of collapsed (default `false`).
+## @param css: Optional extra inline CSS overrides merged onto the outer `Column`.
 ## @returns Configured accordion `Column` `Node`.
+## @see Card
+##
+## @example Collapsed FAQ section
+## ```kirana
+## from kiranaui.feedback import Accordion, Text
+##
+## faq = Accordion(app, "Storage Limits", [
+##     Text(app, "Local caches are pruned automatically at 2 GB.")
+## ])
+## ```
+##
+## @example Initially expanded advanced settings panel with custom width
+## ```kirana
+## from kiranaui.feedback import Accordion
+## from kiranaui.inputs import Checkbox
+##
+## verbose = app.signal(false)
+## adv = Accordion(app, "Advanced Options", [
+##     Checkbox(app, verbose, "Verbose logging")
+## ], true, "width: 420px;")
+## ```
 def Accordion(app, title: str, body_children, initially_open: bool = false, css: str = ""):
     opened = app.signal(initially_open)
     chev = Icon(app, "chevron_right", 16, "var(--text-muted)")
@@ -222,13 +437,41 @@ def Accordion(app, title: str, body_children, initially_open: bool = false, css:
     body.on_dispose(lambda: eff.dispose())
     return Column(app, [hdr, body], merge_css("border: 1px solid var(--border); border-radius: 10px; background: var(--surface);", css))
 
-## Creates a striped CSS Grid data table with a header row and alternating row backgrounds.
+## Creates a striped CSS Grid data table from static header and row lists.
+##
+## Uses `headers.length()` as the `grid-template-columns` column count for both the
+## `var(--surface-2)` header row and each data row. Body rows alternate backgrounds
+## between `var(--surface)` (even index) and `var(--surface-2)` (odd index), convert
+## cell values with `str()`, and apply `text-overflow: ellipsis;`. Outer `Column`
+## base CSS is `"border: 1px solid var(--border); border-radius: 10px;
+## overflow: hidden;"` merged with `css`.
 ##
 ## @param app: Active `App` instance.
-## @param headers: List of column header labels (also determines the grid column count).
-## @param rows: List of row lists containing cell values converted via `str()`.
-## @param css: Optional extra inline CSS rules merged onto the outer table `Column`.
+## @param headers: List of column header values (also defines the grid column count).
+## @param rows: List of row lists; each row should match `headers.length()` cells.
+## @param css: Optional extra inline CSS overrides merged onto the outer `Column`.
 ## @returns Configured table `Column` `Node`.
+## @note This component renders a static snapshot of `rows`. For sortable, filterable,
+##       or reactive datasets, use `kiranaui.table`.
+## @see Grid
+##
+## @example Service status table
+## ```kirana
+## from kiranaui.feedback import Table
+##
+## tbl = Table(app, ["Service", "Port", "Status"], [
+##     ["api", 8080, "UP"],
+##     ["worker", 8081, "UP"],
+##     ["metrics", 9090, "IDLE"]
+## ])
+## ```
+##
+## @example Empty table shell with fixed width
+## ```kirana
+## from kiranaui.feedback import Table
+##
+## empty_tbl = Table(app, ["ID", "Message"], [], "width: 480px;")
+## ```
 def Table(app, headers, rows, css: str = ""):
     cols = headers.length()
     hdr_cells = []
@@ -249,18 +492,53 @@ def Table(app, headers, rows, css: str = ""):
         r_idx = r_idx + 1
     return Column(app, body_rows, merge_css("border: 1px solid var(--border); border-radius: 10px; overflow: hidden;", css))
 
-## Creates a centered modal dialog overlay with a dark backdrop and close button.
+## Creates a centered modal dialog overlay with backdrop dimming and close button.
 ##
-## Reactively toggles between a full-window overlay (`z-index: 100`) and `display: none;`
-## based on `open_sig`. Assigns `test_id` to the backdrop and `"{test_id}-close"` to the close icon.
+## Renders a 440px `Card` inside an absolute full-viewport backdrop (`z-index: 100`,
+## `background: rgba(0, 0, 0, 0.58)`). Assigns `test_id` to the backdrop and
+## `test_id + "-close"` to the header `"x"` button, which sets `open_sig.set(false)`.
+## An `app.effect` toggles visibility between centered flex layout and `display: none;`
+## and disposes on `backdrop.on_dispose`.
 ##
 ## @param app: Active `App` instance.
 ## @param open_sig: Reactive boolean `Signal` controlling modal visibility.
-## @param title: Dialog header title text.
+## @param title: Dialog header title text (rendered at 18px via `Heading`).
 ## @param body_children: List of child nodes or elements rendered in the dialog body.
-## @param footer_children: Optional list of right-aligned action buttons rendered in the footer.
-## @param test_id: Test automation identifier for the modal backdrop (default `"modal"`).
+## @param footer_children: Optional list of right-aligned action nodes in the footer.
+## @param test_id: Test identifier for the backdrop; close button uses `"{test_id}-close"`.
 ## @returns Full-viewport modal backdrop `Column` `Node`.
+## @note Unlike `kiranaui.dialogs.ModalDialog`, clicking the backdrop does not close
+##       this modal; dismissal happens via the close button or mutating `open_sig`.
+## @see ModalDialog, ConfirmDialog
+##
+## @example Confirmation modal with footer action buttons
+## ```kirana
+## from kiranaui.feedback import Modal, Text
+## from kiranaui.inputs import Button
+##
+## show_modal = app.signal(false)
+## dlg = Modal(
+##     app,
+##     show_modal,
+##     "Reset Settings",
+##     [Text(app, "Restore all preferences to factory defaults?")],
+##     [
+##         Button(app, "Cancel", lambda: show_modal.set(false), "outline"),
+##         Button(app, "Reset", lambda: show_modal.set(false), "danger")
+##     ],
+##     "reset-modal"
+## )
+## ```
+##
+## @example Read-only info modal omitting the footer
+## ```kirana
+## from kiranaui.feedback import Modal, Text
+##
+## info_open = app.signal(true)
+## dlg = Modal(app, info_open, "Keyboard Shortcuts", [
+##     Text(app, "Ctrl+S: Save   Ctrl+P: Command Palette")
+## ])
+## ```
 def Modal(app, open_sig, title: str, body_children, footer_children = none, test_id: str = "modal"):
     close_btn = app.box("padding: 6px; border-radius: 6px; background: transparent;")
     close_btn.hover_style("background: var(--surface-hover);")
@@ -282,16 +560,43 @@ def Modal(app, open_sig, title: str, body_children, footer_children = none, test
     backdrop.on_dispose(lambda: eff.dispose())
     return backdrop
 
-## Creates a floating bottom-right toast notification banner driven by a message signal.
+## Creates a floating bottom-right toast banner driven by a message signal.
 ##
-## Displays automatically (`z-index: 120`) whenever `str(message_sig.get()) != ""`
-## and hides itself with `display: none;` when the message string is empty.
+## Anchored at `position: absolute; right: 20px; bottom: 20px; z-index: 120;`.
+## Shows automatically whenever `str(message_sig.get()) != ""` and collapses to
+## `display: none;` when empty. Tone mapping:
+## - `"success"`: `var(--success)` background with `"check"` icon
+## - `"danger"`: `var(--danger)` background with `"bell"` icon
+## - Any other tone: `var(--accent)` background with `"bell"` icon
+##
+## Both the visibility effect and the inner `Text` effect dispose via `on_dispose`.
 ##
 ## @param app: Active `App` instance.
-## @param message_sig: Reactive `Signal` holding the toast text (empty string hides the toast).
-## @param tone: Semantic color tone (`"success"`, `"danger"`, or fallback `"accent"`).
-## @param test_id: Test automation identifier assigned to the toast banner (default `"toast"`).
+## @param message_sig: Reactive `Signal` holding the toast text (`""` hides the toast).
+## @param tone: Semantic tone (`"success"`, `"danger"`, or fallback `"accent"`).
+## @param test_id: Test identifier assigned to the toast banner (default `"toast"`).
 ## @returns Configured floating toast `Row` `Node`.
+## @note Mount `Toast` near the top-level window container so absolute positioning
+##       anchors to the bottom-right corner of the viewport.
+## @see Alert, Modal
+##
+## @example Success toast shown after saving a document
+## ```kirana
+## from kiranaui.feedback import Toast
+##
+## toast_msg = app.signal("")
+## banner = Toast(app, toast_msg, "success", "save-toast")
+## toast_msg.set("Saved to disk")
+## ```
+##
+## @example Error toast cleared by setting the signal back to empty string
+## ```kirana
+## from kiranaui.feedback import Toast
+##
+## err_msg = app.signal("Network timeout")
+## banner = Toast(app, err_msg, "danger", "err-toast")
+## err_msg.set("")
+## ```
 def Toast(app, message_sig, tone: str = "success", test_id: str = "toast"):
     accent = "var(--success)" if tone == "success" else ("var(--danger)" if tone == "danger" else "var(--accent)")
     ico = Icon(app, "check" if tone == "success" else "bell", 16, "#ffffff")

@@ -1,16 +1,41 @@
 # kirana: language=en
-## kiranaui.scaffolder.template_engine — Pure-Kirana template renderer and identifier case utilities.
+## kiranaui.scaffolder.template_engine — Pure-Kirana template renderer and naming utilities.
 ##
-## Works identically on the Kirana bytecode VM and in standalone Native AOT executables.
+## Provides identifier normalization (`to_snake`, `to_pascal`), `{{key}}` template
+## interpolation (`render_template`), recursive directory creation (`ensure_dir`), and
+## file rendering (`write_rendered`). Has zero external dependencies and runs identically
+## on the Kirana bytecode VM and in standalone Native AOT binaries.
+##
+## @see kiranaui.scaffolder.new_cmd
+## @see kiranaui.scaffolder.generate_cmd
 
 from kirana.path import exists, mkdir, path_join, dirname, read_text, write_text
 
 def _is_sep(ch: str) -> bool:
     return ch == "_" or ch == "-" or ch == " " or ch == "."
 
-## Converts an arbitrary application or schematic name into `snake_case`.
-## @param raw: Input identifier string (e.g., `"PhotoDesk"` or `"photo-desk"`).
-## @returns Normalized `snake_case` identifier, defaulting to `"app"` if empty.
+## Converts an arbitrary application or schematic identifier into `snake_case`.
+##
+## Trims leading and trailing whitespace, treats `_`, `-`, space, and `.` as word
+## separators (collapsing consecutive separators into a single `_`), inserts `_` before
+## uppercase transitions, and lowercases all characters. Returns `"app"` if no
+## non-separator characters remain.
+##
+## @param raw: Input identifier string in camelCase, PascalCase, kebab-case, or spaced words.
+## @returns Normalized `snake_case` string, or `"app"` when `raw` produces an empty result.
+## @see to_pascal
+## @example Normalizing PascalCase and hyphenated names
+## ```kirana
+## from kiranaui.scaffolder.template_engine import to_snake
+##
+## assert to_snake("PhotoDesk") == "photo_desk"
+## assert to_snake("user-profile.card") == "user_profile_card"
+## ```
+## @example Handling extra whitespace and empty input fallback
+## ```kirana
+## assert to_snake("  billing   summary  ") == "billing_summary"
+## assert to_snake("   ---  ") == "app"
+## ```
 def to_snake(raw: str) -> str:
     s = raw.strip()
     out = ""
@@ -29,9 +54,27 @@ def to_snake(raw: str) -> str:
         i = i + 1
     return out if out != "" else "app"
 
-## Converts an arbitrary application or schematic name into `PascalCase`.
-## @param raw: Input identifier string (e.g., `"photo-desk"`).
-## @returns Normalized `PascalCase` identifier, defaulting to `"App"` if empty.
+## Converts an arbitrary application or schematic identifier into `PascalCase`.
+##
+## Normalizes `raw` via `to_snake(raw)` first, then strips `_` boundaries while
+## capitalizing the first character of every segment. Returns `"App"` if the normalized
+## output would otherwise be empty.
+##
+## @param raw: Input identifier string (e.g., `"photo-desk"`, `"user_store"`, `"My View"`).
+## @returns Normalized `PascalCase` string, or `"App"` for empty/separator-only input.
+## @see to_snake
+## @example Converting kebab-case and snake_case names
+## ```kirana
+## from kiranaui.scaffolder.template_engine import to_pascal
+##
+## assert to_pascal("photo-desk") == "PhotoDesk"
+## assert to_pascal("auth_token_service") == "AuthTokenService"
+## ```
+## @example Handling empty input fallback
+## ```kirana
+## assert to_pascal("") == "App"
+## assert to_pascal("  ...  ") == "App"
+## ```
 def to_pascal(raw: str) -> str:
     sn = to_snake(raw)
     out = ""
@@ -47,10 +90,31 @@ def to_pascal(raw: str) -> str:
         i = i + 1
     return out if out != "" else "App"
 
-## Replaces `{{key}}` placeholders in `tmpl` with stringified values from `vars`.
-## @param tmpl: Raw template string containing `{{key}}` placeholders.
-## @param vars: Dictionary mapping placeholder keys to replacement values.
-## @returns Rendered template string.
+## Replaces literal `{{key}}` placeholders in `tmpl` with stringified values from `vars`.
+##
+## Iterates over `vars.keys()` and replaces every occurrence of `"{{" + str(k) + "}}"`
+## with `str(vars[k])`. Placeholders not present in `vars` are preserved verbatim in the
+## returned string.
+##
+## @param tmpl: Raw template text containing `{{key}}` tokens.
+## @param vars: Dictionary mapping placeholder names to replacement values.
+## @returns Rendered string with all matching placeholders substituted.
+## @note Keys are matched strictly without inner spaces (`{{name}}`, not `{{ name }}`).
+## @see write_rendered
+## @example Substituting standard scaffolder variables
+## ```kirana
+## from kiranaui.scaffolder.template_engine import render_template
+##
+## out = render_template(
+##     "class {{PascalName}}Store:\n    name = \"{{snake_name}}\"",
+##     {"PascalName": "Order", "snake_name": "order"}
+## )
+## ```
+## @example Preserving unknown placeholders and coercing numeric values
+## ```kirana
+## out = render_template("Port={{port}}, Host={{host}}", {"port": 8080})
+## assert out == "Port=8080, Host={{host}}"
+## ```
 def render_template(tmpl: str, vars: dict) -> str:
     out = tmpl
     for k in vars.keys():
@@ -58,8 +122,30 @@ def render_template(tmpl: str, vars: dict) -> str:
         out = out.replace(token, str(vars[k]))
     return out
 
-## Recursively ensures that directory `path` and all of its parent directories exist.
-## @param path: Target directory path to create if missing.
+## Recursively creates directory `path` and any missing parent directories.
+##
+## Acts as an idempotent no-op when `path` is `""`, `"."`, or already exists on disk.
+## Otherwise walks upward via `dirname(path)` until an existing ancestor is reached,
+## creating each missing segment in top-down order.
+##
+## @param path: Target directory path to create if absent.
+## @returns `none`.
+## @note Raises a filesystem error if `mkdir` fails due to permissions or an existing
+##   regular file blocking a path component.
+## @see write_rendered
+## @example Creating nested output directories safely
+## ```kirana
+## from kiranaui.scaffolder.template_engine import ensure_dir
+##
+## ensure_dir("dist/generated/views/nested")
+## ```
+## @example Calling repeatedly on existing or current paths
+## ```kirana
+## ensure_dir(".")
+## ensure_dir("")
+## ensure_dir("src/views")
+## ensure_dir("src/views")
+## ```
 def ensure_dir(path: str):
     if path == "" or path == "." or exists(path):
         return none
@@ -69,11 +155,42 @@ def ensure_dir(path: str):
     if not exists(path):
         mkdir(path)
 
-## Renders a template file under `templates_root` and writes the output to `dst_path`.
-## @param templates_root: Root directory containing `.tmpl` files.
-## @param tmpl_rel: Relative path to the template file inside `templates_root`.
-## @param dst_path: Destination file path to write.
-## @param vars: Placeholder substitution dictionary.
+## Loads a `.tmpl` file under `templates_root`, renders it, and writes it to `dst_path`.
+##
+## Reads `path_join(templates_root, tmpl_rel)`, substitutes `vars` via `render_template()`,
+## ensures `dirname(dst_path)` exists via `ensure_dir()`, and writes the resulting text to
+## `dst_path`.
+##
+## @param templates_root: Root directory containing template subdirectories and `.tmpl` files.
+## @param tmpl_rel: Path to the source template relative to `templates_root`.
+## @param dst_path: Destination filesystem path for the rendered output file.
+## @param vars: Dictionary of `{{key}}` placeholder substitutions.
+## @returns `none`.
+## @warning Overwrites `dst_path` if a file already exists at that location.
+## @note Raises an I/O error if the source template cannot be read or `dst_path` cannot
+##   be written.
+## @see render_template
+## @see ensure_dir
+## @example Rendering a schematic view template into a project
+## ```kirana
+## from kiranaui.scaffolder.template_engine import write_rendered
+##
+## write_rendered(
+##     "lib/kiranaui/scaffolder/templates",
+##     "schematics/view.krn.tmpl",
+##     "my_app/src/views/reports_view.krn",
+##     {"snake_name": "reports", "PascalName": "Reports", "name": "Reports"}
+## )
+## ```
+## @example Writing a manifest file into a not-yet-created directory
+## ```kirana
+## write_rendered(
+##     "templates",
+##     "minimal/kirana.json.tmpl",
+##     "tmp/demo_app/kirana.json",
+##     {"snake_name": "demo_app", "PascalName": "DemoApp", "name": "Demo App"}
+## )
+## ```
 def write_rendered(templates_root: str, tmpl_rel: str, dst_path: str, vars: dict):
     src_path = path_join(templates_root, tmpl_rel)
     raw = read_text(src_path)

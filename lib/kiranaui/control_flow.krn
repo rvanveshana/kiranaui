@@ -1,28 +1,63 @@
 # kirana: language=en
-## kiranaui.control_flow — Fine-grained reactive structural control flow (`Show` and `For`).
+## kiranaui.control_flow — Reactive structural control flow (`Show` and `For`).
 ##
-## Dynamically mounts and unmounts UI subtrees in response to reactive signals or
-## computed expressions, deterministically destroying native nodes and disposing
-## `Element` lifecycles to prevent leaks.
+## Mounts and tears down UI subtrees in response to signals, computed values, or
+## reactive lambdas. Deterministically destroys replaced `Node` instances and disposes
+## replaced `Element` subtrees, and stops internal effects when the host is disposed.
 
 from kiranaui.reactive import read_reactive
 from kiranaui.layout import merge_css
 
-## Conditionally renders a reactive UI branch with deterministic cleanup.
+## Conditionally renders one of two reactive UI branches inside a flex-column host.
 ##
-## Evaluates `when_fn` inside an effect; when truthy, mounts `render_fn()`, otherwise
-## mounts `fallback_fn()` if provided. Whenever the condition updates, any previously
-## mounted `Node` is destroyed or `Element` is disposed before mounting the new branch.
+## Tracks `when_fn` inside an effect created on `app`. Whenever the condition
+## re-evaluates, any previously mounted child is removed from the host and destroyed
+## (`Node.destroy()`) or disposed (`Element.dispose()`) before mounting the next branch.
+## When the rendered child is an `Element`, `mount_lifecycle()` is called after adding
+## it to the host. Disposing the returned host node automatically disposes the effect.
 ##
-## @param app: Active `App` instance.
-## @param when_fn: Reactive condition (`Signal`, `Computed`, zero-arg function/closure, or static value).
-## @param render_fn: Zero-argument callback returning the `Node` or `Element` to show when truthy.
-## @param fallback_fn: Optional zero-argument callback returning the fallback `Node` or `Element` when falsy.
-## @param css: Optional extra inline CSS rules merged onto the flex-column host container.
-## @returns Host box `Node` whose child updates reactively.
+## @param app: Active `App` instance owning the host node and reactive effect.
+## @param when_fn: Reactive condition (`Signal`, `Computed`, zero-arg callable, or value).
+## @param render_fn: Zero-arg callback returning a `Node`, `Element`, or `none` when truthy.
+## @param fallback_fn: Optional zero-arg callback rendered when `when_fn` is falsy.
+## @param css: Optional inline CSS merged onto `"display: flex; flex-direction: column;"`.
+## @returns Host box `Node` whose single child updates whenever `when_fn` changes.
+## @note Returning `none` from `render_fn` or `fallback_fn` leaves the host empty safely.
+## @see For, kiranaui.reactive.read_reactive
+## @example Toggling between authenticated content and a fallback view
+## ```kirana
+## from kiranaui import App
+## from kiranaui.control_flow import Show
+##
+## with App("Auth", 640, 400) as app:
+##     signed_in = app.signal(false)
+##     view = Show(
+##         app,
+##         signed_in,
+##         lambda: app.text("Welcome back"),
+##         lambda: app.button("Sign in").on_click(lambda ev, nid: signed_in.set(true))
+##     )
+##     app.mount(view)
+## ```
+## @example Using a reactive lambda without a fallback and custom host CSS
+## ```kirana
+## from kiranaui import App
+## from kiranaui.control_flow import Show
+##
+## with App("Alerts", 640, 400) as app:
+##     err_msg = app.signal("")
+##     banner = Show(
+##         app,
+##         lambda: err_msg.get() != "",
+##         lambda: app.text(err_msg.peek(), "color: var(--danger);"),
+##         css = "padding: 8px;"
+##     )
+##     app.mount(banner)
+## ```
 def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     host = app.box(merge_css("display: flex; flex-direction: column;", css))
     mounted = [none]
+    ## Reconciles the host child whenever `when_fn` changes, disposing the previous branch.
     def update():
         prev = mounted[0]
         if prev is not none:
@@ -51,20 +86,52 @@ def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     host.on_dispose(lambda: eff.dispose())
     return host
 
-## Reactively renders a list of items into a vertical container with deterministic cleanup.
+## Reactively renders a list into a vertical flex host with deterministic teardown.
 ##
-## Subscribes to `each_fn` inside an effect; on each change, clears and disposes all
-## previously mounted items, then invokes `render_fn(item, idx)` for every item in the
-## list and calls `mount_lifecycle()` for `Element` children.
+## Subscribes to `each_fn` inside an `app.effect()`. On each change, clears the host,
+## destroys (`Node.destroy()`) or disposes (`Element.dispose()`) all previously mounted
+## items, then calls `render_fn(item, idx)` with 0-based `idx` for each element in the
+## collection. Items where `render_fn` returns `none` are skipped. `Element` children
+## have `mount_lifecycle()` invoked immediately after insertion. Disposing the returned
+## host node disposes the backing reactive effect.
 ##
-## @param app: Active `App` instance.
-## @param each_fn: Reactive collection (`Signal`, `Computed`, zero-arg function/closure, or list).
-## @param render_fn: Callback `(item, index)` returning a `Node`, `Element`, or `none` per item.
-## @param css: Optional extra inline CSS rules merged onto the host container (`gap: 8px;`).
-## @returns Host box `Node` whose children stay synchronized with `each_fn`.
+## @param app: Active `App` instance owning the host node and reactive effect.
+## @param each_fn: Reactive list (`Signal`, `Computed`, zero-arg callable, or static list).
+## @param render_fn: Callback `(item, idx)` returning a `Node`, `Element`, or `none`.
+## @param css: Optional inline CSS merged onto `"display: flex; flex-direction: column; gap: 8px;"`.
+## @returns Host box `Node` synchronized with `each_fn`.
+## @note Replaces the entire rendered list on each update; update the signal with a new
+##   list reference (e.g. `items.set(next_list)`) rather than mutating in place.
+## @see Show, kiranaui.reactive.read_reactive
+## @example Rendering a reactive task list from a Signal
+## ```kirana
+## from kiranaui import App
+## from kiranaui.control_flow import For
+##
+## with App("Tasks", 640, 400) as app:
+##     tasks = app.signal(["Build", "Test", "Ship"])
+##     list_view = For(app, tasks, lambda item, idx: app.text(f"{idx + 1}. {item}"))
+##     app.mount(list_view)
+## ```
+## @example Filtering items via a lambda, skipping entries, and overriding layout CSS
+## ```kirana
+## from kiranaui import App
+## from kiranaui.control_flow import For
+##
+## with App("Tags", 640, 400) as app:
+##     tags = app.signal(["zig", "", "kirana"])
+##     row = For(
+##         app,
+##         lambda: tags.get(),
+##         lambda tag, i: none if tag == "" else app.text(tag),
+##         "flex-direction: row; gap: 6px;"
+##     )
+##     app.mount(row)
+## ```
 def For(app, each_fn, render_fn, css: str = ""):
     host = app.box(merge_css("display: flex; flex-direction: column; gap: 8px;", css))
     mounted = []
+    ## Reconciles the host children whenever `each_fn` changes, disposing previous items.
     def update():
         host.clear()
         for old_node in mounted:

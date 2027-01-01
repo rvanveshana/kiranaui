@@ -1,7 +1,7 @@
 # kirana: language=en
-## Pure vector canvas command builders for extended Plotly-style charts:
+## Pure vector canvas command builders for extended charts:
 ## `HorizontalBarChart`, `StackedBarChart`, `ScatterChart`, `GaugeChart`,
-## `HeatmapChart`, and `PieChart`.
+## `HeatmapChart`, and `PieChart`, targeting KiranaUI's `0..1000` canvas space.
 
 from kiranaui.chart_draw import max_num
 
@@ -20,11 +20,26 @@ def _tooltip_box(parts, tx: int, ty: int, title_txt: str, value_txt: str, accent
     parts.append(f"text {bx + 26} {by + 104} 14 #f8fafc l {value_txt}")
 
 ## Generates semicolon-separated vector draw commands for a ranked horizontal bar chart.
-## @param labels: Sequence of row label strings rendered on the left axis.
+##
+## Uses normalized `0..1000` canvas space with `pad_l=185`, `pad_r=95`, and `pad_t=pad_b=55`
+## (`w=720`, `h=890`). Bar widths floor at `8` units. When `active` is in `[0, n)`, inactive
+## rows dim to `0.55` opacity and a clamped dark tooltip renders beside the active bar tip.
+##
+## @param labels: Sequence of row label strings rendered right-aligned on the left axis.
 ## @param values: Sequence of numeric bar lengths.
 ## @param color: Hex fill color for bars and tooltip accent.
 ## @param active: Index of the highlighted/hovered row (`-1` for none).
 ## @returns Semicolon-delimited canvas command string, or `""` when `values` is empty.
+## @see HorizontalBarChart
+## @example Ranked horizontal bars with first item highlighted
+## ```kirana
+## cmds = build_hbar_cmds(["Search", "Auth", "Sync"], [140, 82, 34], "#38bdf8", 0)
+## canvas.svg(cmds)
+## ```
+## @example Empty data boundary returning empty command string
+## ```kirana
+## cmds = build_hbar_cmds([], [], "#38bdf8", -1)  # ""
+## ```
 def build_hbar_cmds(labels, values, color: str, active: int) -> str:
     n = values.length()
     if n == 0:
@@ -64,10 +79,29 @@ def build_hbar_cmds(labels, values, color: str, active: int) -> str:
     return "; ".join(parts)
 
 ## Generates semicolon-separated vector draw commands for a multi-series stacked bar chart.
+##
+## Computes column totals across all series (treating missing indices in shorter series as
+## `0.0`), scales to `max_num(totals)`, and stacks segments upward from `base_y=855` inside
+## `x in [90, 965]`. Segments with pixel height `<= 0` are skipped. When `active` is in range,
+## non-active columns dim to `0.55` and a tooltip shows `"Total: {int(totals[active])}"`.
+##
 ## @param labels: Sequence of X-axis category labels.
 ## @param series_list: Sequence of series dicts with `"color"` and `"values"` entries.
 ## @param active: Index of the highlighted category column (`-1` for none).
 ## @returns Semicolon-delimited canvas command string, or `""` when inputs are empty.
+## @see StackedBarChart
+## @example Two-series stacked bar chart with column 1 focused
+## ```kirana
+## cmds = build_stacked_bar_cmds(["Q1", "Q2"], [
+##     {"color": "#6366f1", "values": [30, 45]},
+##     {"color": "#10b981", "values": [20, 25]}
+## ], 1)
+## canvas.svg(cmds)
+## ```
+## @example Guarding empty series input
+## ```kirana
+## cmds = build_stacked_bar_cmds(["Q1"], [], -1)  # ""
+## ```
 def build_stacked_bar_cmds(labels, series_list, active: int) -> str:
     n = labels.length()
     if n == 0 or series_list.length() == 0:
@@ -126,10 +160,29 @@ def build_stacked_bar_cmds(labels, series_list, active: int) -> str:
     return "; ".join(parts)
 
 ## Generates semicolon-separated vector draw commands for a 2D scatter or bubble chart.
+##
+## Plots points inside `x in [90, 960]` and `y in [65, 860]` scaled to `(max_x, max_y)`
+## floored at `1.0` with a 5x5 grid. Each point accepts `[x, y]` with optional `[2]=radius`
+## (default `7.0`), `[3]=color` (default `color`), and `[4]=label` (default `"Pt #{i+1}"`).
+## The active point draws X/Y crosshairs, expands radius by `+4.0`, and shows a dark tooltip.
+##
 ## @param points: Sequence of `[x, y]` or `[x, y, radius, color, label]` point tuples.
 ## @param color: Fallback hex color used when a point omits an explicit color entry.
 ## @param active: Index of the hovered point drawn with crosshairs and tooltip (`-1` for none).
 ## @returns Semicolon-delimited canvas command string, or `""` when `points` is empty.
+## @see ScatterChart
+## @example Bubble chart with custom radii, colors, and active focus
+## ```kirana
+## cmds = build_scatter_cmds(
+##     [[20, 50, 10, "#6366f1", "Alpha"], [80, 90, 14, "#10b981", "Beta"]],
+##     "#f43f5e", 1
+## )
+## canvas.svg(cmds)
+## ```
+## @example Minimal 2-element points using fallback radius and color
+## ```kirana
+## cmds = build_scatter_cmds([[5, 10], [15, 25]], "#f43f5e", -1)
+## ```
 def build_scatter_cmds(points, color: str, active: int) -> str:
     n = points.length()
     if n == 0:
@@ -183,10 +236,28 @@ def build_scatter_cmds(points, color: str, active: int) -> str:
     return "; ".join(parts)
 
 ## Generates semicolon-separated vector draw commands for a 240-degree radial gauge.
-## @param val: Current numeric gauge value.
-## @param max_v: Maximum scale value corresponding to 100% (`<= 0` renders 0%).
+##
+## Computes `pct = val / max_v` (`0.0` when `max_v <= 0`), clamped to `[0.0, 1.0]`, and sweeps
+## clockwise from `240` degrees through `360`/`0` to `120` degrees around center `(500, 560)`
+## (`ro=410`, `ri=300`). Arc fill switches at thresholds: `< 0.65` `#10b981`, `< 0.85` `#f59e0b`,
+## and `>= 0.85` `#ef4444`.
+##
+## @param val: Current numeric gauge value (values outside `[0, max_v]` clamp cleanly).
+## @param max_v: Maximum scale value corresponding to 100% (`<= 0` renders `0%`).
 ## @param label: Subtitle text rendered beneath the center percentage readout.
 ## @returns Semicolon-delimited canvas command string for track, value arc, and labels.
+## @see GaugeChart
+## @example Mid-range warning gauge at 78%
+## ```kirana
+## cmds = build_gauge_cmds(78, 100, "CPU Load")
+## canvas.svg(cmds)
+## ```
+## @example Boundary clamping on negative and over-max inputs
+## ```kirana
+## low = build_gauge_cmds(-10, 100, "Min")    # clamps to 0%
+## high = build_gauge_cmds(150, 100, "Max")   # clamps to 100%
+## zero_max = build_gauge_cmds(50, 0, "Zero") # renders 0%
+## ```
 def build_gauge_cmds(val: int, max_v: int, label: str) -> str:
     pct = 0.0 if max_v <= 0 else (float(val) / float(max_v))
     if pct < 0.0:
@@ -209,12 +280,31 @@ def build_gauge_cmds(val: int, max_v: int, label: str) -> str:
     return "; ".join(parts)
 
 ## Generates semicolon-separated vector draw commands for a 2D intensity heatmap grid.
+##
+## Draws cells inside `x in [120, 970]` and `y in [95, 960]`, normalizing values against the
+## matrix maximum floored at `1.0`. Cell colors step across 4 thresholds: `< 0.2` `#1e293b`,
+## `< 0.45` `#0e7490`, `< 0.72` `#10b981`, `>= 0.72` `#6366f1`. Active cell `(active_r, active_c)`
+## renders at `1.0` opacity vs `0.86` for other cells; short label lists fall back to `R{i}`/`C{i}`.
+##
 ## @param row_labels: Sequence of Y-axis row label strings.
 ## @param col_labels: Sequence of X-axis column label strings.
 ## @param matrix: 2D list of numeric intensity values indexed as `matrix[row][col]`.
 ## @param active_r: Row index of the hovered cell (`-1` for none).
 ## @param active_c: Column index of the hovered cell (`-1` for none).
-## @returns Semicolon-delimited canvas command string, or `""` when `matrix` is empty.
+## @returns Semicolon-delimited canvas command string, or `""` when `matrix` has 0 rows or cols.
+## @see HeatmapChart
+## @example Rendering a 2x3 intensity heatmap with cell (0, 2) focused
+## ```kirana
+## cmds = build_heatmap_cmds(
+##     ["AM", "PM"], ["Mon", "Tue", "Wed"],
+##     [[10, 45, 90], [20, 60, 30]], 0, 2
+## )
+## canvas.svg(cmds)
+## ```
+## @example Empty matrix boundary returning empty command string
+## ```kirana
+## cmds = build_heatmap_cmds([], [], [], -1, -1)  # ""
+## ```
 def build_heatmap_cmds(row_labels, col_labels, matrix, active_r: int, active_c: int) -> str:
     rows = matrix.length()
     if rows == 0:
@@ -258,9 +348,25 @@ def build_heatmap_cmds(row_labels, col_labels, matrix, active_r: int, active_c: 
     return "; ".join(parts)
 
 ## Generates semicolon-separated vector draw commands for a solid pie chart.
+##
+## Draws solid wedges (`ri=0`) centered at `(500, 500)` with a `1.2`-degree gap between slices.
+## Inactive wedges use outer radius `415`; `active_idx` pops out to radius `455`.
+##
 ## @param slices: Sequence of `[label, value, hex_color]` slice tuples.
 ## @param active_idx: Index of the popped-out active slice (`-1` for none).
 ## @returns Semicolon-delimited canvas command string, or `""` when slice total is `<= 0`.
+## @see PieChart
+## @example Solid pie chart with slice 1 popped out
+## ```kirana
+## cmds = build_pie_cmds(
+##     [["Photos", 60, "#6366f1"], ["Video", 40, "#10b981"]], 1
+## )
+## canvas.svg(cmds)
+## ```
+## @example Zero-weight slices returning empty command string
+## ```kirana
+## cmds = build_pie_cmds([["None", 0, "#64748b"]], -1)  # ""
+## ```
 def build_pie_cmds(slices, active_idx: int) -> str:
     total = 0.0
     for s in slices:

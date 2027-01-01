@@ -1,9 +1,14 @@
 # kirana: language=en
-## kiranaui.components — Unified convenience barrel re-exporting all KiranaUI widgets.
+## kiranaui.components — Unified barrel re-exporting all KiranaUI widgets and control flow.
 ##
-## Re-exports layout, input, feedback, dialog, chrome, menu, navigation, color, table,
-## media, chart, and control-flow components from a single import path. See each source
-## module for detailed `@param` reference documentation.
+## Exposes layout, input, feedback, dialog, window chrome, menu, navigation, color picker,
+## data table, chart, media, and reactive control-flow constructors from one import path.
+## Each wrapper forwards positional arguments unchanged to its canonical module symbol.
+##
+## @see kiranaui.layout
+## @see kiranaui.inputs
+## @see kiranaui.feedback
+## @see kiranaui.dialogs
 
 from kiranaui.chrome import WindowHeader as _WindowHeader
 from kiranaui.menus import (
@@ -45,234 +50,981 @@ from kiranaui.dialogs import (
 )
 from kiranaui.control_flow import Show as _Show, For as _For
 
-## Creates a vertical flex container (`kiranaui.layout.Column`).
+## Creates a vertical Flexbox container (`display: flex; flex-direction: column;`).
+## Non-`none` items in `children` are appended in order; `css` merges over base styles.
+## @param app: Active KiranaUI `App` instance.
+## @param children: Optional list of child `Node` or `Element` instances (`none` skipped).
+## @param css: Optional extra inline CSS rules merged onto the column box.
+## @returns Configured vertical box `Node`.
+## @see kiranaui.layout.Column
+## @example Standard and customized vertical stacks
+## ```kirana
+## col = Column(app, [Heading(app, "Title"), Text(app, "Body")], "gap: 12px;")
+## empty_col = Column(app, none, "flex: 1; padding: 16px;")
+## ```
 def Column(app, children = none, css: str = ""):
     return _Column(app, children, css)
 
-## Creates a horizontal flex container (`kiranaui.layout.Row`).
+## Creates a horizontal Flexbox container with cross-axis centering.
+## Uses `display: flex; flex-direction: row; align-items: center;` merged with `css`.
+## @param app: Active KiranaUI `App` instance.
+## @param children: Optional list of child `Node` or `Element` instances (`none` skipped).
+## @param css: Optional extra inline CSS rules merged onto the row box.
+## @returns Configured horizontal box `Node`.
+## @see kiranaui.layout.Row
+## @example Toolbar row and space-between header row
+## ```kirana
+## bar = Row(app, [Button(app, "Save"), Button(app, "Cancel", none, "ghost")], "gap: 8px;")
+## hdr = Row(app, [Heading(app, "Jobs", 18), Badge(app, "3")], "justify-content: space-between;")
+## ```
 def Row(app, children = none, css: str = ""):
     return _Row(app, children, css)
 
-## Creates an equal-column CSS grid container (`kiranaui.layout.Grid`).
+## Creates an equal-column CSS Grid container (`grid-template-columns: {cols}`).
+## Appends non-`none` children left-to-right, wrapping automatically after `cols` tracks.
+## @param app: Active KiranaUI `App` instance.
+## @param cols: Number of equal-width grid columns.
+## @param children: Optional list of child `Node` or `Element` instances.
+## @param css: Optional extra inline CSS rules (e.g., `gap: 12px;`).
+## @returns Configured grid box `Node`.
+## @see kiranaui.layout.Grid
+## @example Two-column card grid and four-column metric strip
+## ```kirana
+## cards = Grid(app, 2, [Card(app, [Text(app, "A")]), Card(app, [Text(app, "B")])], "gap: 14px;")
+## kpis = Grid(app, 4, none, "gap: 10px;")
+## ```
 def Grid(app, cols: int, children = none, css: str = ""):
     return _Grid(app, cols, children, css)
 
-## Creates an elevated themed surface card (`kiranaui.layout.Card`).
+## Creates a themed vertical surface card with padding, border, and 12px radius.
+## Uses `var(--surface)` background, `1px solid var(--border)`, and `gap: 12px; padding: 18px;`.
+## @param app: Active KiranaUI `App` instance.
+## @param children: Optional list of child `Node` or `Element` instances.
+## @param css: Optional extra inline CSS overrides merged onto the card box.
+## @returns Configured card box `Node`.
+## @see kiranaui.layout.Card
+## @example Default card and fixed-width elevated panel
+## ```kirana
+## info = Card(app, [Heading(app, "Status", 16), Text(app, "Healthy")])
+## box = Card(app, [Text(app, "Compact")], "width: 320px; padding: 12px;")
+## ```
 def Card(app, children = none, css: str = ""):
     return _Card(app, children, css)
 
-## Creates a vertically scrollable container (`kiranaui.layout.ScrollView`).
+## Creates a vertically scrollable Flexbox container (`overflow: scroll; gap: 10px;`).
+## Wraps `app.scroll(...)` and attaches all non-`none` entries from `children`.
+## @param app: Active KiranaUI `App` instance.
+## @param children: Optional list of child `Node` or `Element` instances.
+## @param css: Optional extra inline CSS rules (e.g., `flex: 1;` or fixed `height`).
+## @returns Configured scrollable `Node`.
+## @see kiranaui.layout.ScrollView
+## @example Flex-filling page scroller and fixed-height log viewport
+## ```kirana
+## page = ScrollView(app, [Card(app, [Text(app, "Section 1")])], "flex: 1; padding: 16px;")
+## logs = ScrollView(app, none, "height: 240px; gap: 4px;")
+## ```
 def ScrollView(app, children = none, css: str = ""):
     return _ScrollView(app, children, css)
 
-## Creates a 1px horizontal divider line (`kiranaui.layout.Divider`).
+## Creates a 1px horizontal divider rule styled with `background: var(--border);`.
+## Useful for visually separating sections inside `Column` or `Card` containers.
+## @param app: Active KiranaUI `App` instance.
+## @param css: Optional extra inline CSS rules (e.g., vertical margin or custom color).
+## @returns Configured divider box `Node`.
+## @see kiranaui.layout.Divider
+## @example Default rule and spaced section divider
+## ```kirana
+## sep = Divider(app)
+## accent_sep = Divider(app, "margin: 8px 0px; background: var(--accent);")
+## ```
 def Divider(app, css: str = ""):
     return _Divider(app, css)
 
-## Creates a fixed-size empty layout spacer (`kiranaui.layout.Spacer`).
+## Creates an empty square layout spacer (`width: {size}px; height: {size}px;`).
+## Works inside both vertical (`Column`) and horizontal (`Row`) flex containers.
+## @param app: Active KiranaUI `App` instance.
+## @param size: Width and height in pixels (default `12`).
+## @returns Empty spacer box `Node`.
+## @see kiranaui.layout.Spacer
+## @example Default 12px gap and wider 24px vertical break
+## ```kirana
+## tight = Spacer(app)
+## wide = Spacer(app, 24)
+## ```
 def Spacer(app, size: int = 12):
     return _Spacer(app, size)
 
-## Creates a fixed-width vertical navigation sidebar (`kiranaui.layout.Sidebar`).
+## Creates a fixed-width vertical navigation sidebar with surface fill and right border.
+## Defaults to `220px` width, `gap: 6px; padding: 16px 12px;`, and `var(--surface)` fill.
+## @param app: Active KiranaUI `App` instance.
+## @param children: Optional list of navigation items or child elements to append.
+## @param width: Fixed sidebar width in pixels (default `220`).
+## @param css: Optional extra inline CSS overrides merged onto the sidebar box.
+## @returns Configured sidebar box `Node`.
+## @see kiranaui.layout.Sidebar
+## @example Standard navigation sidebar and compact 180px rail
+## ```kirana
+## nav = Sidebar(app, [NavItem(app, "home", "Home", "home", route)])
+## rail = Sidebar(app, [Heading(app, "Tools", 14)], 180, "height: 100%;")
+## ```
 def Sidebar(app, children = none, width: int = 220, css: str = ""):
     return _Sidebar(app, children, width, css)
 
-## Creates a themed interactive button (`kiranaui.inputs.Button`).
+## Creates a themed interactive button with optional reactive label and leading SVG icon.
+## Supports `"primary"`, `"success"`, `"danger"`, `"outline"`, `"ghost"`, and secondary fallback.
+## @param app: Active KiranaUI `App` instance.
+## @param label: Static string or reactive source (`Signal`, `Computed`, function, closure).
+## @param on_click: Optional zero-argument click callback.
+## @param variant: Visual style (`"primary"`, `"success"`, `"danger"`, `"outline"`, `"ghost"`).
+## @param css: Optional extra inline CSS overrides merged onto the button.
+## @param icon: Optional built-in icon name or raw SVG XML placed before `label`.
+## @returns Button `Node` (or flex box `Node` when `icon` is non-empty).
+## @see kiranaui.inputs.Button
+## @example Primary icon button and danger action with reactive label
+## ```kirana
+## save = Button(app, "Save", lambda: do_save(), "primary", "", "check")
+## del_btn = Button(app, lambda: f"Delete ({n.get()})", lambda: remove(), "danger")
+## ```
 def Button(app, label, on_click = none, variant: str = "primary", css: str = "", icon: str = ""):
     return _Button(app, label, on_click, variant, css, icon)
 
-## Creates a two-way reactive single-line text input (`kiranaui.inputs.Input`).
+## Creates a two-way reactive single-line text input synchronized with `value_sig`.
+## Updates `value_sig` on every edit and optionally invokes `on_submit(text)` on Enter.
+## @param app: Active KiranaUI `App` instance.
+## @param value_sig: Reactive string `Signal` bound two-way to the input.
+## @param placeholder: Optional hint text shown when empty.
+## @param on_submit: Optional callback `(text)` triggered when Enter is pressed.
+## @param password: When `true`, masks typed characters (default `false`).
+## @param css: Optional extra inline CSS overrides merged onto the input.
+## @returns Configured input `Node`.
+## @see kiranaui.inputs.Input
+## @example Search field with submit handler and masked password input
+## ```kirana
+## q = app.signal("")
+## search = Input(app, q, "Search...", lambda txt: run_search(txt))
+## pwd = Input(app, app.signal(""), "Password", none, true, "width: 260px;")
+## ```
 def Input(app, value_sig, placeholder: str = "", on_submit = none, password: bool = false, css: str = ""):
     return _Input(app, value_sig, placeholder, on_submit, password, css)
 
-## Creates a two-way reactive multi-line text area (`kiranaui.inputs.TextArea`).
+## Creates a two-way reactive multi-line text area (`height: 92px; white-space: normal;`).
+## Keeps rendered text synchronized with `value_sig` and writes user edits back on change.
+## @param app: Active KiranaUI `App` instance.
+## @param value_sig: Reactive string `Signal` bound two-way to the textarea.
+## @param placeholder: Optional hint text shown when empty.
+## @param css: Optional extra inline CSS overrides (e.g., custom `height`).
+## @returns Configured textarea `Node`.
+## @see kiranaui.inputs.TextArea
+## @example Notes editor with default and taller heights
+## ```kirana
+## notes = app.signal("")
+## editor = TextArea(app, notes, "Write release notes...", "height: 160px;")
+## ```
 def TextArea(app, value_sig, placeholder: str = "", css: str = ""):
     return _TextArea(app, value_sig, placeholder, css)
 
-## Creates a bounded numeric stepper input (`kiranaui.inputs.NumberInput`).
+## Creates a bounded numeric stepper (`-`, live readout, `+`) clamped to `[min_val, max_val]`.
+## Each click adds or subtracts `step` on `value_sig`, clamping within bounds.
+## @param app: Active KiranaUI `App` instance.
+## @param value_sig: Reactive integer `Signal` storing the current numeric value.
+## @param min_val: Minimum allowed integer value (default `0`).
+## @param max_val: Maximum allowed integer value (default `100`).
+## @param step: Delta applied per button click (default `1`).
+## @param css: Optional extra inline CSS merged onto the outer stepper `Row`.
+## @returns Configured stepper `Row` `Node`.
+## @see kiranaui.inputs.NumberInput
+## @example Quantity stepper and 5-unit percentage stepper
+## ```kirana
+## qty = app.signal(1)
+## picker = NumberInput(app, qty, 1, 50, 1)
+## pct = NumberInput(app, app.signal(25), 0, 100, 5)
+## ```
 def NumberInput(app, value_sig, min_val: int = 0, max_val: int = 100, step: int = 1, css: str = ""):
     return _NumberInput(app, value_sig, min_val, max_val, step, css)
 
-## Creates a two-way reactive checkbox (`kiranaui.inputs.Checkbox`).
+## Creates a two-way reactive checkbox synchronized with boolean `checked_sig`.
+## Converts boolean state to native `1`/`0` values and writes user toggles back to the signal.
+## @param app: Active KiranaUI `App` instance.
+## @param checked_sig: Reactive boolean `Signal` holding the checked state.
+## @param label: Optional text label rendered beside the checkbox.
+## @param css: Optional extra inline CSS merged onto the checkbox node.
+## @returns Configured checkbox `Node`.
+## @see kiranaui.inputs.Checkbox
+## @example Labeled preference checkbox with test_id
+## ```kirana
+## agree = app.signal(false)
+## cb = Checkbox(app, agree, "Enable telemetry").test_id("cb-telemetry")
+## ```
 def Checkbox(app, checked_sig, label: str = "", css: str = ""):
     return _Checkbox(app, checked_sig, label, css)
 
-## Creates a two-way reactive pill toggle switch (`kiranaui.inputs.Toggle`).
+## Creates a two-way reactive pill toggle switch synchronized with `checked_sig`.
+## Mirrors boolean `checked_sig` to native `1`/`0` values and updates the signal on click.
+## @param app: Active KiranaUI `App` instance.
+## @param checked_sig: Reactive boolean `Signal` holding the on/off state.
+## @param label: Optional text label rendered beside the switch.
+## @param css: Optional extra inline CSS merged onto the toggle node.
+## @returns Configured toggle `Node`.
+## @see kiranaui.inputs.Toggle
+## @example Dark-mode toggle switch
+## ```kirana
+## dark = app.signal(true)
+## sw = Toggle(app, dark, "Dark Theme").test_id("dark-toggle")
+## ```
 def Toggle(app, checked_sig, label: str = "", css: str = ""):
     return _Toggle(app, checked_sig, label, css)
 
-## Creates a mutually exclusive radio button group (`kiranaui.inputs.RadioGroup`).
+## Creates a mutually exclusive group of reactive radio buttons bound to `active_sig`.
+## Arranges items vertically (`"column"`) or horizontally (`"row"`) with automatic sync.
+## @param app: Active KiranaUI `App` instance.
+## @param options: List of `[key, label]` pairs defining each radio option.
+## @param active_sig: Reactive `Signal` holding the currently selected option key.
+## @param direction: Axis layout (`"column"` default, or `"row"`).
+## @param css: Optional extra inline CSS merged onto the group container.
+## @returns Configured `Column` or `Row` `Node` holding the radio items.
+## @see kiranaui.inputs.RadioGroup
+## @example Vertical plan selector and horizontal alignment group
+## ```kirana
+## plan = app.signal("pro")
+## rg = RadioGroup(app, [["free", "Free"], ["pro", "Pro"]], plan)
+## align = RadioGroup(app, [["l", "Left"], ["r", "Right"]], app.signal("l"), "row")
+## ```
 def RadioGroup(app, options, active_sig, direction: str = "column", css: str = ""):
     return _RadioGroup(app, options, active_sig, direction, css)
 
-## Creates a two-way reactive horizontal range slider (`kiranaui.inputs.Slider`).
+## Creates a two-way reactive horizontal range slider over `[min_val, max_val]`.
+## Syncs `int(value_sig.get())` to the slider track and writes drag changes back to `value_sig`.
+## @param app: Active KiranaUI `App` instance.
+## @param value_sig: Reactive integer `Signal` holding the slider value.
+## @param min_val: Minimum slider value (default `0`).
+## @param max_val: Maximum slider value (default `100`).
+## @param css: Optional extra inline CSS merged onto the slider node.
+## @returns Configured slider `Node`.
+## @see kiranaui.inputs.Slider
+## @example Volume slider and custom-range zoom slider
+## ```kirana
+## vol = app.signal(75)
+## s1 = Slider(app, vol, 0, 100, "width: 220px;")
+## s2 = Slider(app, app.signal(100), 50, 200)
+## ```
 def Slider(app, value_sig, min_val: int = 0, max_val: int = 100, css: str = ""):
     return _Slider(app, value_sig, min_val, max_val, css)
 
-## Creates a reactive dropdown select menu (`kiranaui.inputs.Select`).
+## Creates a reactive dropdown select menu with clickable trigger and option popup.
+## Displays the label matching `value_sig` and closes automatically when an option is picked.
+## @param app: Active KiranaUI `App` instance.
+## @param options: List of `[key, label]` pairs defining selectable choices.
+## @param value_sig: Reactive `Signal` storing the selected option key.
+## @param css: Optional extra inline CSS merged onto the wrapper `Column`.
+## @returns Configured wrapper `Column` `Node`.
+## @see kiranaui.inputs.Select
+## @example Region dropdown bound to a signal
+## ```kirana
+## region = app.signal("us")
+## sel = Select(app, [["us", "United States"], ["eu", "Europe"]], region, "width: 200px;")
+## ```
 def Select(app, options, value_sig, css: str = ""):
     return _Select(app, options, value_sig, css)
 
-## Creates a static or reactive text label (`kiranaui.feedback.Text`).
+## Creates a text node supporting either static values or reactive text sources.
+## Defaults to `14px` and `var(--text)`; attaches a disposed effect for reactive sources.
+## @param app: Active KiranaUI `App` instance.
+## @param content: Static value or reactive `Signal`, `Computed`, function, or closure.
+## @param css: Optional extra inline CSS merged onto the text node.
+## @returns Configured text `Node`.
+## @see kiranaui.feedback.Text
+## @example Static caption and reactive counter text
+## ```kirana
+## note = Text(app, "Ready", "color: var(--text-muted);")
+## live = Text(app, lambda: f"Items: {count.get()}")
+## ```
 def Text(app, content, css: str = ""):
     return _Text(app, content, css)
 
-## Creates a bold heading text node (`kiranaui.feedback.Heading`).
+## Creates a bold heading text node with configurable pixel font size.
+## Supports both static strings and reactive sources via `Text`.
+## @param app: Active KiranaUI `App` instance.
+## @param content: Static string or reactive `Signal`, `Computed`, function, or closure.
+## @param size: Font size in pixels (default `22`).
+## @param css: Optional extra inline CSS merged onto the heading node.
+## @returns Configured heading text `Node`.
+## @see kiranaui.feedback.Heading
+## @example Page title and compact card subtitle
+## ```kirana
+## h1 = Heading(app, "Dashboard", 24)
+## h2 = Heading(app, lambda: section_sig.get(), 16, "color: var(--accent);")
+## ```
 def Heading(app, content, size: int = 22, css: str = ""):
     return _Heading(app, content, size, css)
 
-## Renders a built-in Lucide-style vector icon or raw SVG markup (`kiranaui.feedback.Icon`).
+## Renders a built-in vector icon by name or raw `<svg>...</svg>` markup.
+## Falls back to `var(--text)` when `color` is empty; square dimensions match `size`.
+## @param app: Active KiranaUI `App` instance.
+## @param name_or_svg: Built-in icon name (resolved via `get_icon`) or raw SVG XML.
+## @param size: Square width and height in pixels (default `18`).
+## @param color: CSS color string inherited via `currentColor` (empty uses `var(--text)`).
+## @param css: Optional extra inline CSS merged onto the SVG node.
+## @returns Configured SVG `Node`.
+## @see kiranaui.feedback.Icon
+## @example Named icon with default and accent colors
+## ```kirana
+## i1 = Icon(app, "search")
+## i2 = Icon(app, "check", 20, "var(--success)")
+## ```
 def Icon(app, name_or_svg: str, size: int = 18, color: str = "", css: str = ""):
     return _Icon(app, name_or_svg, size, color, css)
 
-## Creates a pill-shaped semantic status badge (`kiranaui.feedback.Badge`).
+## Creates a pill-shaped semantic status badge with static or reactive content.
+## Supported tones: `"accent"`, `"success"`, `"danger"`, `"warning"`, `"info"`, `"muted"`.
+## @param app: Active KiranaUI `App` instance.
+## @param content: Static string or reactive `Signal`, `Computed`, function, or closure.
+## @param tone: Semantic color token name (default `"accent"`).
+## @param css: Optional extra inline CSS merged onto the badge node.
+## @returns Configured badge text `Node`.
+## @see kiranaui.feedback.Badge
+## @example Static success pill and reactive count badge
+## ```kirana
+## ok = Badge(app, "Online", "success")
+## cnt = Badge(app, lambda: f"{n.get()} open", "muted")
+## ```
 def Badge(app, content, tone: str = "accent", css: str = ""):
     return _Badge(app, content, tone, css)
 
-## Creates a reactive horizontal progress bar (`kiranaui.feedback.Progress`).
+## Creates a horizontal progress bar driven by a static integer or reactive source.
+## Values are expected in `[0, max_val]` and synchronized via a disposed effect when reactive.
+## @param app: Active KiranaUI `App` instance.
+## @param value_src: Integer or reactive `Signal`, `Computed`, function, or closure.
+## @param max_val: Maximum value representing 100% completion (default `100`).
+## @param css: Optional extra inline CSS merged onto the progress node.
+## @returns Configured progress `Node`.
+## @see kiranaui.feedback.Progress
+## @example Reactive upload bar and static quota bar
+## ```kirana
+## pct = app.signal(40)
+## bar = Progress(app, pct, 100, "width: 100%;")
+## quota = Progress(app, 7, 10)
+## ```
 def Progress(app, value_src, max_val: int = 100, css: str = ""):
     return _Progress(app, value_src, max_val, css)
 
-## Creates a semantic callout alert banner (`kiranaui.feedback.Alert`).
+## Creates a semantic callout banner with status icon, bold title, and wrapped message.
+## Supported severity tones: `"info"`, `"success"`, `"warning"`, and `"danger"`.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Bold heading line of the alert.
+## @param message: Body text displayed below `title` with wrapping enabled.
+## @param tone: Semantic severity tone (default `"info"`).
+## @param css: Optional extra inline CSS merged onto the outer alert `Row`.
+## @returns Configured alert `Row` `Node`.
+## @see kiranaui.feedback.Alert
+## @example Info callout and danger warning banner
+## ```kirana
+## info = Alert(app, "Tip", "Press Ctrl+S to save.")
+## err = Alert(app, "Failed", "Connection refused by host.", "danger")
+## ```
 def Alert(app, title: str, message: str, tone: str = "info", css: str = ""):
     return _Alert(app, title, message, tone, css)
 
-## Creates a segmented horizontal tab strip (`kiranaui.feedback.Tabs`).
+## Creates a segmented horizontal tab strip bound two-way to `active_sig`.
+## Highlights the button matching `active_sig.get()` and updates `active_sig` on click.
+## @param app: Active KiranaUI `App` instance.
+## @param items: List of `[key, label]` pairs defining each tab button.
+## @param active_sig: Reactive `Signal` storing the active tab key.
+## @param css: Optional extra inline CSS merged onto the tab bar `Row`.
+## @returns Configured tab strip `Row` `Node`.
+## @see kiranaui.feedback.Tabs
+## @example Three-tab segmented switcher
+## ```kirana
+## tab = app.signal("all")
+## strip = Tabs(app, [["all", "All"], ["open", "Open"], ["done", "Done"]], tab)
+## ```
 def Tabs(app, items, active_sig, css: str = ""):
     return _Tabs(app, items, active_sig, css)
 
-## Creates a sidebar navigation item (`kiranaui.feedback.NavItem`).
+## Creates a clickable sidebar navigation item with icon, label, and active highlight.
+## Highlights with `var(--accent)` when `active_sig.get() == key`; sets `active_sig` on click.
+## @param app: Active KiranaUI `App` instance.
+## @param key: Unique route or section key for this item.
+## @param label: Visible navigation label.
+## @param icon_name: Built-in icon name or raw SVG XML rendered beside `label`.
+## @param active_sig: Reactive `Signal` tracking the active route key.
+## @param test_id: Optional `test_id` assigned to the row when non-empty.
+## @returns Configured navigation `Row` `Node`.
+## @see kiranaui.feedback.NavItem
+## @example Sidebar route item with test automation ID
+## ```kirana
+## route = app.signal("home")
+## item = NavItem(app, "settings", "Settings", "settings", route, "nav-settings")
+## ```
 def NavItem(app, key: str, label: str, icon_name: str, active_sig, test_id: str = ""):
     return _NavItem(app, key, label, icon_name, active_sig, test_id)
 
-## Creates a collapsible accordion section (`kiranaui.feedback.Accordion`).
+## Creates a collapsible accordion section with clickable header and rotating chevron.
+## Manages an internal boolean signal initialized to `initially_open` to show/hide the body.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Header text displayed on the toggle bar.
+## @param body_children: List of child nodes or elements revealed when expanded.
+## @param initially_open: Whether the section starts expanded (default `false`).
+## @param css: Optional extra inline CSS merged onto the outer `Column`.
+## @returns Configured accordion `Column` `Node`.
+## @see kiranaui.feedback.Accordion
+## @example Collapsed FAQ item and pre-expanded details section
+## ```kirana
+## faq = Accordion(app, "Advanced Options", [Text(app, "Verbose logging")])
+## open_sec = Accordion(app, "Summary", [Text(app, "All checks passed")], true)
+## ```
 def Accordion(app, title: str, body_children, initially_open: bool = false, css: str = ""):
     return _Accordion(app, title, body_children, initially_open, css)
 
-## Creates a striped CSS Grid static table (`kiranaui.feedback.Table`).
+## Creates a striped static CSS Grid table with header row and alternating row backgrounds.
+## Column count matches `headers.length()`; each cell is stringified via `str()`.
+## @param app: Active KiranaUI `App` instance.
+## @param headers: List of column header strings.
+## @param rows: List of row lists containing cell values.
+## @param css: Optional extra inline CSS merged onto the outer table `Column`.
+## @returns Configured table `Column` `Node`.
+## @see kiranaui.feedback.Table
+## @example Static two-column configuration summary table
+## ```kirana
+## tbl = Table(app, ["Key", "Value"], [["Host", "127.0.0.1"], ["Port", 8080]])
+## ```
 def Table(app, headers, rows, css: str = ""):
     return _Table(app, headers, rows, css)
 
-## Creates a lightweight centered modal overlay (`kiranaui.feedback.Modal`).
+## Creates a lightweight centered modal overlay controlled by boolean `open_sig`.
+## Assigns `test_id` to the backdrop (`z-index: 100`) and `"{test_id}-close"` to the close icon.
+## @param app: Active KiranaUI `App` instance.
+## @param open_sig: Reactive boolean `Signal` toggling visibility.
+## @param title: Dialog header title text.
+## @param body_children: List of body child nodes or elements.
+## @param footer_children: Optional list of right-aligned footer action buttons.
+## @param test_id: Test identifier prefix for backdrop and close button (default `"modal"`).
+## @returns Full-viewport modal backdrop `Column` `Node`.
+## @see kiranaui.feedback.Modal
+## @example Modal dialog with body and close action
+## ```kirana
+## opened = app.signal(false)
+## dlg = Modal(app, opened, "About", [Text(app, "KiranaUI")], [Button(app, "OK", lambda: opened.set(false))])
+## ```
 def Modal(app, open_sig, title: str, body_children, footer_children = none, test_id: str = "modal"):
     return _Modal(app, open_sig, title, body_children, footer_children, test_id)
 
-## Creates a configurable production modal dialog (`kiranaui.dialogs.ModalDialog`).
+## Creates a production `ModalDialog` element with backdrop-dismiss and dismissible guards.
+## Isolates clicks inside the card so only direct backdrop clicks dismiss when enabled.
+## @param app: Active KiranaUI `App` instance.
+## @param open_sig: Reactive boolean `Signal` toggling dialog visibility.
+## @param title: Header heading displayed at the top of the modal card.
+## @param body_children: List of child nodes or elements placed in the dialog body.
+## @param footer_children: Optional list of right-aligned footer action elements.
+## @param close_on_backdrop: When `true` and `dismissible` is `true`, backdrop clicks close it.
+## @param dismissible: When `true`, renders the header `x` close button (default `true`).
+## @param width: Modal card width in pixels (default `440`).
+## @param test_id: Test identifier attached to the backdrop node (default `"modal"`).
+## @returns Configured `ModalDialog` `Element`.
+## @see kiranaui.dialogs.ModalDialog
+## @example Dismissible dialog and locked non-dismissible dialog
+## ```kirana
+## dlg = ModalDialog(app, open_sig, "Edit", [Input(app, name_sig)], none, true, true, 480)
+## locked = ModalDialog(app, busy_sig, "Updating", [Text(app, "Wait...")], none, false, false)
+## ```
 def ModalDialog(app, open_sig, title: str, body_children, footer_children = none, close_on_backdrop: bool = true, dismissible: bool = true, width: int = 440, test_id: str = "modal"):
     return _ModalDialog(app, open_sig, title, body_children, footer_children, close_on_backdrop, dismissible, width, test_id)
 
-## Creates a two-button confirmation modal dialog (`kiranaui.dialogs.ConfirmDialog`).
+## Creates a two-button confirmation `ModalDialog` (`test_id="confirm-dialog"`).
+## Confirm closes the dialog (`open_sig.set(false)`) before invoking `on_confirm()`.
+## @param app: Active KiranaUI `App` instance.
+## @param open_sig: Reactive boolean `Signal` controlling visibility.
+## @param title: Confirmation dialog heading.
+## @param message: Prompt text explaining the action to confirm.
+## @param on_confirm: Zero-argument callback executed after confirming.
+## @param confirm_label: Confirm button label (default `"Confirm"`).
+## @param cancel_label: Cancel button label (default `"Cancel"`).
+## @param danger: When `true`, styles the confirm button with `var(--danger)`.
+## @param close_on_backdrop: When `true`, clicking outside cancels the dialog (default `false`).
+## @returns Configured `ModalDialog` `Element`.
+## @see kiranaui.dialogs.ConfirmDialog
+## @example Destructive deletion confirmation dialog
+## ```kirana
+## dlg = ConfirmDialog(app, show_del, "Delete File?", "Cannot be undone.", lambda: rm(), "Delete", "Keep", true)
+## ```
 def ConfirmDialog(app, open_sig, title: str, message: str, on_confirm, confirm_label: str = "Confirm", cancel_label: str = "Cancel", danger: bool = false, close_on_backdrop: bool = false):
     return _ConfirmDialog(app, open_sig, title, message, on_confirm, confirm_label, cancel_label, danger, close_on_backdrop)
 
-## Creates a blocking progress dialog with animated spinner (`kiranaui.dialogs.ProgressDialog`).
+## Creates a non-dismissible progress `ModalDialog` with live spinner, status, and bar.
+## Automatically pauses the spinner tick when `open_sig` is `false` (`test_id="progress-dialog"`).
+## @param app: Active KiranaUI `App` instance.
+## @param open_sig: Reactive boolean `Signal` controlling dialog visibility and spinner activity.
+## @param title: Progress dialog heading.
+## @param status_sig: Reactive `Signal` or getter providing live status text.
+## @param pct_sig: Reactive integer `Signal` (`0..100`) driving the bar and percentage readout.
+## @param cancellable: When `true` and `on_cancel` is non-`none`, renders a Cancel button.
+## @param on_cancel: Optional zero-argument callback invoked when Cancel is clicked.
+## @returns Configured `ModalDialog` `Element`.
+## @see kiranaui.dialogs.ProgressDialog
+## @example Cancellable export progress dialog
+## ```kirana
+## dlg = ProgressDialog(app, running, "Exporting", status_sig, pct_sig, true, lambda: cancel_job())
+## ```
 def ProgressDialog(app, open_sig, title: str, status_sig, pct_sig, cancellable: bool = true, on_cancel = none):
     return _ProgressDialog(app, open_sig, title, status_sig, pct_sig, cancellable, on_cancel)
 
-## Creates an animated 8-dot SDF orbital spinner (`kiranaui.dialogs.Spinner`).
+## Creates an animated 8-dot SDF orbital spinner updated every 90 ms via `app.on_tick`.
+## Automatically pauses when `active_sig` is `false` and unregisters its tick on unmount.
+## @param app: Active KiranaUI `App` instance.
+## @param size: Square canvas width and height in pixels (default `24`).
+## @param color: Hex dot color string (default `"#14b8a6"`).
+## @param active_sig: Optional boolean `Signal` that pauses animation when `false`.
+## @returns Configured `Spinner` `Element`.
+## @see kiranaui.dialogs.Spinner
+## @example Always-on spinner and signal-gated loader
+## ```kirana
+## s1 = Spinner(app)
+## s2 = Spinner(app, 32, "#6366f1", loading_sig)
+## ```
 def Spinner(app, size: int = 24, color: str = "#14b8a6", active_sig = none):
     return _Spinner(app, size, color, active_sig)
 
-## Creates a floating bottom-right toast notification (`kiranaui.feedback.Toast`).
+## Creates a floating bottom-right toast notification banner (`z-index: 120`).
+## Automatically shows when `str(message_sig.get()) != ""` and hides when empty.
+## @param app: Active KiranaUI `App` instance.
+## @param message_sig: Reactive string `Signal` holding the active toast message.
+## @param tone: Semantic color tone (`"success"`, `"danger"`, or fallback accent).
+## @param test_id: Test automation identifier assigned to the banner (default `"toast"`).
+## @returns Configured floating toast `Row` `Node`.
+## @see kiranaui.feedback.Toast
+## @example Success toast triggered by updating its signal
+## ```kirana
+## msg = app.signal("")
+## toast = Toast(app, msg, "success", "save-toast")
+## msg.set("Changes saved")
+## ```
 def Toast(app, message_sig, tone: str = "success", test_id: str = "toast"):
     return _Toast(app, message_sig, tone, test_id)
 
-## Creates a frameless draggable window header bar (`kiranaui.chrome.WindowHeader`).
+## Creates a frameless draggable window titlebar with left, center, and right slots.
+## Automatically calls `app.set_frameless(true)` and appends minimize/maximize/close controls.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Fallback 14px `Heading` shown on the left when `left_children` is `none`.
+## @param left_children: Optional list of child nodes/elements for the left draggable slot.
+## @param center_children: Optional list of children centered in the flexible middle slot.
+## @param right_children: Optional list of interactive children placed before window controls.
+## @param height: Titlebar height in pixels (default `42`).
+## @param show_controls: Whether to append `WindowControls(app)` on the right (default `true`).
+## @returns Configured `WindowHeader` `Element`.
+## @see kiranaui.chrome.WindowHeader
+## @example Frameless app titlebar with right-side theme button
+## ```kirana
+## hdr = WindowHeader(app, "Studio", none, none, [IconButton(app, "sun", lambda: flip_theme())])
+## ```
 def WindowHeader(app, title: str = "", left_children = none, center_children = none, right_children = none, height: int = 42, show_controls: bool = true):
     return _WindowHeader(app, title, left_children, center_children, right_children, height, show_controls)
 
-## Creates a square icon-only clickable button (`kiranaui.menus.IconButton`).
+## Creates a square icon-only clickable button with hover and active feedback.
+## Supports `"ghost"`, `"secondary"`, and `"primary"` visual tones.
+## @param app: Active KiranaUI `App` instance.
+## @param icon_name: Built-in icon name or inline SVG markup.
+## @param on_click: Optional zero-argument click callback.
+## @param size: Outer square button width and height in pixels (default `34`).
+## @param icon_size: Inner SVG icon size in pixels (default `16`).
+## @param tone: Color style (`"ghost"`, `"secondary"`, or `"primary"`).
+## @param css: Optional extra inline CSS merged onto the button box.
+## @returns Configured `IconButton` `Element`.
+## @see kiranaui.menus.IconButton
+## @example Ghost toolbar button and primary compact action
+## ```kirana
+## refresh = IconButton(app, "refresh", lambda: reload())
+## add_btn = IconButton(app, "plus", lambda: create(), 30, 14, "primary")
+## ```
 def IconButton(app, icon_name: str, on_click = none, size: int = 34, icon_size: int = 16, tone: str = "ghost", css: str = ""):
     return _IconButton(app, icon_name, on_click, size, icon_size, tone, css)
 
-## Wraps a child element with a hover tooltip bubble (`kiranaui.menus.Tooltip`).
+## Wraps a child `Node` or `Element` with a floating dark tooltip bubble on hover.
+## Shows the bubble on `on_hover` and dismisses it on `on_click`.
+## @param app: Active KiranaUI `App` instance.
+## @param child: Target `Node` or `Element` to wrap.
+## @param tip_text: Text displayed inside the floating tooltip bubble.
+## @returns Configured `Tooltip` `Element`.
+## @see kiranaui.menus.Tooltip
+## @example Tooltip on an icon button
+## ```kirana
+## btn = Tooltip(app, IconButton(app, "settings", lambda: open_prefs()), "Preferences")
+## ```
 def Tooltip(app, child, tip_text: str):
     return _Tooltip(app, child, tip_text)
 
-## Creates a top-level menu bar with cascading submenus (`kiranaui.menus.MenuBar`).
+## Creates a desktop menu bar with clickable triggers, dropdowns, and cascading submenus.
+## Mount `bar.overlay_host()` at the top-level layout so open dropdowns float over content.
+## @param app: Active KiranaUI `App` instance.
+## @param menus: List of menu dicts (`{"label": str, "items": list}`), with optional `submenu`.
+## @returns Configured `MenuBar` `Element`.
+## @see kiranaui.menus.MenuBar
+## @example File menu bar mounted with its overlay host
+## ```kirana
+## mb = MenuBar(app, [{"label": "File", "items": [{"label": "Save", "shortcut": "Ctrl+S"}]}])
+## root.add(mb)
+## root.add(mb.overlay_host())
+## ```
 def MenuBar(app, menus):
     return _MenuBar(app, menus)
 
-## Creates a positioned right-click context menu overlay (`kiranaui.menus.ContextMenu`).
+## Creates a hidden positioned context menu overlay dismissed on backdrop click.
+## Call `.show(x, y)` to open at pointer coordinates and `.hide()` to dismiss programmatically.
+## @param app: Active KiranaUI `App` instance.
+## @param items: List of item dicts (`label`, optional `icon`, `shortcut`, `on_click`, `sep`).
+## @param test_id: Test identifier attached to the backdrop node (default `"context-menu"`).
+## @returns Configured `ContextMenu` `Element`.
+## @see kiranaui.menus.ContextMenu
+## @example Context menu with separator and action handler
+## ```kirana
+## cm = ContextMenu(app, [{"label": "Copy", "on_click": lambda: copy()}, {"sep": true}])
+## cm.show(240, 180)
+## ```
 def ContextMenu(app, items, test_id: str = "context-menu"):
     return _ContextMenu(app, items, test_id)
 
-## Creates an interactive RGB/Hex color picker card (`kiranaui.color_picker.ColorPicker`).
+## Creates an interactive RGB/Hex color picker card with live swatch and 12 presets.
+## Keeps `color_sig`, the hex text input, and R/G/B sliders synchronized two-way.
+## @param app: Active KiranaUI `App` instance.
+## @param color_sig: Reactive `#rrggbb` hex color `Signal`.
+## @param title: Card header heading (default `"Color Picker"`).
+## @param on_change: Optional callback `(hex_col)` invoked when the color changes.
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `ColorPicker` `Element`.
+## @see kiranaui.color_picker.ColorPicker
+## @example Accent color picker with change callback
+## ```kirana
+## accent = app.signal("#6366f1")
+## cp = ColorPicker(app, accent, "Brand Accent", lambda hex_c: apply_accent(hex_c))
+## ```
 def ColorPicker(app, color_sig, title: str = "Color Picker", on_change = none, css: str = ""):
     return _ColorPicker(app, color_sig, title, on_change, css)
 
-## Creates a sortable and filterable data table (`kiranaui.table.DataTable`).
+## Creates a sortable and filterable dashboard data table backed by static or reactive rows.
+## Clicking a column header toggles ascending/descending sort; `searchable` adds live filter UI.
+## @param app: Active KiranaUI `App` instance.
+## @param headers: List of column header strings.
+## @param rows_src: List of row lists, or reactive `Signal`/`Computed` yielding rows.
+## @param searchable: When `true`, renders the search input and row-count badge (default `true`).
+## @param css: Optional extra inline CSS merged onto the outer wrapper `Column`.
+## @returns Configured `DataTable` `Element`.
+## @see kiranaui.table.DataTable
+## @example Searchable reactive table and compact static table
+## ```kirana
+## dt = DataTable(app, ["Service", "Status"], rows_sig)
+## plain = DataTable(app, ["Name", "MS"], [["db", 4], ["cache", 1]], false)
+## ```
 def DataTable(app, headers, rows_src, searchable: bool = true, css: str = ""):
     return _DataTable(app, headers, rows_src, searchable, css)
 
-## Creates an interactive vector line/area chart (`kiranaui.charts.LineChart`).
+## Creates an interactive vector line/area chart with hover crosshairs and zoom toggle.
+## Includes built-in Area/Line mode toggle, half-window zoom button, and live readout badge.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed in the card header.
+## @param labels_src: List or reactive `Signal`/`Computed` of X-axis category labels.
+## @param values_src: List or reactive `Signal`/`Computed` of numeric Y values.
+## @param color: Hex stroke/fill accent color (default `"#6366f1"`).
+## @param filled: When `true`, starts in filled area mode (default `true`).
+## @param height: Canvas height in pixels (default `220`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `LineChart` `Element`.
+## @see kiranaui.charts.LineChart
+## @example Area revenue chart and unfilled latency line chart
+## ```kirana
+## rev = LineChart(app, "Revenue", ["Jan", "Feb", "Mar"], [12, 19, 27])
+## lat = LineChart(app, "Latency", labels_sig, ms_sig, "#10b981", false, 180)
+## ```
 def LineChart(app, title: str, labels_src, values_src, color: str = "#6366f1", filled: bool = true, height: int = 220, css: str = ""):
     return _LineChart(app, title, labels_src, values_src, color, filled, height, css)
 
-## Creates an interactive vertical bar chart (`kiranaui.charts.BarChart`).
+## Creates an interactive vertical bar chart with hover tooltips and click selection.
+## Displays the hovered or selected bar value in a live header badge.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed in the card header.
+## @param labels_src: List or reactive `Signal`/`Computed` of X-axis category labels.
+## @param values_src: List or reactive `Signal`/`Computed` of numeric bar heights.
+## @param color: Hex fill color for bars and highlights (default `"#10b981"`).
+## @param height: Canvas height in pixels (default `220`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `BarChart` `Element`.
+## @see kiranaui.charts.BarChart
+## @example Quarterly bar chart with custom accent
+## ```kirana
+## chart = BarChart(app, "Deploys", ["Q1", "Q2", "Q3", "Q4"], [14, 22, 19, 31], "#38bdf8")
+## ```
 def BarChart(app, title: str, labels_src, values_src, color: str = "#10b981", height: int = 220, css: str = ""):
     return _BarChart(app, title, labels_src, values_src, color, height, css)
 
-## Creates an interactive donut chart with legend (`kiranaui.charts.DonutChart`).
+## Creates an interactive donut chart with hover-highlighted slices and clickable legend.
+## Clicking the canvas resets the active slice back to `center_label`.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed at the top of the card.
+## @param slices_src: List or reactive source of `[label, value, hex_color]` slice tuples.
+## @param center_label: Default label rendered in the donut center when idle.
+## @param size: Square canvas width and height in pixels (default `190`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `DonutChart` `Element`.
+## @see kiranaui.charts.DonutChart
+## @example Traffic share donut chart
+## ```kirana
+## slices = [["Web", 62, "#6366f1"], ["API", 38, "#10b981"]]
+## donut = DonutChart(app, "Traffic", slices, "100%")
+## ```
 def DonutChart(app, title: str, slices_src, center_label: str = "", size: int = 190, css: str = ""):
     return _DonutChart(app, title, slices_src, center_label, size, css)
 
-## Creates a compact axis-free inline sparkline (`kiranaui.charts.Sparkline`).
+## Creates a compact axis-free inline trend sparkline canvas.
+## Reactively redraws whenever `values_src` updates when passed a `Signal` or `Computed`.
+## @param app: Active KiranaUI `App` instance.
+## @param values_src: List or reactive `Signal`/`Computed` of numeric data points.
+## @param color: Hex color for the trend stroke and shaded fill (default `"#6366f1"`).
+## @param height: Canvas height in pixels (default `44`).
+## @param css: Optional extra inline CSS merged onto the canvas node.
+## @returns Configured `Sparkline` `Element`.
+## @see kiranaui.charts.Sparkline
+## @example Inline CPU trend sparkline
+## ```kirana
+## sp = Sparkline(app, [22, 30, 28, 41, 37, 45], "#14b8a6", 36)
+## ```
 def Sparkline(app, values_src, color: str = "#6366f1", height: int = 44, css: str = ""):
     return _Sparkline(app, values_src, color, height, css)
 
-## Creates a dashboard KPI summary card with sparkline (`kiranaui.charts.KpiCard`).
+## Creates a dashboard KPI summary card with headline figure, delta badge, icon, and sparkline.
+## Composes `Card`, `Heading`, `Badge`, `Icon`, and a 40px `Sparkline` in one element.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Metric label rendered in the card header.
+## @param value_src: Formatted primary value string or reactive text source.
+## @param delta_text: Change string shown inside the badge (e.g., `"+12.4%"`).
+## @param tone: Semantic badge tone (e.g., `"success"`, `"danger"`, `"info"`).
+## @param icon_name: Built-in icon name rendered in the top-right corner.
+## @param spark_values: List or reactive source of numeric trend points.
+## @param color: Hex accent applied to both icon and sparkline (default `"#6366f1"`).
+## @returns Configured `KpiCard` `Element`.
+## @see kiranaui.charts.KpiCard
+## @example Monthly active users KPI card
+## ```kirana
+## kpi = KpiCard(app, "Active Users", "48.2K", "+8.1%", "success", "users", [31, 36, 42, 48])
+## ```
 def KpiCard(app, title: str, value_src, delta_text: str, tone: str, icon_name: str, spark_values, color: str = "#6366f1"):
     return _KpiCard(app, title, value_src, delta_text, tone, icon_name, spark_values, color)
 
-## Creates an interactive ranked horizontal bar chart (`kiranaui.charts_advanced.HorizontalBarChart`).
+## Creates an interactive ranked horizontal bar chart with row hover readouts.
+## Pointer Y movement highlights the corresponding bar and updates the header badge.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed in the card header.
+## @param labels_src: List or reactive `Signal`/`Computed` of category labels.
+## @param values_src: List or reactive `Signal`/`Computed` of numeric values.
+## @param color: Hex bar fill color (default `"#38bdf8"`).
+## @param height: Canvas height in pixels (default `210`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `HorizontalBarChart` `Element`.
+## @see kiranaui.charts_advanced.HorizontalBarChart
+## @example Ranked endpoint latency comparison
+## ```kirana
+## hbar = HorizontalBarChart(app, "Top Endpoints", ["/auth", "/jobs", "/sync"], [84, 52, 29])
+## ```
 def HorizontalBarChart(app, title: str, labels_src, values_src, color: str = "#38bdf8", height: int = 210, css: str = ""):
     return _HorizontalBarChart(app, title, labels_src, values_src, color, height, css)
 
-## Creates an interactive multi-series stacked bar chart (`kiranaui.charts_advanced.StackedBarChart`).
+## Creates an interactive multi-series stacked vertical bar chart with header legend.
+## Hovering a category column highlights its stacked breakdown across all series.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed in the card header.
+## @param labels_src: List or reactive `Signal`/`Computed` of X-axis category labels.
+## @param series_src: List or reactive source of dicts (`{"name", "color", "values"}`).
+## @param height: Canvas height in pixels (default `215`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `StackedBarChart` `Element`.
+## @see kiranaui.charts_advanced.StackedBarChart
+## @example Two-series stacked cost breakdown
+## ```kirana
+## s = [{"name": "CPU", "color": "#6366f1", "values": [20, 30]},
+##      {"name": "IO", "color": "#10b981", "values": [10, 15]}]
+## chart = StackedBarChart(app, "Utilization", ["Node A", "Node B"], s)
+## ```
 def StackedBarChart(app, title: str, labels_src, series_src, height: int = 215, css: str = ""):
     return _StackedBarChart(app, title, labels_src, series_src, height, css)
 
-## Creates an interactive 2D scatter/bubble chart (`kiranaui.charts_advanced.ScatterChart`).
+## Creates an interactive 2D scatter/bubble chart with nearest-point hover detection.
+## Accepts `[x, y]` or `[x, y, radius, color, label]` tuples in `points_src`.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed in the card header.
+## @param points_src: List or reactive source of point/bubble tuples.
+## @param color: Default hex point color when not specified per tuple (default `"#f43f5e"`).
+## @param height: Canvas height in pixels (default `215`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `ScatterChart` `Element`.
+## @see kiranaui.charts_advanced.ScatterChart
+## @example Latency versus throughput scatter plot
+## ```kirana
+## pts = [[120, 14, 7, "#38bdf8", "v1"], [240, 22, 10, "#f43f5e", "v2"]]
+## sc = ScatterChart(app, "Throughput vs Latency", pts)
+## ```
 def ScatterChart(app, title: str, points_src, color: str = "#f43f5e", height: int = 215, css: str = ""):
     return _ScatterChart(app, title, points_src, color, height, css)
 
-## Creates a radial 240-degree gauge chart (`kiranaui.charts_advanced.GaugeChart`).
+## Creates a radial 240-degree gauge widget displaying percentage utilization.
+## Redraws automatically when `value_src` is a reactive `Signal` or `Computed`.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed above the gauge.
+## @param value_src: Numeric value or reactive `Signal`/`Computed` for current level.
+## @param max_val: Maximum scale value representing 100% (default `100`).
+## @param subtitle: Caption rendered beneath the percentage readout (default `"System Load"`).
+## @param size: Square canvas width and height in pixels (default `180`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `GaugeChart` `Element`.
+## @see kiranaui.charts_advanced.GaugeChart
+## @example Reactive CPU load gauge
+## ```kirana
+## cpu = app.signal(64)
+## g = GaugeChart(app, "CPU", cpu, 100, "Core Utilization", 170)
+## ```
 def GaugeChart(app, title: str, value_src, max_val: int = 100, subtitle: str = "System Load", size: int = 180, css: str = ""):
     return _GaugeChart(app, title, value_src, max_val, subtitle, size, css)
 
-## Creates an interactive 2D matrix heatmap chart (`kiranaui.charts_advanced.HeatmapChart`).
+## Creates an interactive 2D matrix heatmap with intensity-scaled tiles and hover readouts.
+## Moving the pointer across cells updates the header badge with `"row col: value"`.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed in the card header.
+## @param row_labels: List of Y-axis row header strings.
+## @param col_labels: List of X-axis column header strings.
+## @param matrix_src: 2D list of numeric cell values or reactive source returning one.
+## @param height: Canvas height in pixels (default `210`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `HeatmapChart` `Element`.
+## @see kiranaui.charts_advanced.HeatmapChart
+## @example Weekly error density heatmap
+## ```kirana
+## hm = HeatmapChart(app, "Errors", ["Mon", "Tue"], ["AM", "PM"], [[2, 9], [5, 1]])
+## ```
 def HeatmapChart(app, title: str, row_labels, col_labels, matrix_src, height: int = 210, css: str = ""):
     return _HeatmapChart(app, title, row_labels, col_labels, matrix_src, height, css)
 
-## Creates an interactive solid pie chart with legend (`kiranaui.charts_advanced.PieChart`).
+## Creates an interactive solid pie chart with hover-expanded slices and side legend.
+## Hovering a legend entry highlights and expands its corresponding wedge on the canvas.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Chart heading displayed at the top of the card.
+## @param slices_src: List or reactive source of `[label, value, hex_color]` slice tuples.
+## @param size: Square canvas width and height in pixels (default `175`).
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `PieChart` `Element`.
+## @see kiranaui.charts_advanced.PieChart
+## @example Storage usage pie chart
+## ```kirana
+## pie = PieChart(app, "Storage", [["Media", 55, "#6366f1"], ["Logs", 45, "#f59e0b"]])
+## ```
 def PieChart(app, title: str, slices_src, size: int = 175, css: str = ""):
     return _PieChart(app, title, slices_src, size, css)
 
-## Creates a multi-variant tab bar (`kiranaui.navigation.TabBar`).
+## Creates a multi-variant tab bar supporting icons, badges, and optional close buttons.
+## Supported variants: `"pill"`, `"underline"`, `"boxed"`, and `"vertical"`.
+## @param app: Active KiranaUI `App` instance.
+## @param items: List of tab dicts (`"key"`, `"label"`, optional `"icon"` and `"badge"`).
+## @param active_sig: Reactive `Signal` storing the active tab key.
+## @param variant: Visual layout style (`"pill"` default).
+## @param closable: When `true` and `on_close` is set, adds a close icon per tab.
+## @param on_close: Optional callback `(key)` invoked when a tab close button is clicked.
+## @param css: Optional extra inline CSS merged onto the tab bar container.
+## @returns Configured `TabBar` `Element`.
+## @see kiranaui.navigation.TabBar
+## @example Underline tabs with badge and closable editor tabs
+## ```kirana
+## tabs = [{"key": "a", "label": "Overview", "badge": "3"}, {"key": "b", "label": "Logs"}]
+## tb = TabBar(app, tabs, active_sig, "underline", true, lambda k: close_tab(k))
+## ```
 def TabBar(app, items, active_sig, variant: str = "pill", closable: bool = false, on_close = none, css: str = ""):
     return _TabBar(app, items, active_sig, variant, closable, on_close, css)
 
-## Creates a zero-bloat lazy page router (`kiranaui.navigation.PageRouter`).
+## Creates a lazy page router that mounts only the active route and destroys previous trees.
+## Calls `mount_lifecycle()` on `Element` pages and recycles native nodes on route transitions.
+## @param app: Active KiranaUI `App` instance.
+## @param route_sig: Reactive `Signal` holding the active route key string.
+## @param routes: List of `[route_key, builder_fn]` pairs returning the page `Node`/`Element`.
+## @param css: Optional extra inline CSS merged onto the router host (default `"flex: 1;"`).
+## @returns Configured `PageRouter` `Element`.
+## @see kiranaui.navigation.PageRouter
+## @example Two-page lazy router bound to a navigation signal
+## ```kirana
+## route = app.signal("home")
+## router = PageRouter(app, route, [["home", lambda: home_view()], ["cfg", lambda: cfg_view()]])
+## ```
 def PageRouter(app, route_sig, routes, css: str = "flex: 1;"):
     return _PageRouter(app, route_sig, routes, css)
 
-## Creates a clickable hierarchical breadcrumb trail (`kiranaui.navigation.Breadcrumb`).
+## Creates a horizontal hierarchical breadcrumb trail separated by right chevrons.
+## Renders the final entry bold and non-clickable; ancestor crumbs trigger `on_navigate(key)`.
+## @param app: Active KiranaUI `App` instance.
+## @param items: Ordered list of `[key, label]` pairs from root to current location.
+## @param on_navigate: Optional callback `(key)` invoked when an ancestor crumb is clicked.
+## @param css: Optional extra inline CSS merged onto the breadcrumb `Row`.
+## @returns Configured `Breadcrumb` `Element`.
+## @see kiranaui.navigation.Breadcrumb
+## @example Three-level clickable navigation breadcrumb
+## ```kirana
+## bc = Breadcrumb(app, [["root", "Home"], ["docs", "Docs"], ["api", "API"]], lambda k: go(k))
+## ```
 def Breadcrumb(app, items, on_navigate = none, css: str = ""):
     return _Breadcrumb(app, items, on_navigate, css)
 
-## Creates a native decoded raster image element (`kiranaui.media.Image`).
+## Creates a native raster image element supporting disk decoding and raw RGBA frame uploads.
+## Decodes PNG/JPEG/BMP/GIF immediately when `path` is non-empty; exposes `load_file`/`upload_frame`.
+## @param app: Active KiranaUI `App` instance.
+## @param path: Optional filesystem image path to decode immediately.
+## @param css: Inline CSS merged onto the image node (default 200px tall rounded frame).
+## @returns Configured `Image` `Element`.
+## @see kiranaui.media.Image
+## @example Loading a PNG preview and creating an empty RGBA frame target
+## ```kirana
+## banner = Image(app, "assets/hero.png", "width: 100%; height: 180px; border-radius: 12px;")
+## surface = Image(app)
+## ```
 def Image(app, path: str = "", css: str = "width: 100%; height: 200px; border-radius: 10px;"):
     return _Image(app, path, css)
 
-## Creates a modular video player with transport controls (`kiranaui.media.VideoPlayer`).
+## Creates a modular video player card with play/pause, seek bar, volume, mute, and speed.
+## Falls back to procedural demo frames whenever `frame_provider` is `none`.
+## @param app: Active KiranaUI `App` instance.
+## @param title: Media stream heading shown in the card header (default `"Media Stream"`).
+## @param duration_sec: Total timeline duration in seconds (default `120`).
+## @param height: Video viewport height in pixels (default `230`).
+## @param frame_provider: Optional callback `(pos_sec) -> [rgba_buf, width, height]`.
+## @param css: Optional extra inline CSS merged onto the outer card.
+## @returns Configured `VideoPlayer` `Element`.
+## @see kiranaui.media.VideoPlayer
+## @example Demo stream player and custom RGBA frame callback player
+## ```kirana
+## demo = VideoPlayer(app, "Preview", 90)
+## live = VideoPlayer(app, "Camera", 300, 260, lambda sec: decode_frame(sec))
+## ```
 def VideoPlayer(app, title: str = "Media Stream", duration_sec: int = 120, height: int = 230, frame_provider = none, css: str = ""):
     return _VideoPlayer(app, title, duration_sec, height, frame_provider, css)
 
-## Conditionally mounts a reactive UI branch (`kiranaui.control_flow.Show`).
+## Conditionally mounts a reactive UI branch with deterministic cleanup on toggle.
+## Destroys prior `Node`s or disposes prior `Element`s before mounting the next branch.
+## @param app: Active KiranaUI `App` instance.
+## @param when_fn: Reactive condition (`Signal`, `Computed`, function, closure, or static bool).
+## @param render_fn: Zero-arg builder returning the `Node` or `Element` when truthy.
+## @param fallback_fn: Optional zero-arg builder shown when `when_fn` is falsy.
+## @param css: Optional extra inline CSS merged onto the host `Column`.
+## @returns Host box `Node` updating reactively with `when_fn`.
+## @see kiranaui.control_flow.Show
+## @example Conditional branch with fallback placeholder
+## ```kirana
+## view = Show(app, is_ready, lambda: Text(app, "Loaded"), lambda: Spinner(app))
+## ```
 def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
     return _Show(app, when_fn, render_fn, fallback_fn, css)
 
-## Reactively renders a list of items with deterministic cleanup (`kiranaui.control_flow.For`).
+## Reactively renders a list into a vertical container (`gap: 8px;`) with cleanup.
+## Disposes all previously mounted children whenever `each_fn` changes, then re-renders items.
+## @param app: Active KiranaUI `App` instance.
+## @param each_fn: Reactive collection (`Signal`, `Computed`, function, closure, or list).
+## @param render_fn: Callback `(item, index)` returning a `Node`, `Element`, or `none`.
+## @param css: Optional extra inline CSS merged onto the host container.
+## @returns Host box `Node` synchronized with `each_fn`.
+## @see kiranaui.control_flow.For
+## @example Rendering a reactive list of task rows
+## ```kirana
+## tasks = app.signal(["Build", "Test"])
+## lst = For(app, tasks, lambda item, i: Text(app, f"{i + 1}. {item}"))
+## ```
 def For(app, each_fn, render_fn, css: str = ""):
     return _For(app, each_fn, render_fn, css)

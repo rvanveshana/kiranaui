@@ -1,8 +1,9 @@
 # kirana: language=en
-## kiranaui.loader — Automatic cross-OS KiranaUI native engine library resolver.
+## kiranaui.loader — Cross-OS native KiranaUI shared library discovery and loading.
 ##
-## Uses `kirana.ffi.open("kiranaui")` built-in cross-OS auto-discovery (`.dll` /
-## `.so` / `.dylib`) with optional explicit path or `KIRANAUI_LIB` environment override.
+## Resolves the native Zig/C engine library (`kiranaui.dll`, `libkiranaui.so`, or
+## `libkiranaui.dylib`) via explicit path, the `KIRANAUI_LIB` environment variable,
+## or `kirana.ffi.open("kiranaui")` auto-discovery.
 
 from kirana.ffi import open as ffi_open
 from kirana.path import env_get
@@ -13,24 +14,69 @@ def _has_lib_ext(s: str) -> bool:
 
 ## Checks whether a constructor argument looks like a native shared library path.
 ##
-## Used by `App.__init__` to distinguish legacy `(lib_path, title, ...)` calls from
-## modern `(title, width, height, ...)` calls.
+## Used by `App.__init__` to distinguish legacy `(lib_path, title, ...)` invocations
+## from modern `(title, width, height, ...)` calls. Performs a case-insensitive
+## substring match for `.dll`, `.so`, or `.dylib` so versioned Unix filenames such as
+## `libkiranaui.so.1` also match; non-string values always return `false`.
 ##
-## @param arg: Argument value to test.
-## @returns `true` if `arg` is a string containing `.dll`, `.so`, or `.dylib`; otherwise `false`.
+## @param arg: Candidate constructor argument to inspect.
+## @returns `true` if `arg` is a `str` containing `.dll`, `.so`, or `.dylib`; else `false`.
+## @see kiranaui.App.__init__, open_kiranaui_library
+## @example Detecting Windows, Linux, and macOS library paths
+## ```kirana
+## from kiranaui.loader import is_library_path_arg
+##
+## is_library_path_arg("zig-out/bin/kiranaui.dll")    # true
+## is_library_path_arg("/usr/local/lib/libkiranaui.so.1")  # true
+## is_library_path_arg("libkiranaui.dylib")           # true
+## ```
+## @example Rejecting window titles and non-string values
+## ```kirana
+## from kiranaui.loader import is_library_path_arg
+##
+## is_library_path_arg("My Desktop App")  # false
+## is_library_path_arg(960)               # false
+## is_library_path_arg(none)              # false
+## ```
 def is_library_path_arg(arg) -> bool:
     if type(arg) != "str":
         return false
     return _has_lib_ext(arg)
 
-## Opens the native KiranaUI shared library via FFI.
+## Opens the native KiranaUI shared library via `kirana.ffi.open`.
 ##
-## Resolves in order: `explicit_path` (when non-empty), the `KIRANAUI_LIB` environment
-## variable (when set), and built-in `kirana.ffi.open("kiranaui")` cross-OS discovery.
+## Resolution order:
+## 1. `explicit_path` after stripping leading/trailing whitespace (when non-empty).
+## 2. The `KIRANAUI_LIB` environment variable after stripping whitespace (when set).
+## 3. Built-in cross-OS search via `kirana.ffi.open("kiranaui")`.
 ##
-## @param explicit_path: Optional explicit filesystem path to the native library.
-## @returns Non-negative FFI library handle from `kirana.ffi.open`.
-## @raises str: When the native KiranaUI shared library cannot be opened.
+## If an explicit path or `KIRANAUI_LIB` override is provided and fails to load, this
+## function raises immediately instead of falling back to auto-discovery.
+##
+## @param explicit_path: Optional path to a specific `.dll`, `.so`, or `.dylib` binary.
+## @returns Non-negative FFI library handle integer for use with `kirana.ffi` calls.
+## @raises str: If the explicit/env library path fails to load or `"kiranaui"` is not found.
+## @note Close the returned handle with `kirana.ffi.close(lib)` when bypassing `App`.
+## @see is_library_path_arg, kiranaui.App.__init__
+## @example Auto-discovering the native library (or honoring KIRANAUI_LIB)
+## ```kirana
+## from kirana.ffi import close
+## from kiranaui.loader import open_kiranaui_library
+##
+## lib = open_kiranaui_library()
+## close(lib)
+## ```
+## @example Loading an explicit build artifact and handling missing binaries
+## ```kirana
+## from kirana.ffi import close
+## from kiranaui.loader import open_kiranaui_library
+##
+## try:
+##     lib = open_kiranaui_library("  zig-out/bin/kiranaui.dll  ")
+##     close(lib)
+## except err:
+##     print("Load failed: " + str(err))
+## ```
 def open_kiranaui_library(explicit_path: str = "") -> int:
     target = explicit_path.strip()
     if target == "":

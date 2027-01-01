@@ -1,17 +1,39 @@
 # kirana: language=en
-## kiranaui.theme — Built-in CSS custom property palettes and theme application utilities.
+## kiranaui.theme — Built-in CSS custom property palettes and theme application helpers.
 ##
-## Provides four built-in themes (`"dark"`, `"light"`, `"studio"`, and `"emerald"`)
-## as semantic CSS variables (`--bg`, `--surface`, `--accent`, `--text`, etc.) plus
-## arbitrary custom token overrides.
+## Defines four built-in themes (`"dark"`, `"light"`, `"studio"`, and `"emerald"`),
+## each supplying 20 semantic CSS variables (`--bg`, `--surface`, `--accent`, `--text`,
+## semantic status colors, and `--input-bg`), plus partial custom token overrides.
 
-## Returns the CSS custom property palette dictionary for a built-in theme mode.
+## Returns a fresh CSS custom property dictionary for a built-in theme preset.
 ##
-## Supports `"dark"`, `"light"`, `"studio"`, and `"emerald"`. Unrecognized mode names
-## fall back to the default `"dark"` palette.
+## Matches `mode` case-sensitively against `"studio"`, `"light"`, `"emerald"`, and
+## `"dark"`. Any unrecognized mode string falls back to the `"dark"` palette. Each
+## returned dictionary contains all 20 semantic keys (`--bg`, `--surface`, `--surface-2`,
+## `--surface-hover`, `--border`, `--text`, `--text-muted`, `--accent`, `--accent-hover`,
+## `--accent-active`, `--success`, `--success-soft`, `--danger`, `--danger-hover`,
+## `--danger-soft`, `--warning`, `--warning-soft`, `--info`, `--info-soft`, `--input-bg`).
 ##
-## @param mode: Theme preset identifier (`"dark"`, `"light"`, `"studio"`, or `"emerald"`).
-## @returns Dictionary mapping CSS variable names (e.g. `"--bg"`, `"--accent"`) to color strings.
+## @param mode: Theme preset name (`"dark"`, `"light"`, `"studio"`, or `"emerald"`).
+## @returns New dictionary mapping CSS custom property names to hex color strings.
+## @note Mutating the returned dictionary does not affect subsequent calls.
+## @see apply_theme, apply_custom_theme
+## @example Inspecting colors for a built-in preset
+## ```kirana
+## from kiranaui.theme import get_theme_tokens
+##
+## light = get_theme_tokens("light")
+## bg = light["--bg"]          # "#f8fafc"
+## accent = light["--accent"]  # "#4f46e5"
+## ```
+## @example Default argument and fallback behavior for unknown preset names
+## ```kirana
+## from kiranaui.theme import get_theme_tokens
+##
+## default_pal = get_theme_tokens()
+## fallback_pal = get_theme_tokens("unknown-preset")
+## same_bg = default_pal["--bg"] == fallback_pal["--bg"]  # true ("#0b0f19")
+## ```
 def get_theme_tokens(mode: str = "dark") -> dict:
     if mode == "studio":
         return {
@@ -107,25 +129,63 @@ def get_theme_tokens(mode: str = "dark") -> dict:
 
 ## Applies a built-in theme palette to an `App` instance via CSS custom properties.
 ##
-## Iterates over all tokens from `get_theme_tokens(mode)` and sets each with `app.set_var()`.
+## Fetches all 20 tokens from `get_theme_tokens(mode)` and writes each token to the
+## native style engine with `app.set_var()`. Overwrites all standard theme variables;
+## unrecognized `mode` values apply `"dark"`.
 ##
-## @param app: Target `App` instance to style.
+## @param app: Target `App` instance receiving the CSS custom properties.
 ## @param mode: Theme preset identifier (`"dark"`, `"light"`, `"studio"`, or `"emerald"`).
 ## @returns The `app` instance for chaining.
+## @see get_theme_tokens, apply_custom_theme, kiranaui.App.set_theme
+## @example Applying the studio palette to an existing app
+## ```kirana
+## from kiranaui import App
+## from kiranaui.theme import apply_theme
+##
+## with App("Editor", 800, 600) as app:
+##     apply_theme(app, "studio")
+## ```
+## @example Resetting to the default dark theme after custom overrides
+## ```kirana
+## from kiranaui import App
+## from kiranaui.theme import apply_theme, apply_custom_theme
+##
+## with App("Reset Demo", 800, 600) as app:
+##     apply_custom_theme(app, {"--accent": "#f97316"})
+##     apply_theme(app)
+## ```
 def apply_theme(app, mode: str = "dark"):
     tokens = get_theme_tokens(mode)
     for k in tokens.keys():
         app.set_var(k, tokens[k])
     return app
 
-## Applies custom CSS variable overrides onto an `App` instance.
+## Applies partial CSS custom property overrides onto an `App` instance.
 ##
-## Sets each key-value pair in `overrides` via `app.set_var()`, leaving unspecified
-## theme variables intact.
+## Calls `app.set_var(k, overrides[k])` for every entry in `overrides` while leaving
+## all unspecified theme variables intact. Passing an empty dictionary is a safe no-op.
 ##
 ## @param app: Target `App` instance to update.
-## @param overrides: Dictionary mapping CSS variable names (e.g. `"--accent"`) to CSS values.
+## @param overrides: Dictionary mapping CSS variable names (e.g. `"--accent"`) to values.
 ## @returns The `app` instance for chaining.
+## @see apply_theme, get_theme_tokens, kiranaui.App.customize_theme
+## @example Overriding accent colors on top of the active dark theme
+## ```kirana
+## from kiranaui import App
+## from kiranaui.theme import apply_custom_theme
+##
+## with App("Brand", 800, 600) as app:
+##     apply_custom_theme(app, {"--accent": "#ec4899", "--accent-hover": "#f472b6"})
+## ```
+## @example Applying conditional or empty overrides without touching base tokens
+## ```kirana
+## from kiranaui import App
+## from kiranaui.theme import apply_custom_theme
+##
+## with App("Prefs", 800, 600) as app:
+##     user_vars = {}
+##     apply_custom_theme(app, user_vars)
+## ```
 def apply_custom_theme(app, overrides: dict):
     for k in overrides.keys():
         app.set_var(k, overrides[k])

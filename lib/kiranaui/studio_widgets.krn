@@ -1,7 +1,7 @@
 # kirana: language=en
 ## Studio workflow widgets and keyboard utilities for KiranaUI:
-## `ShortcutManager`, `IconBtn`, `CommandPalette` (Ctrl+K launcher/semantic search),
-## and `HistogramView` (live RGB + luminance canvas histogram).
+## `ShortcutManager`, `IconBtn`, `CommandPalette` (Ctrl+K launcher / semantic search),
+## and `HistogramView` (64-bin RGB + luminance canvas histogram).
 
 from kirana.buffers import get as buf_get
 from kiranaui.element import Element
@@ -58,25 +58,79 @@ def _key_code_to_name(code: int) -> str:
     return ""
 
 ## Global keyboard shortcut dispatcher mapping normalized key names to zero-argument handlers.
+##
+## Subscribes to `app.on_global_key` and translates raw native key codes into lowercase names:
+## arrows (`"left"`, `"right"`, `"up"`, `"down"`), editing keys (`"enter"`, `"esc"`, `"delete"`,
+## `"backspace"`, `"space"`), modifiers (`"ctrl+a"`, `"ctrl+b"`, `"ctrl+k"`, `"ctrl+y"`,
+## `"ctrl+z"`), punctuation (`"+"`, `"-"`, `"="`, `"\\"`), letters `"a".."z"`, and digits `"0".."9"`.
+##
+## @see CommandPalette
+## @example Registering chained studio navigation and undo shortcuts
+## ```kirana
+## keys = ShortcutManager(app)
+## keys.bind("ctrl+k", lambda: palette_open.set(true))
+##     .bind("ctrl+z", lambda: undo_last())
+##     .bind("left", lambda: prev_photo())
+##     .bind("right", lambda: next_photo())
+## ```
+## @example Binding rating digits and case-insensitive key names
+## ```kirana
+## keys = ShortcutManager(app)
+## keys.bind("ESC", lambda: palette_open.set(false))
+## keys.bind("5", lambda: set_rating(5))
+## ```
 class ShortcutManager:
     ## Initializes a `ShortcutManager` and registers a global key listener on `app`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
+    ## @returns New `ShortcutManager` instance.
+    ## @example Attaching a ShortcutManager to an App
+    ## ```kirana
+    ## shortcuts = ShortcutManager(app)
+    ## ```
+    ## @example Inspecting registered bindings map
+    ## ```kirana
+    ## shortcuts = ShortcutManager(app).bind("space", lambda: toggle_play())
+    ## ```
     def __init__(app):
         self.app = app
         self.bindings = {}
         app.on_global_key(lambda code: self.handle_key(code))
 
     ## Binds a normalized key name (such as `"ctrl+k"`, `"esc"`, `"space"`, `"left"`) to `handler`.
+    ##
+    ## Stores `key_name.lower()` in `self.bindings`, replacing any previous handler for that key.
+    ##
     ## @param key_name: Case-insensitive key name string.
     ## @param handler: Zero-argument callback executed when the key is pressed.
     ## @returns `self` for method chaining.
+    ## @example Chaining multiple bindings on one manager
+    ## ```kirana
+    ## keys.bind("+", lambda: grp.zoom_in()).bind("-", lambda: grp.zoom_out())
+    ## ```
+    ## @example Overriding an existing binding when switching studio modes
+    ## ```kirana
+    ## keys.bind("space", lambda: toggle_compare())
+    ## ```
     def bind(key_name: str, handler):
         self.bindings[key_name.lower()] = handler
         return self
 
     ## Translates a raw native key code and dispatches any registered binding.
+    ##
+    ## Unrecognized key codes normalize to `""` and are silently ignored.
+    ##
     ## @param code: Integer key code emitted by `app.on_global_key`.
     ## @returns `none`.
+    ## @example Simulating Ctrl+K (code 11) in a headless test
+    ## ```kirana
+    ## keys.handle_key(11)
+    ## ```
+    ## @example Simulating Escape (code 27 or -8) and unknown codes
+    ## ```kirana
+    ## keys.handle_key(27)
+    ## keys.handle_key(999)  # ignored safely
+    ## ```
     def handle_key(code: int):
         k = _key_code_to_name(code)
         if k != "" and self.bindings.contains(k):
@@ -85,16 +139,49 @@ class ShortcutManager:
         return none
 
 ## Icon-first studio toolbar button with hover tooltip broadcast and reactive active state.
+##
+## Renders an 18x18 icon resolved via `get_icon(icon_svg)` centered inside a square `size x size`
+## rounded box. When `shortcut` is non-empty, formats `self.tooltip` as `"{tooltip} [{shortcut}]"`.
+## Optional `tooltip_sig` updates on hover for a shared status bar, and optional `active_sig`
+## switches border/background styling reactively via a tracked effect.
+##
+## @see ShortcutManager
+## @example Toolbar toggle button wired to active and status-bar tooltip signals
+## ```kirana
+## split_on = grp.split_on
+## status_tip = app.signal("")
+## btn = IconBtn(
+##     app, "columns", "Split Compare", "\\",
+##     lambda: grp.toggle_split(), split_on, status_tip, 34
+## )
+## ```
+## @example Simple stateless icon action button
+## ```kirana
+## zoom_btn = IconBtn(app, "zoom_in", "Zoom In", "+", lambda: grp.zoom_in())
+## ```
 class IconBtn(Element):
-    ## Initializes an `IconBtn` with optional shortcut tooltip, click action, and active highlight signal.
+    ## Initializes an `IconBtn` with optional shortcut tooltip, click action, and active signal.
+    ##
+    ## Omits the SVG child when `icon_svg` is `""`. Registers a tracked effect calling
+    ## `sync_active(size)` only when `active_sig` is non-`none`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
-    ## @param icon_svg: Built-in icon name resolved via `get_icon()`, or `""` for an empty button.
+    ## @param icon_svg: Built-in icon name resolved via `get_icon()`, or `""` for an empty box.
     ## @param tooltip: Base tooltip label describing the button action.
     ## @param shortcut: Optional shortcut hint appended in brackets (e.g., `"Ctrl+Z"`).
     ## @param on_click: Optional zero-argument click callback.
     ## @param active_sig: Optional reactive boolean `Signal` highlighting the button when `true`.
     ## @param tooltip_sig: Optional reactive `Signal` updated with `self.tooltip` on hover.
     ## @param size: Outer square button width and height in pixels (default `34`).
+    ## @returns New `IconBtn` instance.
+    ## @example Compact 28px toolbar action with shortcut hint
+    ## ```kirana
+    ## undo = IconBtn(app, "undo", "Undo", "Ctrl+Z", lambda: undo_cmd(), none, tip_sig, 28)
+    ## ```
+    ## @example Toggleable tool button tracking a boolean Signal
+    ## ```kirana
+    ## mask_btn = IconBtn(app, "eye", "Face Overlay", "F", lambda: toggle_faces(), show_faces)
+    ## ```
     def __init__(app, icon_svg: str, tooltip: str, shortcut: str = "", on_click = none,
                  active_sig = none, tooltip_sig = none, size: int = 34):
         self.app = app
@@ -119,14 +206,38 @@ class IconBtn(Element):
             self.track_effect(lambda: self.sync_active(size))
 
     ## Publishes this button's formatted tooltip string into `tooltip_sig` when configured.
+    ##
+    ## No-ops when `self.tooltip_sig` is `none`.
+    ##
     ## @returns `none`.
+    ## @example Broadcasting tooltip text on hover
+    ## ```kirana
+    ## btn.show_tip()
+    ## tip = status_tip.get()  # "Split Compare [\\]"
+    ## ```
+    ## @example Safe call when no tooltip_sig was provided
+    ## ```kirana
+    ## plain_btn.show_tip()
+    ## ```
     def show_tip():
         if self.tooltip_sig != none:
             self.tooltip_sig.set(self.tooltip)
 
     ## Reactive effect callback synchronizing border and fill styling with `active_sig`.
+    ##
+    ## Applies `var(--accent)` border and `var(--success-soft)` fill when `active_sig.get()` is
+    ## truthy, or transparent idle styling otherwise.
+    ##
     ## @param size: Button width and height in pixels.
     ## @returns `none`.
+    ## @example Toggling active state reactively via Signal
+    ## ```kirana
+    ## active_sig.set(true)  # sync_active runs via tracked effect
+    ## ```
+    ## @example Forcing a style sync at a specific size
+    ## ```kirana
+    ## btn.sync_active(34)
+    ## ```
     def sync_active(size: int):
         on = self.active_sig.get()
         if on:
@@ -137,12 +248,46 @@ class IconBtn(Element):
             self.node().hover_style("background: var(--surface-hover); border: 1px solid var(--border);")
 
 ## Filterable Ctrl+K command launcher with optional semantic search submission fallback.
+##
+## Expects each command dict in `commands` to provide `"label"` (`str`), `"shortcut"` (`str`),
+## and `"action"` (zero-argument callable). Filters commands by case-insensitive substring match
+## on `"label"`, caps visible rows at 6, and destroys old row subtrees via `clear_destroy()` on
+## every query change. Pressing Enter submits non-empty queries to `on_semantic_search(q)`.
+##
+## @see ShortcutManager
+## @example Studio command palette with semantic photo search fallback
+## ```kirana
+## palette_open = app.signal(false)
+## palette = CommandPalette(app, palette_open, [
+##     {"label": "Toggle Split Compare", "shortcut": "\\", "action": lambda: grp.toggle_split()},
+##     {"label": "Reset Camera", "shortcut": "0", "action": lambda: grp.reset_view()}
+## ], lambda q: run_clip_search(q))
+## ```
+## @example Command-only launcher without semantic search handler
+## ```kirana
+## palette = CommandPalette(app, open_sig, [
+##     {"label": "Export Selected", "shortcut": "Ctrl+E", "action": lambda: export_batch()}
+## ])
+## ```
 class CommandPalette(Element):
     ## Initializes a `CommandPalette` bound to `open_sig` and a list of executable commands.
+    ##
+    ## Builds the search input, `Esc` close button, and results container, then tracks
+    ## `render_results()` against `self.query`.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param open_sig: Reactive boolean `Signal` closed on Esc, command execution, or search submit.
-    ## @param commands: List of command dicts containing `"label"`, `"shortcut"`, and `"action"` callable.
-    ## @param on_semantic_search: Optional callback `(query)` invoked when pressing Enter with non-empty text.
+    ## @param commands: List of dicts with `"label"`, `"shortcut"`, and zero-arg `"action"`.
+    ## @param on_semantic_search: Optional `(query)` callback invoked on Enter with non-empty text.
+    ## @returns New `CommandPalette` instance.
+    ## @example Mounting a palette inside a Show container driven by open_sig
+    ## ```kirana
+    ## Show(app, palette_open, lambda: CommandPalette(app, palette_open, cmds, on_search))
+    ## ```
+    ## @example Creating a palette with an empty initial command list
+    ## ```kirana
+    ## cp = CommandPalette(app, open_sig, [], lambda q: search_docs(q))
+    ## ```
     def __init__(app, open_sig, commands: list, on_semantic_search = none):
         self.app = app
         self.open_sig = open_sig
@@ -169,7 +314,20 @@ class CommandPalette(Element):
         self.track_effect(lambda: self.render_results())
 
     ## Submits the trimmed query to `on_semantic_search` when non-empty and closes the palette.
+    ##
+    ## No-ops when the trimmed query is empty or `on_semantic_search` is `none`.
+    ##
     ## @returns `none`.
+    ## @example Submitting a semantic query programmatically
+    ## ```kirana
+    ## palette.query.set("sunset portrait")
+    ## palette.run_top_or_search()
+    ## ```
+    ## @example Whitespace-only query does not close or dispatch
+    ## ```kirana
+    ## palette.query.set("   ")
+    ## palette.run_top_or_search()
+    ## ```
     def run_top_or_search():
         q = self.query.get().strip()
         if q != "" and self.on_semantic_search != none:
@@ -180,8 +338,21 @@ class CommandPalette(Element):
     def _bind_palette_row(row, action):
         row.on_click(lambda ev, nid: self.exec_cmd(action))
 
-    ## Re-renders up to 6 command rows matching the current `query` signal and disposes old row nodes.
+    ## Re-renders up to 6 command rows matching `self.query` and destroys previous row nodes.
+    ##
+    ## Calls `self.results_box.clear_destroy()` before creating new row boxes so rapid typing
+    ## does not leak native nodes or click callbacks.
+    ##
     ## @returns `none`.
+    ## @example Filtering visible rows reactively via query signal
+    ## ```kirana
+    ## palette.query.set("reset")
+    ## ```
+    ## @example Refreshing rows after appending to palette.commands
+    ## ```kirana
+    ## palette.commands.append({"label": "Fit", "shortcut": "0", "action": fit_fn})
+    ## palette.render_results()
+    ## ```
     def render_results():
         q = self.query.get().lower().strip()
         self.results_box.clear_destroy()
@@ -204,18 +375,55 @@ class CommandPalette(Element):
                     break
 
     ## Closes the palette and executes the chosen command callback.
+    ##
+    ## Sets `self.open_sig.set(false)` before invoking `action()` so modal state is already
+    ## dismissed if `action()` opens another dialog or updates focus.
+    ##
     ## @param action: Zero-argument callable associated with the selected command.
     ## @returns `none`.
+    ## @example Executing a command callback directly
+    ## ```kirana
+    ## palette.exec_cmd(lambda: grp.reset_view())
+    ## ```
+    ## @example Running the first command entry in a test
+    ## ```kirana
+    ## palette.exec_cmd(palette.commands[0]["action"])
+    ## ```
     def exec_cmd(action):
         self.open_sig.set(false)
         action()
 
 ## Live 64-bin RGB and luminance histogram canvas widget for studio color and exposure inspection.
+##
+## Downsamples a 1024-entry `i32` buffer (256 bins each for R, G, B, and Luma) into 64 vertical
+## columns across normalized `0..1000` canvas space, overlaying translucent R (`#f43f5e`),
+## G (`#14b8a6`), and B (`#6366f1`) channel bars with a bright luma crest (`#eef1f6`).
+##
+## @see ImageViewport
+## @example Creating and updating a studio inspector histogram
+## ```kirana
+## hist = HistogramView(app, 240, 84)
+## hist.update_bins(computed_hist_i32)
+## ```
+## @example Wide histogram in a color-grading panel
+## ```kirana
+## hist = HistogramView(app, 320, 110)
+## ```
 class HistogramView(Element):
     ## Initializes a `HistogramView` vector canvas with fixed dimensions.
+    ##
     ## @param app: Active KiranaUI `App` instance.
     ## @param width: Canvas width in pixels (default `240`).
     ## @param height: Canvas height in pixels (default `84`).
+    ## @returns New `HistogramView` instance.
+    ## @example Default 240x84 inspector histogram
+    ## ```kirana
+    ## hv = HistogramView(app)
+    ## ```
+    ## @example Custom dimensions for a sidebar exposure scope
+    ## ```kirana
+    ## hv = HistogramView(app, 280, 96)
+    ## ```
     def __init__(app, width: int = 240, height: int = 84):
         self.app = app
         self.hw = width
@@ -224,8 +432,23 @@ class HistogramView(Element):
         super.__init__(app, cv)
 
     ## Redraws the R, G, B, and luma histogram bars from a 1024-entry `i32` histogram buffer.
-    ## @param hist_i32_buf: Native integer buffer containing 256 bins each for R (`0..255`), G (`256..511`), B (`512..767`), and Luma (`768..1023`).
+    ##
+    ## Buffer layout: R at indices `0..255`, G at `256..511`, B at `512..767`, and Luma at
+    ## `768..1023`. Normalizes bar heights to `[0, 900]` against the maximum 4-bin luma peak
+    ## (floored at `1`), clamping R/G/B bars at `900` so saturated channels never clip out of frame.
+    ##
+    ## @param hist_i32_buf: Native buffer of 1024 `i32` bin counts (`R`, `G`, `B`, `Luma`).
     ## @returns `self` for method chaining.
+    ## @warning Passing a buffer shorter than 1024 entries will read out of bounds via `buf_get`.
+    ## @example Updating the histogram after loading a new photo
+    ## ```kirana
+    ## hist_buf = compute_image_histogram(rgba_buf, w, h)
+    ## hist_view.update_bins(hist_buf)
+    ## ```
+    ## @example Rendering an all-zero buffer safely (max_v floors at 1)
+    ## ```kirana
+    ## hist_view.update_bins(empty_1024_i32_buf)
+    ## ```
     def update_bins(hist_i32_buf):
         cmds = ["rect 0 0 1000 1000 4 #0a0b0e 1.0"]
         max_v = 1

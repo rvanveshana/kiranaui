@@ -1,23 +1,56 @@
 # kirana: language=en
-## kiranaui.icons — Built-in Lucide-style crisp vector SVG icon catalog.
+## kiranaui.icons — Built-in Lucide-style vector SVG icon catalog.
 ##
-## Every built-in icon uses `currentColor` so it inherits CSS `color` from its
-## node style. Callers may also pass any raw `<svg viewBox="...">...</svg>` string
-## directly through `get_icon()` or `Icon()`.
+## Provides `get_icon()`, mapping 52 built-in icon keys (49 distinct glyphs plus
+## 3 aliases) to compact `24x24` `<svg>` strings. Every built-in icon strokes or
+## fills with `currentColor` so it inherits CSS `color` from its host `Node`.
+## Unrecognized names are returned unchanged so callers can pass inline `<svg>` XML.
 
-## Resolves a built-in icon name to its `<svg>` XML markup string.
+## Resolves a built-in icon key to its `<svg>` XML markup, or returns raw SVG verbatim.
 ##
-## Supports 45+ built-in Lucide-style icons (`home`, `sliders`, `layers`, `table`,
-## `bell`, `type`, `check`, `plus`, `minus`, `trash`, `search`, `sun`, `moon`,
-## `chevron_down`, `chevron_right`, `chevron_left`, `info`, `alert`, `x`, `star`,
-## `zap`, `user`, `minimize`, `maximize`, `restore`, `palette`, `bar_chart`, `play`,
-## `pause`, `volume`, `film`, `more`, `settings`, `sort`, `grid`, `columns`/`compare`,
-## `sparkles`/`ai`, `folder`/`folder_open`, `undo`, `redo`, `globe`, `download`,
-## `zoom_in`, `zoom_out`, `split`, `eye`, `image`, `refresh`, `filter`). If `name`
-## does not match a built-in key, `name` is returned verbatim so raw SVG strings work.
+## Supported built-in keys:
+## - Navigation & UI: `home`, `sliders`, `layers`, `table`, `bell`, `type`, `more`,
+##   `settings`, `sort`, `grid`, `columns` (`compare`), `split`, `filter`, `refresh`
+## - Actions & editing: `check`, `plus`, `minus`, `trash`, `search`, `x`, `undo`,
+##   `redo`, `download`, `zoom_in`, `zoom_out`, `eye`, `folder` (`folder_open`)
+## - Chevrons & status: `chevron_down`, `chevron_right`, `chevron_left`, `info`,
+##   `alert`, `star`, `zap`, `sparkles` (`ai`), `user`, `globe`, `sun`, `moon`
+## - Media & charts: `palette`, `bar_chart`, `play`, `pause`, `volume`, `film`, `image`
+## - Window chrome: `minimize`, `maximize`, `restore`
 ##
-## @param name: Built-in icon identifier or raw `<svg>...</svg>` XML string.
-## @returns SVG markup string using `currentColor`, or `name` unchanged if unrecognized.
+## Every built-in SVG declares `viewBox='0 0 24 24'` and uses `currentColor`.
+## If `name` does not match any built-in key, `name` is returned untouched so callers
+## can supply custom `<svg viewBox='...'>...</svg>` markup directly.
+##
+## @param name: Built-in icon key (case-sensitive) or raw `<svg>...</svg>` XML string.
+## @returns Built-in `<svg>` XML string using `currentColor`, or `name` unchanged.
+## @note Keys are case-sensitive (`"search"` matches; `"Search"` passes through verbatim).
+## @see Icon, Button, IconButton
+##
+## @example Resolving a built-in icon for an SVG node
+## ```kirana
+## from kiranaui.icons import get_icon
+##
+## svg_xml = get_icon("search")
+## ico_node = app.svg(svg_xml, "width: 18px; height: 18px; color: var(--text);")
+## ```
+##
+## @example Passing custom inline SVG XML through `get_icon`
+## ```kirana
+## from kiranaui.icons import get_icon
+##
+## custom = "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='8' fill='currentColor'/></svg>"
+## resolved = get_icon(custom)
+## badge_dot = app.svg(resolved, "width: 10px; height: 10px; color: var(--success);")
+## ```
+##
+## @example Using alias keys interchangeably
+## ```kirana
+## from kiranaui.icons import get_icon
+##
+## a = get_icon("sparkles")
+## b = get_icon("ai")
+## ```
 def get_icon(name: str) -> str:
     if name == "home":
         return "<svg viewBox='0 0 24 24' stroke-width='2'><path d='M3 10 L12 3 L21 10 V20 H15 V14 H9 V20 H3 Z' fill='none' stroke='currentColor'/></svg>"

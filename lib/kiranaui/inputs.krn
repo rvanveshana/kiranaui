@@ -1,8 +1,11 @@
 # kirana: language=en
 ## kiranaui.inputs — Reactive interactive form controls and input widgets.
 ##
-## Provides theme-aware, signal-bound controls: `Button`, `Input`, `TextArea`,
+## Exposes signal-bound, theme-aware form primitives: `Button`, `Input`, `TextArea`,
 ## `NumberInput`, `Checkbox`, `Toggle`, `RadioGroup`, `Slider`, and `Select`.
+##
+## Every widget registers `on_dispose` cleanup for its internal reactive effects so
+## tearing down a parent container leaves zero active signal subscriptions behind.
 
 from kiranaui.reactive import read_reactive
 from kiranaui.layout import merge_css, Row, Column
@@ -10,16 +13,54 @@ from kiranaui.icons import get_icon
 
 ## Creates a themed interactive button with optional leading SVG icon and reactive label.
 ##
-## Supports `"primary"`, `"success"`, `"danger"`, `"outline"`, `"ghost"`, and secondary
-## (default fallback) visual variants with hover and active styles.
+## Base CSS is `"display: flex; flex-direction: row; align-items: center;
+## justify-content: center; gap: 7px; padding: 9px 16px; border-radius: 8px;
+## font-size: 14px; font-weight: bold;"` merged with variant rules and `css`:
+## - `"primary"`: `var(--accent)` background, `#ffffff` text, hover `var(--accent-hover)`,
+##   active `var(--accent-active)`.
+## - `"success"`: `var(--success)` background, `#ffffff` text, hover `opacity: 0.9;`.
+## - `"danger"`: `var(--danger)` background, `#ffffff` text, hover `var(--danger-hover)`.
+## - `"outline"`: `transparent` background, `var(--text)`, `1px solid var(--border)`.
+## - `"ghost"`: `transparent` background, `var(--text-muted)`, hover `var(--text)`.
+## - Any other value (e.g. `"secondary"`): `var(--surface-2)` background, `var(--text)`,
+##   `1px solid var(--border)`.
+##
+## When `icon` is non-empty, returns an `app.box` holding a 16x16 SVG icon (resolved via
+## `get_icon()`) and an `app.text` label; otherwise returns a native `app.button`.
+## When `label` is a `Signal`, `Computed`, function, or closure, an effect keeps the
+## label text synchronized and disposes itself on `n.on_dispose`.
 ##
 ## @param app: Active `App` instance.
-## @param label: Button text string or reactive source (`Signal`, `Computed`, function, or closure).
-## @param on_click: Optional zero-argument click callback invoked when the button is clicked.
-## @param variant: Style variant (`"primary"`, `"success"`, `"danger"`, `"outline"`, `"ghost"`, or `"secondary"`).
-## @param css: Optional extra inline CSS rules merged onto the button node.
-## @param icon: Optional built-in icon name (or raw SVG XML) rendered before `label` inside a flex box.
-## @returns Configured button `Node` (or flex box `Node` when `icon` is specified).
+## @param label: Static value or reactive source (`Signal`, `Computed`, function, closure).
+## @param on_click: Optional zero-argument click callback invoked when clicked.
+## @param variant: Visual variant (`"primary"`, `"success"`, `"danger"`, `"outline"`,
+##                 `"ghost"`, or fallback `"secondary"`).
+## @param css: Optional extra inline CSS declarations merged onto the button node.
+## @param icon: Optional built-in icon key or raw `<svg>` XML rendered before `label`.
+## @returns Native button `Node`, or flex box `Node` when `icon != ""`.
+## @see IconButton, get_icon
+##
+## @example Primary button with click handler and leading icon
+## ```kirana
+## from kiranaui.inputs import Button
+##
+## save_btn = Button(app, "Save Changes", lambda: save_doc(), "primary", "", "check")
+## ```
+##
+## @example Reactive button label driven by a signal and danger styling
+## ```kirana
+## from kiranaui.inputs import Button
+##
+## count = app.signal(3)
+## clear_btn = Button(
+##     app,
+##     lambda: f"Delete ({count.get()})",
+##     lambda: count.set(0),
+##     "danger",
+##     "width: 160px;",
+##     "trash"
+## )
+## ```
 def Button(app, label, on_click = none, variant: str = "primary", css: str = "", icon: str = ""):
     base = "display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; padding: 9px 16px; border-radius: 8px; font-size: 14px; font-weight: bold;"
     hover = ""
@@ -81,16 +122,44 @@ def Button(app, label, on_click = none, variant: str = "primary", css: str = "",
 
 ## Creates a two-way reactive single-line text input field.
 ##
-## Synchronizes display text with `value_sig` via an effect and writes user edits back
-## to `value_sig` on `on_change`.
+## Base CSS is `"height: 38px; padding: 8px 12px; background: var(--input-bg);
+## color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+## font-size: 14px;"` merged with `css`. Subscribes to `value_sig` via `app.effect`
+## (disposed on `n.on_dispose`) to push programmatic updates into the field, and
+## writes user edits back to `value_sig` inside `n.on_change`.
 ##
 ## @param app: Active `App` instance.
 ## @param value_sig: Reactive `Signal` holding the current string value.
-## @param placeholder: Optional placeholder text shown when the input is empty.
-## @param on_submit: Optional callback `(text)` invoked when the user presses Enter.
-## @param password: When `true`, masks typed characters as a password field (default `false`).
-## @param css: Optional extra inline CSS rules merged onto the input node.
-## @returns Configured input `Node`.
+## @param placeholder: Optional placeholder text displayed when the input is empty.
+## @param on_submit: Optional callback `(text)` invoked with current text on Enter.
+## @param password: When `true`, enables masked password entry via `n.flags(false, true)`.
+## @param css: Optional extra inline CSS declarations merged onto the input node.
+## @returns Configured single-line input `Node`.
+## @see TextArea, NumberInput
+##
+## @example Bound search input with Enter-key submission
+## ```kirana
+## from kiranaui.inputs import Input
+##
+## query = app.signal("")
+## search_box = Input(
+##     app,
+##     query,
+##     "Search files...",
+##     lambda text: run_search(text),
+##     false,
+##     "width: 280px;"
+## )
+## ```
+##
+## @example Masked password field with programmatic reset
+## ```kirana
+## from kiranaui.inputs import Input
+##
+## secret = app.signal("")
+## pw = Input(app, secret, "Enter passphrase", none, true)
+## secret.set("")
+## ```
 def Input(app, value_sig, placeholder: str = "", on_submit = none, password: bool = false, css: str = ""):
     base = "height: 38px; padding: 8px 12px; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 14px;"
     n = app.input(merge_css(base, css))
@@ -105,15 +174,36 @@ def Input(app, value_sig, placeholder: str = "", on_submit = none, password: boo
         n.on_submit(lambda ev, nid: on_submit(n.get_text()))
     return n
 
-## Creates a two-way reactive multi-line text area (`height: 92px; white-space: normal;`).
+## Creates a two-way reactive multi-line text area.
 ##
-## Synchronizes text content with `value_sig` via an effect and updates `value_sig` on edit.
+## Base CSS is `"height: 92px; padding: 10px 12px; background: var(--input-bg);
+## color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+## font-size: 14px; white-space: normal;"` merged with `css`. Synchronizes text
+## from `value_sig` via an `app.effect` (disposed on `n.on_dispose`) and writes
+## user edits back to `value_sig` on `n.on_change`.
 ##
 ## @param app: Active `App` instance.
-## @param value_sig: Reactive `Signal` holding the current multi-line string value.
+## @param value_sig: Reactive `Signal` holding the multi-line string value.
 ## @param placeholder: Optional placeholder text shown when empty.
-## @param css: Optional extra inline CSS rules merged onto the textarea node.
+## @param css: Optional extra inline CSS overrides (for example custom `height`).
 ## @returns Configured textarea `Node`.
+## @see Input
+##
+## @example Multi-line notes input bound to a signal
+## ```kirana
+## from kiranaui.inputs import TextArea
+##
+## notes = app.signal("")
+## editor = TextArea(app, notes, "Write release notes...")
+## ```
+##
+## @example Taller full-width comment box with custom CSS
+## ```kirana
+## from kiranaui.inputs import TextArea
+##
+## bio = app.signal("Initial summary")
+## box = TextArea(app, bio, "Bio", "height: 160px; width: 100%;")
+## ```
 def TextArea(app, value_sig, placeholder: str = "", css: str = ""):
     base = "height: 92px; padding: 10px 12px; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 14px; white-space: normal;"
     n = app.textarea(merge_css(base, css))
@@ -132,15 +222,38 @@ def _step_num(sig, delta: int, min_v: int, max_v: int):
         nv = max_v
     sig.set(nv)
 
-## Creates a reactive numeric stepper control (`-`, value readout, `+`) clamped to `[min_val, max_val]`.
+## Creates a reactive numeric stepper (`-`, readout, `+`) clamped to `[min_val, max_val]`.
+##
+## Renders two 34x34 `"secondary"` `Button` controls flanking a centered `min-width: 48px`
+## value label inside a `Row` with base CSS `"gap: 6px; padding: 4px;
+## background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px;"`.
+## Clicking `-` or `+` coerces `value_sig.get()` via `int()`, applies `+/- step`, and
+## clamps the result into `[min_val, max_val]`. The readout effect disposes on `on_dispose`.
 ##
 ## @param app: Active `App` instance.
 ## @param value_sig: Reactive integer `Signal` holding the current numeric value.
-## @param min_val: Minimum allowed integer value (default `0`).
-## @param max_val: Maximum allowed integer value (default `100`).
-## @param step: Increment/decrement step size applied per button click (default `1`).
-## @param css: Optional extra inline CSS rules merged onto the outer stepper `Row`.
-## @returns Configured `Row` `Node` containing decrement button, reactive label, and increment button.
+## @param min_val: Inclusive lower clamp bound (default `0`).
+## @param max_val: Inclusive upper clamp bound (default `100`).
+## @param step: Integer increment/decrement applied per click (default `1`).
+## @param css: Optional extra inline CSS declarations merged onto the outer `Row`.
+## @returns Configured `Row` `Node` containing decrement button, readout, and increment button.
+## @see Slider, Input
+##
+## @example Default 0..100 integer stepper
+## ```kirana
+## from kiranaui.inputs import NumberInput
+##
+## retries = app.signal(3)
+## stepper = NumberInput(app, retries, 0, 10)
+## ```
+##
+## @example Stepped port or zoom selector with custom increment
+## ```kirana
+## from kiranaui.inputs import NumberInput
+##
+## zoom = app.signal(100)
+## zoom_ctrl = NumberInput(app, zoom, 25, 400, 25, "background: var(--surface);")
+## ```
 def NumberInput(app, value_sig, min_val: int = 0, max_val: int = 100, step: int = 1, css: str = ""):
     dec = Button(app, "-", lambda: _step_num(value_sig, 0 - step, min_val, max_val), "secondary", "width: 34px; height: 34px; padding: 0px;")
     inc = Button(app, "+", lambda: _step_num(value_sig, step, min_val, max_val), "secondary", "width: 34px; height: 34px; padding: 0px;")
@@ -151,11 +264,32 @@ def NumberInput(app, value_sig, min_val: int = 0, max_val: int = 100, step: int 
 
 ## Creates a two-way reactive checkbox control.
 ##
+## Base CSS is `"font-size: 14px; color: var(--text);"` merged with `css`.
+## Maps `checked_sig.get()` truthiness to `1`/`0` via an `app.effect` (disposed on
+## `n.on_dispose`) and writes `n.get_value() != 0` back to `checked_sig` on `on_change`.
+##
 ## @param app: Active `App` instance.
 ## @param checked_sig: Reactive boolean `Signal` representing the checked state.
-## @param label: Optional text label displayed beside the checkbox.
-## @param css: Optional extra inline CSS rules merged onto the checkbox node.
+## @param label: Optional text label rendered beside the checkbox.
+## @param css: Optional extra inline CSS declarations merged onto the checkbox node.
 ## @returns Configured checkbox `Node`.
+## @see Toggle, RadioGroup
+##
+## @example Feature flag checkbox bound to a boolean signal
+## ```kirana
+## from kiranaui.inputs import Checkbox
+##
+## auto_save = app.signal(true)
+## cb = Checkbox(app, auto_save, "Enable auto-save")
+## ```
+##
+## @example Unlabeled compact checkbox with custom CSS
+## ```kirana
+## from kiranaui.inputs import Checkbox
+##
+## selected = app.signal(false)
+## row_cb = Checkbox(app, selected, "", "margin-right: 6px;")
+## ```
 def Checkbox(app, checked_sig, label: str = "", css: str = ""):
     n = app.checkbox(label, merge_css("font-size: 14px; color: var(--text);", css))
     eff = app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
@@ -165,11 +299,32 @@ def Checkbox(app, checked_sig, label: str = "", css: str = ""):
 
 ## Creates a two-way reactive toggle switch control.
 ##
+## Base CSS is `"font-size: 14px; color: var(--text);"` merged with `css`.
+## Synchronizes `checked_sig` to `n.set_value(1 if checked_sig.get() else 0)` via an
+## `app.effect` (disposed on `n.on_dispose`) and updates `checked_sig` on `on_change`.
+##
 ## @param app: Active `App` instance.
 ## @param checked_sig: Reactive boolean `Signal` representing the on/off state.
 ## @param label: Optional text label displayed beside the toggle switch.
-## @param css: Optional extra inline CSS rules merged onto the toggle node.
+## @param css: Optional extra inline CSS declarations merged onto the toggle node.
 ## @returns Configured toggle `Node`.
+## @see Checkbox
+##
+## @example Dark mode toggle switch
+## ```kirana
+## from kiranaui.inputs import Toggle
+##
+## dark_mode = app.signal(true)
+## sw = Toggle(app, dark_mode, "Dark theme")
+## ```
+##
+## @example Toggle switch styled inside a settings row
+## ```kirana
+## from kiranaui.inputs import Toggle
+##
+## telemetry = app.signal(false)
+## sw = Toggle(app, telemetry, "Anonymous metrics", "font-size: 13px; color: var(--text-muted);")
+## ```
 def Toggle(app, checked_sig, label: str = "", css: str = ""):
     n = app.toggle(label, merge_css("font-size: 14px; color: var(--text);", css))
     eff = app.effect(lambda: n.set_value(1 if checked_sig.get() else 0))
@@ -184,12 +339,43 @@ def _bind_radio(app, rnode, key, active_sig):
 
 ## Creates a group of mutually exclusive reactive radio buttons.
 ##
+## Instantiates one `app.radio()` node per `[key, label]` pair in `options`. Each radio
+## owns an `app.effect` (disposed on its `on_dispose`) marking it active when
+## `active_sig.get() == key`, and sets `active_sig.set(key)` on change. Arranges
+## radios in a `Row` (`gap: 16px;`) when `direction == "row"`, or a `Column`
+## (`gap: 8px;`) otherwise.
+##
 ## @param app: Active `App` instance.
-## @param options: List of `[key, label]` pairs defining each radio choice.
+## @param options: List of `[key, label]` two-element lists defining selectable choices.
 ## @param active_sig: Reactive `Signal` storing the currently selected option key.
 ## @param direction: Layout axis (`"column"` default, or `"row"` for horizontal layout).
-## @param css: Optional extra inline CSS rules merged onto the group container.
-## @returns Configured `Column` or `Row` `Node` containing the radio controls.
+## @param css: Optional extra inline CSS declarations merged onto the outer container.
+## @returns Configured `Column` or `Row` `Node` containing all radio buttons.
+## @see Select, Checkbox
+##
+## @example Vertical radio group for deployment environment
+## ```kirana
+## from kiranaui.inputs import RadioGroup
+##
+## env = app.signal("staging")
+## rg = RadioGroup(app, [
+##     ["dev", "Development"],
+##     ["staging", "Staging"],
+##     ["prod", "Production"]
+## ], env)
+## ```
+##
+## @example Horizontal radio group with custom gap
+## ```kirana
+## from kiranaui.inputs import RadioGroup
+##
+## align = app.signal("left")
+## rg = RadioGroup(app, [
+##     ["left", "Left"],
+##     ["center", "Center"],
+##     ["right", "Right"]
+## ], align, "row", "gap: 20px;")
+## ```
 def RadioGroup(app, options, active_sig, direction: str = "column", css: str = ""):
     items = []
     for opt in options:
@@ -204,12 +390,33 @@ def RadioGroup(app, options, active_sig, direction: str = "column", css: str = "
 
 ## Creates a two-way reactive horizontal range slider control.
 ##
+## Backed by `app.slider(min_val, max_val, merge_css("height: 26px;", css))`.
+## Subscribes to `value_sig` via `app.effect` (coerced with `int()` and disposed on
+## `n.on_dispose`) and writes `n.get_value()` back to `value_sig` on `n.on_change`.
+##
 ## @param app: Active `App` instance.
 ## @param value_sig: Reactive integer `Signal` holding the slider's current value.
-## @param min_val: Minimum slider range value (default `0`).
-## @param max_val: Maximum slider range value (default `100`).
-## @param css: Optional extra inline CSS rules merged onto the slider node.
+## @param min_val: Minimum integer value at the left end of the track (default `0`).
+## @param max_val: Maximum integer value at the right end of the track (default `100`).
+## @param css: Optional extra inline CSS overrides (for example `width: 240px;`).
 ## @returns Configured slider `Node`.
+## @see NumberInput, Progress
+##
+## @example Volume slider bound to a signal
+## ```kirana
+## from kiranaui.inputs import Slider
+##
+## volume = app.signal(70)
+## vol_slider = Slider(app, volume, 0, 100)
+## ```
+##
+## @example Custom range slider with explicit width
+## ```kirana
+## from kiranaui.inputs import Slider
+##
+## quality = app.signal(80)
+## q_slider = Slider(app, quality, 10, 100, "width: 260px;")
+## ```
 def Slider(app, value_sig, min_val: int = 0, max_val: int = 100, css: str = ""):
     n = app.slider(min_val, max_val, merge_css("height: 26px;", css))
     eff = app.effect(lambda: n.set_value(int(value_sig.get())))
@@ -229,16 +436,47 @@ def _find_option_label(options, cur) -> str:
             return opt[1]
     return str(cur)
 
-## Creates a reactive dropdown select menu with a clickable trigger and collapsible option list.
+## Creates a reactive dropdown select menu with a clickable trigger and option list.
 ##
-## Displays the label matching `value_sig` in the trigger row and updates `value_sig`
-## while closing the dropdown when an option is selected.
+## Wraps a 38px trigger `Row` (`var(--input-bg)`, `chevron_down` icon, hover border
+## `var(--accent)`) and a collapsible option `Column` inside an outer `Column`
+## (`gap: 4px;` merged with `css`). Displays the label matching `value_sig.get()` in
+## `options`, falling back to `str(value_sig.get())` if the key is not found.
+## Clicking an option updates `value_sig` and collapses the menu. Both internal
+## effects (trigger label sync and menu visibility) dispose on `on_dispose`.
 ##
 ## @param app: Active `App` instance.
-## @param options: List of `[key, label]` pairs defining the selectable options.
-## @param value_sig: Reactive `Signal` storing the selected option key.
-## @param css: Optional extra inline CSS rules merged onto the wrapper `Column`.
-## @returns Configured wrapper `Column` `Node` containing the trigger and dropdown menu.
+## @param options: List of `[key, label]` pairs defining selectable choices.
+## @param value_sig: Reactive `Signal` storing the currently selected option key.
+## @param css: Optional extra inline CSS overrides merged onto the wrapper `Column`.
+## @returns Configured wrapper `Column` `Node` containing trigger and dropdown list.
+## @note The dropdown list expands in normal document flow below the trigger rather
+##       than floating in an absolute overlay layer.
+## @see RadioGroup
+##
+## @example Region selector dropdown
+## ```kirana
+## from kiranaui.inputs import Select
+##
+## region = app.signal("us-east")
+## picker = Select(app, [
+##     ["us-east", "US East (Virginia)"],
+##     ["eu-west", "EU West (Ireland)"],
+##     ["ap-south", "Asia Pacific (Mumbai)"]
+## ], region)
+## ```
+##
+## @example Fixed-width format selector with fallback value handling
+## ```kirana
+## from kiranaui.inputs import Select
+##
+## fmt = app.signal("json")
+## sel = Select(app, [
+##     ["json", "JSON"],
+##     ["yaml", "YAML"],
+##     ["toml", "TOML"]
+## ], fmt, "width: 200px;")
+## ```
 def Select(app, options, value_sig, css: str = ""):
     is_open = app.signal(false)
     wrap = Column(app, [], merge_css("gap: 4px;", css))

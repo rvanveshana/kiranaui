@@ -1,28 +1,109 @@
 # kirana: language=en
-## kiranaui.testing — Headless UI Testing & AI-Agent Inspection Driver.
+## kiranaui.testing — Headless UI Testing & Semantic Layout Inspection Driver.
 ##
-## Runs 100% headlessly in under 5 ms per scenario with layout assertions, semantic JSON tree
-## dumps, clipping checks, and pixel-exact PNG screenshot capture for CI visual regressions.
+## Drives a mounted KiranaUI `App` completely headlessly without opening an OS window.
+## Supports layout synchronization, synthetic pointer/keyboard events, semantic JSON tree
+## inspection, viewport clipping verification, and offscreen PNG framebuffer capture.
+##
+## Typical scenarios finish in under 5 ms, making this module suitable for unit tests,
+## CI regression checks, and automated visual verification.
+##
+## @see kiranaui.app.App
 
 from kirana.json import decode
 
-## Playwright / Qt-Test style headless driver operating directly on a `KiranaUI` `App` instance.
+## Fluent headless test driver operating directly on a mounted KiranaUI `App` instance.
+##
+## Wraps layout computation, `test_id`-based widget lookup, synthetic click and key
+## dispatch, value/text assertions, viewport overflow checks, and PNG capture. Every
+## mutating action (`click`, `type_codes`, `press_enter`) re-runs `app.layout()` before
+## returning `self`, keeping coordinates and tree dumps consistent across chained steps.
+##
+## @note Widgets must opt into lookup by calling `.test_id("...")` before mounting.
+## @see kiranaui.app.App
+## @example End-to-end form submission and assertion
+## ```kirana
+## from kiranaui.testing import TestDriver
+##
+## drv = TestDriver(app)
+## drv.render()
+## drv.type_codes("email-input", [97, 64, 98, 46, 99]).click("submit-btn")
+## drv.assert_text("status-msg", "Saved").assert_no_clipping()
+## ```
+## @example Capturing a visual regression snapshot after navigation
+## ```kirana
+## drv = TestDriver(app)
+## drv.click("nav-analytics").render().assert_no_clipping()
+## drv.screenshot("tests/out/analytics.png")
+## ```
 class TestDriver:
-    ## Attaches a headless test driver to an initialized `App`.
-    ## @param app: Mounted `KiranaUI` `App` instance.
+    ## Attaches a headless test driver to an initialized KiranaUI `App`.
+    ##
+    ## Stores `app` on `self.app` without triggering an immediate layout or render pass;
+    ## call `render()` or any lookup/interaction method when ready to evaluate the UI tree.
+    ##
+    ## @param app: Mounted KiranaUI `App` instance to drive and inspect.
+    ## @example Attaching a driver to a headless app
+    ## ```kirana
+    ## app = App("Settings Test", 960, 640)
+    ## app.mount(build_settings_view(app))
+    ## drv = TestDriver(app)
+    ## ```
+    ## @example Driving multiple assertions in a test helper
+    ## ```kirana
+    ## def verify_initial_state(app):
+    ##     drv = TestDriver(app)
+    ##     drv.render().assert_no_clipping()
+    ##     return drv
+    ## ```
     def __init__(app):
         self.app = app
 
-    ## Executes layout and renders the current UI tree into the offscreen RGBA framebuffer.
-    ## @returns Self (`TestDriver`) for fluent chaining.
+    ## Computes layout and renders the current UI tree into the offscreen RGBA framebuffer.
+    ##
+    ## Delegates to `self.app.render_rgba()`. Call this before `screenshot()` so the
+    ## framebuffer reflects the latest reactive signal updates and layout geometry.
+    ##
+    ## @returns Self (`TestDriver`) for fluent method chaining.
+    ## @see TestDriver.screenshot
+    ## @example Rendering before saving a screenshot
+    ## ```kirana
+    ## drv = TestDriver(app)
+    ## drv.render().screenshot("out/initial.png")
+    ## ```
+    ## @example Chaining an interaction with a fresh render pass
+    ## ```kirana
+    ## drv.click("theme-toggle").render().assert_no_clipping()
+    ## ```
     def render():
         self.app.render_rgba()
         return self
 
-    ## Locates a mounted widget by its `test_id` attribute.
-    ## @param tid: Unique `test_id` assigned via `.test_id("...")`.
-    ## @returns Matching `Node` handle.
-    ## @raises RuntimeError: If no node with `tid` is mounted in the active tree.
+    ## Recomputes layout and locates a mounted widget by its `test_id` attribute.
+    ##
+    ## Runs `self.app.layout()` first so newly mounted conditional branches (`Show`, `For`,
+    ## `PageRouter`) are present before lookup. Raises an error string immediately if no
+    ## mounted node carries `tid`.
+    ##
+    ## @param tid: Unique `test_id` string previously assigned via `.test_id(tid)`.
+    ## @returns Matching native `Node` handle.
+    ## @raises str: If no node with `test_id == tid` exists in the active UI tree.
+    ## @note If multiple nodes share the same `test_id`, the engine returns the first match
+    ##   in tree order. Keep `test_id` values unique per screen.
+    ## @example Looking up a node to inspect geometry
+    ## ```kirana
+    ## btn = drv.find("save-btn")
+    ## assert btn.w() > 0 and btn.h() > 0
+    ## ```
+    ## @example Handling a missing widget in a negative test
+    ## ```kirana
+    ## missing = false
+    ## try:
+    ##     drv.find("admin-only-panel")
+    ## except err:
+    ##     missing = true
+    ## assert missing
+    ## ```
     def find(tid: str):
         self.app.layout()
         node = self.app.find_by_test_id(tid)
@@ -30,19 +111,53 @@ class TestDriver:
             raise f"TestDriver: node with test_id='{tid}' not found"
         return node
 
-    ## Dispatches a synthetic pointer click at the center of the widget matching `tid`.
-    ## @param tid: Target widget `test_id`.
-    ## @returns Self (`TestDriver`).
+    ## Dispatches a synthetic pointer click on the widget matching `tid` and re-layouts.
+    ##
+    ## Resolves `tid` via `find(tid)`, invokes `app.click_node(node)`, and executes
+    ## `app.layout()` so any state-driven DOM mutations are reflected immediately.
+    ##
+    ## @param tid: Target widget `test_id` string.
+    ## @returns Self (`TestDriver`) for fluent chaining.
+    ## @raises str: If no mounted widget matches `tid`.
+    ## @see TestDriver.find
+    ## @example Clicking a counter button and verifying state
+    ## ```kirana
+    ## drv.click("inc-btn").click("inc-btn").assert_text("count-lbl", "2")
+    ## ```
+    ## @example Opening and dismissing a modal dialog
+    ## ```kirana
+    ## drv.click("open-modal-btn").render()
+    ## drv.click("modal-close").assert_no_clipping()
+    ## ```
     def click(tid: str):
         node = self.find(tid)
         self.app.click_node(node)
         self.app.layout()
         return self
 
-    ## Focuses the widget matching `tid` and dispatches Unicode key codepoints sequentially.
-    ## @param tid: Target input or textarea `test_id`.
-    ## @param codes: List of integer Unicode codepoints.
-    ## @returns Self (`TestDriver`).
+    ## Focuses the widget matching `tid` and dispatches Unicode key codepoints in order.
+    ##
+    ## Locates `tid` via `find(tid)`, clicks it to transfer keyboard focus, dispatches each
+    ## integer codepoint in `codes` via `app.dispatch_key(cp)`, and runs `app.layout()`.
+    ##
+    ## @param tid: Target input or textarea `test_id` string.
+    ## @param codes: List of integer Unicode codepoints (e.g., `[104, 105]` for `"hi"`).
+    ## @returns Self (`TestDriver`) for fluent chaining.
+    ## @raises str: If no mounted widget matches `tid`.
+    ## @note Passing an empty list `[]` still clicks the widget to focus it and runs layout.
+    ## @see TestDriver.press_enter
+    ## @example Typing ASCII text into a search field
+    ## ```kirana
+    ## # Codepoints for "zig"
+    ## drv.type_codes("datatable-search", [122, 105, 103])
+    ## drv.assert_text("datatable-count", "1 rows")
+    ## ```
+    ## @example Typing into a form input and submitting with Enter
+    ## ```kirana
+    ## # Codepoints for "ok"
+    ## drv.type_codes("task-input", [111, 107]).press_enter()
+    ## drv.assert_text("task-0", "ok")
+    ## ```
     def type_codes(tid: str, codes):
         node = self.find(tid)
         self.app.click_node(node)
@@ -51,70 +166,222 @@ class TestDriver:
         self.app.layout()
         return self
 
-    ## Dispatches an Enter/Submit key event to the focused widget.
-    ## @returns Self (`TestDriver`).
+    ## Dispatches an Enter/Submit key event to the currently focused widget and re-layouts.
+    ##
+    ## Triggers `on_submit` callbacks on focused inputs (such as `Input`) and runs
+    ## `app.layout()` afterward so resulting UI updates are settled.
+    ##
+    ## @returns Self (`TestDriver`) for fluent chaining.
+    ## @note Focus an input first via `click(tid)` or `type_codes(tid, codes)`; if nothing
+    ##   is focused, the key event is ignored by the engine.
+    ## @see TestDriver.type_codes
+    ## @example Submitting a text input after typing
+    ## ```kirana
+    ## drv.type_codes("todo-input", [98, 117, 121]).press_enter()
+    ## drv.assert_text("todo-count", "1")
+    ## ```
+    ## @example Submitting an input that already holds default text
+    ## ```kirana
+    ## drv.click("quick-run-input").press_enter().assert_text("run-status", "Done")
+    ## ```
     def press_enter():
         self.app.press_enter()
         self.app.layout()
         return self
 
-    ## Reads the rendered text content of the widget matching `tid`.
-    ## @param tid: Target widget `test_id`.
-    ## @returns Text string.
+    ## Reads the current text string of the mounted widget matching `tid`.
+    ##
+    ## Calls `find(tid)` (which recomputes layout) and returns `node.get_text()`.
+    ##
+    ## @param tid: Target widget `test_id` string.
+    ## @returns Current text content of the node as a string.
+    ## @raises str: If no mounted widget matches `tid`.
+    ## @see TestDriver.assert_text
+    ## @example Inspecting a reactive label for substring checks
+    ## ```kirana
+    ## status = drv.get_text("sync-status")
+    ## assert status.find("Ready") >= 0
+    ## ```
+    ## @example Comparing input text before and after typing
+    ## ```kirana
+    ## before = drv.get_text("name-input")
+    ## drv.type_codes("name-input", [65])
+    ## assert drv.get_text("name-input") != before
+    ## ```
     def get_text(tid: str) -> str:
         return self.find(tid).get_text()
 
-    ## Reads the numeric value (e.g., slider position or checkbox state) of widget `tid`.
-    ## @param tid: Target widget `test_id`.
-    ## @returns Integer value.
+    ## Reads the numeric state of the mounted widget matching `tid`.
+    ##
+    ## Used for stateful native controls whose value is stored as an integer, such as
+    ## `Checkbox` (`0`/`1`), `Toggle` (`0`/`1`), `RadioGroup` items, `Slider`, and `Progress`.
+    ##
+    ## @param tid: Target widget `test_id` string.
+    ## @returns Current integer value reported by `node.get_value()`.
+    ## @raises str: If no mounted widget matches `tid`.
+    ## @see TestDriver.assert_value
+    ## @example Reading a checkbox value after clicking it
+    ## ```kirana
+    ## assert drv.get_value("accept-terms") == 0
+    ## drv.click("accept-terms")
+    ## assert drv.get_value("accept-terms") == 1
+    ## ```
+    ## @example Checking a progress bar value stays in bounds
+    ## ```kirana
+    ## pct = drv.get_value("upload-progress")
+    ## assert pct >= 0 and pct <= 100
+    ## ```
     def get_value(tid: str) -> int:
         return self.find(tid).get_value()
 
-    ## Serializes the full rendered layout tree (bounds, roles, styles, clipping flags) as raw JSON.
-    ## @returns JSON string.
+    ## Serializes the current rendered layout tree as a raw JSON string.
+    ##
+    ## Returns the unmodified payload from `self.app.dump_tree_json()`, containing node
+    ## bounds, roles, styles, text, `test_id`, and `clipped_viewport` flags.
+    ##
+    ## @returns Raw JSON string describing the full layout tree.
+    ## @note Call `render()` or `find()` beforehand if recent signal changes have not yet
+    ##   triggered a layout pass.
+    ## @see TestDriver.dump_tree
+    ## @example Writing a raw tree snapshot for debugging
+    ## ```kirana
+    ## from kirana.path import write_text
+    ##
+    ## raw = drv.render().dump_tree_raw()
+    ## write_text("tests/out/tree.json", raw)
+    ## ```
+    ## @example Fast substring check against the serialized tree
+    ## ```kirana
+    ## raw = drv.render().dump_tree_raw()
+    ## assert raw.find("save-btn") >= 0
+    ## ```
     def dump_tree_raw() -> str:
         return self.app.dump_tree_json()
 
-    ## Returns the decoded semantic layout tree as a Kirana dictionary.
-    ## @returns Decoded tree dictionary.
+    ## Decodes the semantic layout tree JSON into a Kirana dictionary.
+    ##
+    ## Equivalent to `kirana.json.decode(self.app.dump_tree_json())`, enabling structured
+    ## traversal of node bounds, children, and computed attributes in tests.
+    ##
+    ## @returns Decoded root node dictionary representing the active layout tree.
+    ## @see TestDriver.dump_tree_raw
+    ## @example Inspecting the decoded root dimensions
+    ## ```kirana
+    ## tree = drv.render().dump_tree()
+    ## assert tree["w"] > 0 and tree["h"] > 0
+    ## ```
+    ## @example Walking top-level children in a layout test
+    ## ```kirana
+    ## tree = drv.render().dump_tree()
+    ## children = tree["children"]
+    ## assert children.length() >= 2
+    ## ```
     def dump_tree():
         return decode(self.app.dump_tree_json())
 
-    ## Saves the rendered headless framebuffer to a PNG file on disk for visual inspection or documentation.
-    ## @param path: Destination `.png` path.
-    ## @returns Self (`TestDriver`).
-    ## @raises RuntimeError: If saving the PNG file fails.
+    ## Writes the offscreen RGBA framebuffer to a PNG file on disk.
+    ##
+    ## Calls `self.app.save_png(path)` and raises an error string if the encoder or
+    ## filesystem write fails (for example, when the parent directory does not exist).
+    ##
+    ## @param path: Destination `.png` filesystem path.
+    ## @returns Self (`TestDriver`) for fluent chaining.
+    ## @raises str: If `self.app.save_png(path)` returns `false`.
+    ## @warning Call `render()` before `screenshot()` so the framebuffer is populated with
+    ##   the latest frame rather than stale or blank pixels.
+    ## @see TestDriver.render
+    ## @example Capturing a rendered screen for visual review
+    ## ```kirana
+    ## drv.render().screenshot("artifacts/dashboard.png")
+    ## ```
+    ## @example Handling an invalid screenshot destination
+    ## ```kirana
+    ## failed = false
+    ## try:
+    ##     drv.render().screenshot("nonexistent_dir/shot.png")
+    ## except err:
+    ##     failed = true
+    ## assert failed
+    ## ```
     def screenshot(path: str):
         ok = self.app.save_png(path)
         if not ok:
             raise f"TestDriver: failed to save screenshot to '{path}'"
         return self
 
-    ## Asserts that widget `tid`'s text equals `expected`.
-    ## @param tid: Target widget `test_id`.
-    ## @param expected: Expected text string.
-    ## @returns Self (`TestDriver`).
-    ## @raises AssertionError: If actual text differs from `expected`.
+    ## Asserts that the text of widget `tid` exactly equals `expected`.
+    ##
+    ## Reads the current text via `get_text(tid)` (which recomputes layout) and raises a
+    ## diagnostic string showing both expected and actual values on mismatch.
+    ##
+    ## @param tid: Target widget `test_id` string.
+    ## @param expected: Exact expected text string.
+    ## @returns Self (`TestDriver`) for fluent chaining.
+    ## @raises str: If `tid` is missing or its text does not equal `expected`.
+    ## @see TestDriver.get_text
+    ## @example Chaining multiple label assertions after a click
+    ## ```kirana
+    ## drv.click("apply-btn")
+    ## drv.assert_text("header-title", "Applied").assert_text("toast", "Saved")
+    ## ```
+    ## @example Catching a mismatch in a test helper
+    ## ```kirana
+    ## try:
+    ##     drv.assert_text("badge-count", "99")
+    ## except err:
+    ##     print(err)
+    ## ```
     def assert_text(tid: str, expected: str):
         actual = self.get_text(tid)
         if actual != expected:
             raise f"TestDriver assert_text('{tid}'): expected '{expected}', got '{actual}'"
         return self
 
-    ## Asserts that widget `tid`'s numeric value equals `expected`.
-    ## @param tid: Target widget `test_id`.
-    ## @param expected: Expected integer value.
-    ## @returns Self (`TestDriver`).
-    ## @raises AssertionError: If actual value differs from `expected`.
+    ## Asserts that the integer value of widget `tid` equals `expected`.
+    ##
+    ## Reads the current integer state via `get_value(tid)` and raises a diagnostic string
+    ## showing expected versus actual values if they differ.
+    ##
+    ## @param tid: Target widget `test_id` string.
+    ## @param expected: Expected integer value (e.g., `0`/`1` for toggles, `0..100` for sliders).
+    ## @returns Self (`TestDriver`) for fluent chaining.
+    ## @raises str: If `tid` is missing or its numeric value does not equal `expected`.
+    ## @see TestDriver.get_value
+    ## @example Verifying a toggle switch flips from 0 to 1
+    ## ```kirana
+    ## drv.assert_value("dark-mode-toggle", 0)
+    ## drv.click("dark-mode-toggle").assert_value("dark-mode-toggle", 1)
+    ## ```
+    ## @example Asserting a progress bar reached completion
+    ## ```kirana
+    ## drv.click("finish-job-btn").assert_value("job-progress", 100)
+    ## ```
     def assert_value(tid: str, expected: int):
         actual = self.get_value(tid)
         if actual != expected:
             raise f"TestDriver assert_value('{tid}'): expected {expected}, got {actual}"
         return self
 
-    ## Verifies that zero visible widgets overflow or clip outside the viewport bounds.
-    ## @returns Self (`TestDriver`).
-    ## @raises AssertionError: If any visible node has `clipped_viewport: true`.
+    ## Verifies that no visible node overflows or clips outside the viewport bounds.
+    ##
+    ## Inspects `dump_tree_raw()` for `"clipped_viewport":true` and raises an error string
+    ## if any visible widget extends beyond the configured window dimensions.
+    ##
+    ## @returns Self (`TestDriver`) for fluent chaining.
+    ## @raises str: If one or more visible nodes have `clipped_viewport: true`.
+    ## @note Run `render()` or an interaction before calling this so layout bounds are
+    ##   computed for the current viewport size.
+    ## @see TestDriver.dump_tree_raw
+    ## @example Guarding against layout overflow in CI
+    ## ```kirana
+    ## drv = TestDriver(app)
+    ## drv.render().assert_no_clipping()
+    ## ```
+    ## @example Checking every route of a multi-page app for clipping
+    ## ```kirana
+    ## for tid in ["nav-home", "nav-table", "nav-settings"]:
+    ##     drv.click(tid).render().assert_no_clipping()
+    ## ```
     def assert_no_clipping():
         raw = self.dump_tree_raw()
         if raw.find("\"clipped_viewport\":true") >= 0:

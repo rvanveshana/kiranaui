@@ -1,11 +1,24 @@
 # kirana: language=en
-## Pure vector canvas command builders for core Plotly-style charts:
-## `LineChart`, `BarChart`, `DonutChart`, and `Sparkline`, including gridlines,
-## hover crosshairs, floating dark tooltips, and active highlight states.
+## Pure vector canvas command builders for core charts:
+## `LineChart`, `BarChart`, `DonutChart`, and `Sparkline`.
+## All commands target KiranaUI's normalized `0..1000` x `0..1000` canvas coordinate space.
 
 ## Returns the maximum numeric value in `vals`, floored at `1.0` to prevent division by zero.
+##
+## Iterates `vals` converting each entry via `float(v)`. Empty sequences or sequences whose
+## elements are all `<= 1.0` safely return `1.0`.
+##
 ## @param vals: Iterable of numeric values (ints or floats).
 ## @returns Largest float value in `vals`, or `1.0` if all values are `<= 1.0` or empty.
+## @example Computing Y-axis scale ceiling for positive series
+## ```kirana
+## ceiling = max_num([12, 48, 35, 92])  # 92.0
+## ```
+## @example Safe floor on empty or all-zero series
+## ```kirana
+## safe = max_num([0, 0, -5])  # 1.0
+## empty = max_num([])         # 1.0
+## ```
 def max_num(vals) -> float:
     m = 1.0
     for v in vals:
@@ -29,13 +42,30 @@ def _append_tooltip(parts, tx: int, ty: int, title_txt: str, value_txt: str, acc
     parts.append(f"text {bx + 26} {by + 104} 14 #f8fafc l {value_txt}")
 
 ## Generates semicolon-separated vector draw commands for an interactive line or area chart.
-## @param labels: Sequence of X-axis label strings.
+##
+## Renders in normalized `0..1000` canvas coordinates with plot region `x in [90, 965]` and
+## `y in [65, 855]`. Emits 5 horizontal gridlines, optional `0.30`-opacity area polygons,
+## `2.8`-width line segments, point markers, and X-axis labels. When an active point is set
+## (`hover_idx` takes precedence over `selected_idx`), draws crosshairs, enlarged focus rings,
+## and a clamped dark tooltip displaying point delta vs `values[active - 1]` for `active > 0`.
+##
+## @param labels: Sequence of X-axis label strings (shorter lists fall back to `"Point {i+1}"`).
 ## @param values: Sequence of numeric Y values (requires at least 2 points).
 ## @param color: Hex accent color for strokes, area fills, markers, and tooltips.
 ## @param filled: When `true`, renders translucent area polygons beneath the line segments.
-## @param hover_idx: Currently hovered point index (`-1` for none; takes priority over `selected_idx`).
+## @param hover_idx: Currently hovered point index (`-1` for none; overrides `selected_idx`).
 ## @param selected_idx: Currently selected point index (`-1` for none).
 ## @returns Semicolon-delimited canvas command string, or `""` when fewer than 2 values exist.
+## @see LineChart
+## @example Filled area chart with hovered point tooltip and delta
+## ```kirana
+## cmds = build_line_cmds(["Jan", "Feb", "Mar"], [40, 65, 58], "#6366f1", true, 2, -1)
+## canvas.svg(cmds)
+## ```
+## @example Boundary check with fewer than two points
+## ```kirana
+## empty_cmds = build_line_cmds(["Only"], [42], "#10b981", false, -1, -1)  # ""
+## ```
 def build_line_cmds(labels, values, color: str, filled: bool, hover_idx: int, selected_idx: int) -> str:
     n = values.length()
     if n < 2:
@@ -100,12 +130,28 @@ def build_line_cmds(labels, values, color: str, filled: bool, hover_idx: int, se
     return "; ".join(parts)
 
 ## Generates semicolon-separated vector draw commands for an interactive vertical bar chart.
-## @param labels: Sequence of X-axis category labels.
+##
+## Renders in normalized `0..1000` space (`pad_l=90`, `pad_r=35`, `pad_t=75`, `pad_b=145`).
+## Bar height is floored at `6` units so zero/small values remain visible. When an active bar
+## is present (`hover_idx` overrides `selected_idx`), inactive bars dim to `0.55` opacity and
+## the active bar renders a white highlight cap plus a clamped `"Score: {val}"` tooltip.
+##
+## @param labels: Sequence of X-axis category labels (missing labels fall back to `"Bar {i+1}"`).
 ## @param values: Sequence of numeric bar values.
 ## @param color: Hex fill color for bars and tooltip accent.
-## @param hover_idx: Currently hovered bar index (`-1` for none; takes priority over `selected_idx`).
+## @param hover_idx: Currently hovered bar index (`-1` for none; overrides `selected_idx`).
 ## @param selected_idx: Currently selected bar index (`-1` for none).
 ## @returns Semicolon-delimited canvas command string, or `""` when `values` is empty.
+## @see BarChart
+## @example Bar chart with an active selected column
+## ```kirana
+## cmds = build_bar_cmds(["Q1", "Q2", "Q3"], [75, 92, 64], "#10b981", -1, 1)
+## canvas.svg(cmds)
+## ```
+## @example Boundary check on an empty value list
+## ```kirana
+## empty_cmds = build_bar_cmds([], [], "#10b981", -1, -1)  # ""
+## ```
 def build_bar_cmds(labels, values, color: str, hover_idx: int, selected_idx: int) -> str:
     n = values.length()
     if n == 0:
@@ -156,10 +202,27 @@ def build_bar_cmds(labels, values, color: str, hover_idx: int, selected_idx: int
     return "; ".join(parts)
 
 ## Generates semicolon-separated vector draw commands for a donut ring chart with center readout.
+##
+## Draws proportional `arc` segments centered at `(500, 500)` with a `1.5`-degree gap between
+## slices. Inactive slices use radii `(ro=415, ri=255)`; `active_idx` expands to `(455, 248)`
+## and replaces `center_text` with the active slice's `{value}%` and `{label}`.
+##
 ## @param slices: Sequence of `[label, value, hex_color]` slice tuples.
 ## @param center_text: Fallback label rendered in the ring center when no slice is active.
 ## @param active_idx: Index of the expanded/inspected slice (`-1` for none).
 ## @returns Semicolon-delimited canvas command string, or `""` when slice total is `<= 0`.
+## @see DonutChart
+## @example Donut chart with slice 0 expanded
+## ```kirana
+## cmds = build_donut_cmds(
+##     [["SSD", 70, "#6366f1"], ["HDD", 30, "#38bdf8"]], "1 TB", 0
+## )
+## canvas.svg(cmds)
+## ```
+## @example Zero-total boundary input returning empty commands
+## ```kirana
+## none_cmds = build_donut_cmds([["Empty", 0, "#64748b"]], "0%", -1)  # ""
+## ```
 def build_donut_cmds(slices, center_text: str, active_idx: int) -> str:
     total = 0.0
     for s in slices:
@@ -186,9 +249,23 @@ def build_donut_cmds(slices, center_text: str, active_idx: int) -> str:
     return "; ".join(parts)
 
 ## Generates semicolon-separated vector draw commands for a minimal shaded sparkline.
+##
+## Maps points across `x in [30, 970]` and `y in [120, 900]` (baseline `940`) with no axes,
+## emitting translucent `0.30`-opacity `area` quads and `2.2`-width `line` segments.
+##
 ## @param values: Sequence of numeric trend points (requires at least 2 points).
 ## @param color: Hex stroke and translucent area fill color.
 ## @returns Semicolon-delimited canvas command string, or `""` when fewer than 2 values exist.
+## @see Sparkline
+## @example Rendering an inline sparkline onto a canvas node
+## ```kirana
+## cmds = build_spark_cmds([14, 18, 16, 25, 29], "#10b981")
+## spark_canvas.svg(cmds)
+## ```
+## @example Single-point boundary check returning empty string
+## ```kirana
+## cmds = build_spark_cmds([42], "#6366f1")  # ""
+## ```
 def build_spark_cmds(values, color: str) -> str:
     n = values.length()
     if n < 2:

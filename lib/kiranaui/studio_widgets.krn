@@ -3,6 +3,7 @@
 ## `ShortcutManager`, `IconBtn`, `CommandPalette` (Ctrl+K launcher/semantic search),
 ## and `HistogramView` (live RGB + luminance canvas histogram).
 
+from kirana.buffers import get as buf_get
 from kiranaui.element import Element
 from kiranaui.icons import get_icon
 
@@ -115,7 +116,7 @@ class IconBtn(Element):
         super.__init__(app, box)
 
         if active_sig != none:
-            app.effect(lambda: self.sync_active(size))
+            self.track_effect(lambda: self.sync_active(size))
 
     ## Publishes this button's formatted tooltip string into `tooltip_sig` when configured.
     ## @returns `none`.
@@ -165,7 +166,7 @@ class CommandPalette(Element):
 
         self.results_box = app.box("flex-direction: column; gap: 4;")
         root.add(self.results_box)
-        app.effect(lambda: self.render_results())
+        self.track_effect(lambda: self.render_results())
 
     ## Submits the trimmed query to `on_semantic_search` when non-empty and closes the palette.
     ## @returns `none`.
@@ -176,13 +177,14 @@ class CommandPalette(Element):
             fn(q)
             self.open_sig.set(false)
 
+    def _bind_palette_row(row, action):
+        row.on_click(lambda ev, nid: self.exec_cmd(action))
+
     ## Re-renders up to 6 command rows matching the current `query` signal and disposes old row nodes.
     ## @returns `none`.
     def render_results():
         q = self.query.get().lower().strip()
-        self.results_box.clear()
-        for prev in self.item_nodes:
-            prev.destroy()
+        self.results_box.clear_destroy()
         self.item_nodes = []
 
         shown = 0
@@ -194,8 +196,7 @@ class CommandPalette(Element):
                 t = self.app.text(lbl, "font-size: 12; color: var(--text);")
                 sc = self.app.text(cmd["shortcut"], "font-size: 11; color: var(--text-muted);")
                 row.add(t).add(sc)
-                action = cmd["action"]
-                row.on_click(lambda ev, nid: self.exec_cmd(action))
+                self._bind_palette_row(row, cmd["action"])
                 self.results_box.add(row)
                 self.item_nodes.append(row)
                 shown = shown + 1
@@ -231,17 +232,27 @@ class HistogramView(Element):
         b = 0
         while b < 64:
             base = b * 4
-            luma = __kirana_buf_get(hist_i32_buf, 768 + base) + __kirana_buf_get(hist_i32_buf, 769 + base) + __kirana_buf_get(hist_i32_buf, 770 + base) + __kirana_buf_get(hist_i32_buf, 771 + base)
+            luma = (
+                buf_get(hist_i32_buf, 768 + base)
+                + buf_get(hist_i32_buf, 769 + base)
+                + buf_get(hist_i32_buf, 770 + base)
+                + buf_get(hist_i32_buf, 771 + base)
+            )
             if luma > max_v:
                 max_v = luma
             b = b + 1
         b = 0
         while b < 64:
             base = b * 4
-            r = __kirana_buf_get(hist_i32_buf, base) + __kirana_buf_get(hist_i32_buf, base + 1)
-            g = __kirana_buf_get(hist_i32_buf, 256 + base) + __kirana_buf_get(hist_i32_buf, 257 + base)
-            bl = __kirana_buf_get(hist_i32_buf, 512 + base) + __kirana_buf_get(hist_i32_buf, 513 + base)
-            l = __kirana_buf_get(hist_i32_buf, 768 + base) + __kirana_buf_get(hist_i32_buf, 769 + base) + __kirana_buf_get(hist_i32_buf, 770 + base) + __kirana_buf_get(hist_i32_buf, 771 + base)
+            r = buf_get(hist_i32_buf, base) + buf_get(hist_i32_buf, base + 1)
+            g = buf_get(hist_i32_buf, 256 + base) + buf_get(hist_i32_buf, 257 + base)
+            bl = buf_get(hist_i32_buf, 512 + base) + buf_get(hist_i32_buf, 513 + base)
+            l = (
+                buf_get(hist_i32_buf, 768 + base)
+                + buf_get(hist_i32_buf, 769 + base)
+                + buf_get(hist_i32_buf, 770 + base)
+                + buf_get(hist_i32_buf, 771 + base)
+            )
             x = (b * 1000) // 64
             rh = ((r * 2) * 900) // max_v
             gh = ((g * 2) * 900) // max_v

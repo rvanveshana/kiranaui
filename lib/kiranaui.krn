@@ -5,16 +5,14 @@
 ## reactive signals, OpenType Indic/Kannada shaping, native zoom/pan viewports,
 ## production modals (`ModalDialog`, `ConfirmDialog`, `ProgressDialog`), and 0% idle CPU.
 
-from kirana.ffi import open, close, ptr_release, buf_ptr, callback_trampoline, CallbackRegistry
+from kirana.ffi import close, ptr_release, callback_trampoline, CallbackRegistry
 from kirana.ffi import call_cstr_0, call_ptr_cstr_i64, call_ptr_cstr_i64_i64, call_void_ptr
-from kirana.ffi import call_ptr_i64, call_ptr_cb, call_ptr_i64_i64, call_ptr_i64_i64_i64
-from kirana.ffi import call_ptr_cstr_cstr_i64, call_ptr_i64_cstr_i64, call_ptr_i64_cstr_ret
-from kirana.ffi import call_ptr_buf_i64
-from kirana.buffers import bytes_alloc
+from kirana.ffi import call_ptr_i64, call_ptr_cb, call_ptr_i64_i64
+from kirana.ffi import call_ptr_cstr_cstr_i64, call_ptr_i64_cstr_ret
+from kiranaui.app_nodes import AppBase
 from kiranaui.reactive import create_root
 from kiranaui.theme import apply_theme, apply_custom_theme
 from kiranaui.loader import open_kiranaui_library, is_library_path_arg
-from kiranaui.node import Node
 
 NODE_BOX = 0
 NODE_TEXT = 1
@@ -56,14 +54,10 @@ KEY_BACKSPACE = 9
 
 ## Root desktop application controller managing the native window, reactive graph, themes, fonts, and UI nodes.
 ##
-## Supports context-manager usage (`with App(...) as app:`) for automatic native
-## resource cleanup via `destroy()`.
-class App:
+## Inherits node factory, rendering, inspection, and synthetic input methods from `AppBase`,
+## and supports `with App(...) as app:` for automatic native resource cleanup via `destroy()`.
+class App(AppBase):
     ## Creates a native KiranaUI application context, initializes its reactive root, and applies the initial theme.
-    ##
-    ## Accepts either modern `(title, width=960, height=640, theme="dark", lib_path="")`
-    ## or legacy `(lib_path, title="KiranaUI", width=960, height=640, theme="dark")`
-    ## argument order when `title_or_lib` ends with `.dll`, `.so`, or `.dylib`.
     ##
     ## @param title_or_lib: Window title string, or explicit shared library path (`.dll`/`.so`/`.dylib`).
     ## @param a2: Window width in pixels (default `960`), or window title when `title_or_lib` is a library path.
@@ -101,7 +95,6 @@ class App:
         apply_theme(self, theme)
 
     ## Registers a global error handler for callback dispatch, tick hooks, and reactive effects.
-    ##
     ## @param handler: Callback invoked with an error message string (`handler(err_txt)`).
     ## @returns This `App` instance for method chaining.
     def on_error(handler):
@@ -114,11 +107,16 @@ class App:
         if self._error_handler != none:
             try:
                 self._error_handler(err_txt)
-            except:
-                pass
+            except herr:
+                print("[KiranaUI] error handler failed: " + str(herr))
+        else:
+            print("[KiranaUI] unhandled error: " + err_txt)
+
+    def _sync_idle_wait():
+        timeout_ms = 33 if self._tick_handlers.length() > 0 else -1
+        call_ptr_i64_i64(self.lib, "kui_app_set_idle_timeout", self.handle, timeout_ms, 0)
 
     ## Enters a `with` context block for this application.
-    ##
     ## @returns This `App` instance.
     def __enter__():
         return self
@@ -128,34 +126,29 @@ class App:
         self.destroy()
 
     ## Creates a fine-grained reactive `Signal` owned by this application's reactive root.
-    ##
     ## @param initial: Initial value stored in the signal.
     ## @returns Newly created `Signal` instance.
     def signal(initial):
         return self.reactive.signal(initial)
 
     ## Creates a derived `Computed` reactive value owned by this application's reactive root.
-    ##
     ## @param fn: Zero-argument computation callback reading reactive signals.
     ## @returns Newly created `Computed` instance.
     def computed(fn):
         return self.reactive.computed(fn)
 
     ## Creates and immediately runs a reactive `Effect` owned by this application's reactive root.
-    ##
     ## @param fn: Zero-argument reactive side-effect callback.
     ## @returns Newly created `Effect` instance.
     def effect(fn):
         return self.reactive.effect(fn)
 
     ## Batches multiple signal mutations so dependent effects flush once when `fn` completes.
-    ##
     ## @param fn: Zero-argument callback containing signal updates.
     def batch(fn):
         self.reactive.batch(fn)
 
     ## Stores a dependency-injection context value on this application's reactive root.
-    ##
     ## @param key: Context lookup key.
     ## @param value: Value or signal to share across components.
     ## @returns The stored `value`.
@@ -163,7 +156,6 @@ class App:
         return self.reactive.provide(key, value)
 
     ## Retrieves a dependency-injection context value previously registered with `provide()`.
-    ##
     ## @param key: Context lookup key.
     ## @param default_val: Fallback value returned if `key` is not found (default `none`).
     ## @returns The stored context value, or `default_val` if absent.
@@ -171,13 +163,11 @@ class App:
         return self.reactive.inject(key, default_val)
 
     ## Queries the native KiranaUI engine version string.
-    ##
     ## @returns Native engine semantic version string from `kui_version`.
     def version() -> str:
         return call_cstr_0(self.lib, "kui_version")
 
     ## Updates the native OS window title.
-    ##
     ## @param title: New window title text.
     ## @returns This `App` instance for method chaining.
     def set_title(title: str):
@@ -185,14 +175,12 @@ class App:
         return self
 
     ## Loads and sets the native OS window icon from an image file path.
-    ##
     ## @param path: Filesystem path to the window icon image.
     ## @returns `true` if the icon was loaded and applied successfully, else `false`.
     def set_icon(path: str) -> bool:
         return call_ptr_cstr_i64(self.lib, "kui_app_set_icon", self.handle, path) == 1
 
     ## Sets a CSS custom property (theme variable) on the native styling engine.
-    ##
     ## @param name: CSS variable name (e.g. `"--accent"`).
     ## @param value: CSS property value (e.g. `"#6366f1"`).
     ## @returns This `App` instance for method chaining.
@@ -201,7 +189,6 @@ class App:
         return self
 
     ## Applies a built-in color theme preset (`"dark"`, `"light"`, `"studio"`, or `"emerald"`).
-    ##
     ## @param mode: Theme preset identifier passed to `apply_theme()`.
     ## @returns This `App` instance for method chaining.
     def set_theme(mode: str):
@@ -209,7 +196,6 @@ class App:
         return self
 
     ## Sets the global UI DPI/zoom scaling factor as a percentage.
-    ##
     ## @param percent: UI scale percentage (e.g. `100` for 1.0x, `125` for 1.25x).
     ## @returns This `App` instance for method chaining.
     def set_ui_scale(percent: int):
@@ -217,13 +203,11 @@ class App:
         return self
 
     ## Returns the current global UI scaling percentage.
-    ##
     ## @returns Current UI scale percentage integer.
     def get_ui_scale() -> int:
         return call_ptr_i64(self.lib, "kui_app_get_scale", self.handle)
 
     ## Enables or disables frameless window chrome mode.
-    ##
     ## @param enabled: `true` to hide standard OS window borders/titlebar (default `true`).
     ## @returns This `App` instance for method chaining.
     def set_frameless(enabled: bool = true):
@@ -231,23 +215,18 @@ class App:
         return self
 
     ## Minimizes the native OS window.
-    ##
     ## @returns This `App` instance for method chaining.
     def minimize():
         call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 1, 0)
         return self
 
     ## Toggles the native OS window between maximized and restored states.
-    ##
     ## @returns This `App` instance for method chaining.
     def toggle_maximize():
         call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 2, 0)
         return self
 
     ## Requests closing the window, invoking any `on_close_request` interceptor if registered.
-    ##
-    ## If no close handler is set, closes the native window immediately.
-    ##
     ## @returns This `App` instance for method chaining.
     def close_window():
         if self._close_handler != none:
@@ -257,16 +236,12 @@ class App:
         return self
 
     ## Immediately closes the native OS window, bypassing any `on_close_request` interceptor.
-    ##
     ## @returns This `App` instance for method chaining.
     def force_close():
         call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 3, 0)
         return self
 
     ## Registers a callback intercepting both OS and programmatic close requests.
-    ##
-    ## Call `app.force_close()` inside the handler (or after confirmation) to actually exit.
-    ##
     ## @param handler: Zero-argument callback invoked when window close is requested.
     ## @returns This `App` instance for method chaining.
     def on_close_request(handler):
@@ -276,48 +251,52 @@ class App:
         return self
 
     ## Checks whether the native OS window is currently maximized.
-    ##
     ## @returns `true` if the window is maximized, otherwise `false`.
     def is_maximized() -> bool:
         return call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 4, 0) == 1
 
     ## Returns the latest known pointer X coordinate within the window in logical pixels.
-    ##
     ## @returns Pointer X coordinate in pixels.
     def pointer_x() -> int:
         return call_ptr_i64(self.lib, "kui_app_pointer_x", self.handle)
 
     ## Returns the latest known pointer Y coordinate within the window in logical pixels.
-    ##
     ## @returns Pointer Y coordinate in pixels.
     def pointer_y() -> int:
         return call_ptr_i64(self.lib, "kui_app_pointer_y", self.handle)
 
     ## Returns the number of currently allocated live native UI nodes.
-    ##
-    ## Useful for leak detection and automated lifecycle verification tests.
-    ##
     ## @returns Count of live native nodes in the engine.
     def live_node_count() -> int:
         return call_ptr_i64(self.lib, "kui_app_live_node_count", self.handle)
 
     ## Wakes the native event loop from idle sleep (0% idle CPU mode) so pending updates render.
-    ##
     ## @returns This `App` instance for method chaining.
     def wakeup():
         call_ptr_i64(self.lib, "kui_app_wakeup", self.handle)
         return self
 
     ## Registers a callback invoked on each iteration of the `run()` event loop after events dispatch.
-    ##
     ## @param handler: Zero-argument callback executed once per event-loop step.
     ## @returns This `App` instance for method chaining.
     def on_tick(handler):
         self._tick_handlers.append(handler)
+        self._sync_idle_wait()
+        return self
+
+    ## Removes a previously registered tick callback and restores 0% idle wait when none remain.
+    ## @param handler: Callback previously passed to `on_tick()`.
+    ## @returns This `App` instance for method chaining.
+    def off_tick(handler):
+        kept = []
+        for th in self._tick_handlers:
+            if th != handler:
+                kept.append(th)
+        self._tick_handlers = kept
+        self._sync_idle_wait()
         return self
 
     ## Registers a global keyboard shortcut/key-press listener for the window.
-    ##
     ## @param handler: Callback invoked with the native key code (`handler(key_code)`).
     ## @returns This `App` instance for method chaining.
     def on_global_key(handler):
@@ -326,7 +305,6 @@ class App:
         return self
 
     ## Opens a native OS folder selection dialog synchronously.
-    ##
     ## @param title: Dialog window title (default `"Select Folder"`).
     ## @returns Selected folder path string, or `""` if the user cancelled.
     def pick_folder(title: str = "Select Folder") -> str:
@@ -336,7 +314,6 @@ class App:
         return call_ptr_i64_cstr_ret(self.lib, "kui_app_dialog_result", self.handle, 0)
 
     ## Opens a native OS file selection dialog synchronously.
-    ##
     ## @param title: Dialog window title (default `"Select File"`).
     ## @returns Selected file path string, or `""` if the user cancelled.
     def pick_file(title: str = "Select File") -> str:
@@ -346,7 +323,6 @@ class App:
         return call_ptr_i64_cstr_ret(self.lib, "kui_app_dialog_result", self.handle, 0)
 
     ## Applies custom CSS custom property overrides on top of the active theme.
-    ##
     ## @param overrides: Dictionary mapping CSS variable names to CSS values.
     ## @returns This `App` instance for method chaining.
     def customize_theme(overrides: dict):
@@ -354,7 +330,6 @@ class App:
         return self
 
     ## Loads a TrueType/OpenType font file into the native text shaping engine under `name`.
-    ##
     ## @param name: Logical font family identifier.
     ## @param path: Filesystem path to the `.ttf` or `.otf` font file.
     ## @param bold: When `true`, registers the file as the bold face for `name` (default `false`).
@@ -364,262 +339,18 @@ class App:
         return call_ptr_cstr_cstr_i64(self.lib, fn_name, self.handle, name, path) == 1
 
     ## Sets the primary default font family used for text rendering.
-    ##
     ## @param name: Font family name previously loaded via `load_font()`.
     ## @returns `true` if the default font was updated, otherwise `false`.
     def set_default_font(name: str) -> bool:
         return call_ptr_cstr_i64(self.lib, "kui_app_set_default_font", self.handle, name) == 1
 
     ## Appends a fallback font family (e.g. Indic/Kannada or emoji scripts) to the shaping chain.
-    ##
     ## @param name: Font family name previously loaded via `load_font()`.
     ## @returns `true` if the fallback font was added, otherwise `false`.
     def add_fallback_font(name: str) -> bool:
         return call_ptr_cstr_i64(self.lib, "kui_app_add_fallback_font", self.handle, name) == 1
 
-    def _create(kind: int, css: str = "") -> Node:
-        nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, kind, 0)
-        n = Node(self, nid)
-        if css != "":
-            n.style(css)
-        return n
-
-    ## Creates a generic container box node (`NODE_BOX`).
-    ##
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created box `Node`.
-    def box(css: str = "") -> Node:
-        return self._create(0, css)
-
-    ## Creates a text node (`NODE_TEXT`) with initial text content.
-    ##
-    ## @param content: Text string to render.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created text `Node`.
-    def text(content: str, css: str = "") -> Node:
-        return self._create(1, css).text(content)
-
-    ## Creates a button node (`NODE_BUTTON`) with an initial label.
-    ##
-    ## @param label: Button text label.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created button `Node`.
-    def button(label: str, css: str = "") -> Node:
-        return self._create(2, css).text(label)
-
-    ## Creates a single-line text input node (`NODE_INPUT`).
-    ##
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created input `Node`.
-    def input(css: str = "") -> Node:
-        return self._create(3, css)
-
-    ## Creates a checkbox node (`NODE_CHECKBOX`) with an optional label.
-    ##
-    ## @param label: Optional text label displayed beside the checkbox.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created checkbox `Node`.
-    def checkbox(label: str = "", css: str = "") -> Node:
-        n = self._create(4, css)
-        if label != "":
-            n.text(label)
-        return n
-
-    ## Creates a range slider node (`NODE_SLIDER`) configured with `[min_val, max_val]`.
-    ##
-    ## @param min_val: Inclusive minimum slider value (default `0`).
-    ## @param max_val: Inclusive maximum slider value (default `100`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created slider `Node`.
-    def slider(min_val: int = 0, max_val: int = 100, css: str = "") -> Node:
-        return self._create(5, css).set_range(min_val, max_val)
-
-    ## Creates a progress bar node (`NODE_PROGRESS`) with range `[0, max_val]`.
-    ##
-    ## @param max_val: Maximum progress value (default `100`).
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created progress `Node`.
-    def progress(max_val: int = 100, css: str = "") -> Node:
-        return self._create(6, css).set_range(0, max_val)
-
-    ## Creates a scrollable container node (`NODE_SCROLL`).
-    ##
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created scroll `Node`.
-    def scroll(css: str = "") -> Node:
-        return self._create(7, css)
-
-    ## Creates a toggle switch node (`NODE_TOGGLE`) with an optional label.
-    ##
-    ## @param label: Optional text label displayed beside the toggle.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created toggle `Node`.
-    def toggle(label: str = "", css: str = "") -> Node:
-        n = self._create(8, css)
-        if label != "":
-            n.text(label)
-        return n
-
-    ## Creates a multi-line text area node (`NODE_TEXTAREA`).
-    ##
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created textarea `Node`.
-    def textarea(css: str = "") -> Node:
-        return self._create(9, css)
-
-    ## Creates a radio button node (`NODE_RADIO`) with an optional label.
-    ##
-    ## @param label: Optional text label displayed beside the radio button.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created radio `Node`.
-    def radio(label: str = "", css: str = "") -> Node:
-        n = self._create(10, css)
-        if label != "":
-            n.text(label)
-        return n
-
-    ## Creates a vector SVG node (`NODE_SVG`) populated with `xml`.
-    ##
-    ## @param xml: Inline `<svg>...</svg>` XML markup string.
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created SVG `Node`.
-    def svg(xml: str, css: str = "") -> Node:
-        return self._create(11, css).svg(xml)
-
-    ## Creates a pixel-buffer canvas node (`NODE_CANVAS`).
-    ##
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created canvas `Node`.
-    def canvas(css: str = "") -> Node:
-        return self._create(12, css)
-
-    ## Creates a raster image node (`NODE_IMAGE`).
-    ##
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created image `Node`.
-    def image(css: str = "") -> Node:
-        return self._create(13, css)
-
-    ## Creates a video surface node (`NODE_VIDEO`).
-    ##
-    ## @param css: Optional inline CSS rules applied to the node.
-    ## @returns Newly created video `Node`.
-    def video(css: str = "") -> Node:
-        return self._create(14, css)
-
-    ## Mounts a root `Node` or `Element` as the application's top-level UI tree.
-    ##
-    ## When `root_node` is an `Element`, unwraps its native root via `.node()` and
-    ## triggers `root_node.mount_lifecycle()`.
-    ##
-    ## @param root_node: Top-level `Node` or `Element` to mount.
-    ## @returns This `App` instance for method chaining.
-    def mount(root_node):
-        target = root_node.node() if type(root_node) != "Node" else root_node
-        call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, target.id, 0)
-        if type(root_node) != "Node":
-            root_node.mount_lifecycle()
-        return self
-
-    ## Runs the native Flexbox/Grid layout pass synchronously for the mounted tree.
-    ##
-    ## @returns This `App` instance for method chaining.
-    def layout():
-        call_ptr_i64(self.lib, "kui_app_layout", self.handle)
-        return self
-
-    ## Renders the current UI frame offscreen into a newly allocated RGBA8 byte buffer.
-    ##
-    ## @returns Byte buffer of size `width * height * 4` containing rendered RGBA pixels.
-    def render_rgba():
-        buf = bytes_alloc(self.width * self.height * 4)
-        call_ptr_buf_i64(self.lib, "kui_app_render_rgba", self.handle, buf)
-        return buf
-
-    ## Renders the current UI frame and saves it as a PNG file to disk.
-    ##
-    ## @param path: Destination `.png` file path.
-    ## @returns `true` if the PNG was written successfully, otherwise `false`.
-    def save_png(path: str) -> bool:
-        return call_ptr_cstr_i64(self.lib, "kui_app_save_png", self.handle, path) == 1
-
-    ## Serializes the current native UI node tree and computed layout bounds to JSON.
-    ##
-    ## @returns JSON string snapshot of the mounted UI tree.
-    def dump_tree_json() -> str:
-        return call_ptr_i64_cstr_ret(self.lib, "kui_app_dump_tree_json", self.handle, 0)
-
-    ## Looks up a mounted UI node by its assigned `test_id`.
-    ##
-    ## @param tid: Test automation identifier set via `Node.test_id()`.
-    ## @returns Matching `Node` wrapper if found, or `none` if no node matches `tid`.
-    def find_by_test_id(tid: str):
-        nid = call_ptr_cstr_i64(self.lib, "kui_app_find_by_test_id", self.handle, tid)
-        if nid <= 0:
-            return none
-        return Node(self, nid)
-
-    ## Synthetically dispatches a pointer event and drains queued event callbacks.
-    ##
-    ## @param x: Pointer X coordinate in logical pixels.
-    ## @param y: Pointer Y coordinate in logical pixels.
-    ## @param action: Pointer action constant (`POINTER_MOVE`, `POINTER_DOWN`, or `POINTER_UP`).
-    ## @returns Native node ID hit by the pointer event (`0` if none).
-    def dispatch_pointer(x: int, y: int, action: int) -> int:
-        hit = call_ptr_i64_i64_i64(self.lib, "kui_app_dispatch_pointer", self.handle, x, y, action)
-        self.registry.dispatch_all()
-        return hit
-
-    ## Synthetically dispatches a mouse wheel scroll event at `(x, y)`.
-    ##
-    ## @param x: Pointer X coordinate in logical pixels.
-    ## @param y: Pointer Y coordinate in logical pixels.
-    ## @param delta: Scroll wheel delta value.
-    ## @returns This `App` instance for method chaining.
-    def dispatch_wheel(x: int, y: int, delta: int):
-        call_ptr_i64_i64_i64(self.lib, "kui_app_dispatch_wheel", self.handle, x, y, delta)
-        return self
-
-    ## Synthetically dispatches a Unicode character key event and drains callbacks.
-    ##
-    ## @param codepoint: Unicode scalar codepoint integer (e.g. `65` for `'A'`).
-    ## @returns This `App` instance for method chaining.
-    def dispatch_key(codepoint: int):
-        call_ptr_i64_i64(self.lib, "kui_app_dispatch_key", self.handle, codepoint, 0)
-        self.registry.dispatch_all()
-        return self
-
-    ## Synthetically dispatches a special navigation/control key event and drains callbacks.
-    ##
-    ## @param key_code: Special key constant (`KEY_LEFT`, `KEY_RIGHT`, `KEY_HOME`, `KEY_END`, `KEY_DELETE`, `KEY_TAB`, `KEY_ENTER`, `KEY_ESCAPE`, or `KEY_BACKSPACE`).
-    ## @returns This `App` instance for method chaining.
-    def dispatch_special_key(key_code: int):
-        call_ptr_i64_i64(self.lib, "kui_app_dispatch_special_key", self.handle, key_code, 0)
-        self.registry.dispatch_all()
-        return self
-
-    ## Runs layout and simulates a pointer down + up click at the center of `node`.
-    ##
-    ## @param node: Target `Node` whose center bounds will be clicked.
-    ## @returns This `App` instance for method chaining.
-    def click_node(node):
-        self.layout()
-        cx = node.x() + (node.w() // 2)
-        cy = node.y() + (node.h() // 2)
-        self.dispatch_pointer(cx, cy, 1)
-        self.dispatch_pointer(cx, cy, 2)
-        return self
-
-    ## Synthetically dispatches `KEY_ENTER` (code `7`) to the currently focused node.
-    ##
-    ## @returns This `App` instance for method chaining.
-    def press_enter():
-        return self.dispatch_special_key(7)
-
     ## Opens the native OS window and runs the event loop until the window closes.
-    ##
-    ## On each step, dispatches queued FFI UI callbacks and executes all `on_tick`
-    ## handlers, routing any raised exceptions to the `on_error` handler.
     def run():
         call_ptr_i64(self.lib, "kui_app_open_window", self.handle)
         while call_ptr_i64(self.lib, "kui_app_step", self.handle) == 1:

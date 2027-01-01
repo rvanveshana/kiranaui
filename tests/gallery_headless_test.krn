@@ -11,7 +11,7 @@
 from kirana.testing import TestSuite, assert_eq, assert_true, assert_false
 from kiranaui import App
 from kiranaui.testing import TestDriver
-from shell import mount_studio_app
+from examples.studio_app.shell import mount_studio_app
 
 def test_auto_loader_chrome_and_submenus():
     with App("Studio QA - Chrome", 1140, 760, "dark") as app:

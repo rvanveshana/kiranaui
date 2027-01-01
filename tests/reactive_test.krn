@@ -1,7 +1,7 @@
 # kirana: language=en
 # Automated unit tests for KiranaUI's fine-grained Signals, Computed, Effect, batch, and DI Context.
 
-from kirana.testing import TestSuite, assert_eq, assert_true
+from kirana.testing import TestSuite, assert_eq
 from kiranaui.reactive import create_root
 
 suite = TestSuite("KiranaUI Reactive Signals")

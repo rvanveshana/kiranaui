@@ -1,8 +1,15 @@
 # kirana: language=en
-# cli/project_meta.krn — Dynamic `kirana.json` Path & Schematics Discovery (Zero Hardcoded Folders).
+## kiranaui.scaffolder.project_meta — Dynamic `kirana.json` path and schematics discovery.
+##
+## Reads project path overrides from `kirana.json` so schematic generators honor custom
+## folder layouts without hardcoding directory conventions.
 
 from kirana.json import decode as json_decode
+from kirana.path import exists, path_join, read_text
 
+## Resolves project source, test, output, and schematic directories from `project_dir/kirana.json`.
+## @param project_dir: Root directory of the target KiranaUI project.
+## @returns Dictionary with resolved `"src"`, `"tests"`, `"out"`, `"views"`, `"components"`, `"services"`, `"stores"`, and `"models"` paths.
 def resolve_project_paths(project_dir: str) -> dict:
     paths = {
         "src": "src",
@@ -14,11 +21,11 @@ def resolve_project_paths(project_dir: str) -> dict:
         "stores": "src/stores",
         "models": "src/models"
     }
-    manifest_path = __kirana_path_join(project_dir, "kirana.json")
-    if not __kirana_file_exists(manifest_path):
+    manifest_path = path_join(project_dir, "kirana.json")
+    if not exists(manifest_path):
         return paths
 
-    raw = __kirana_read_text(manifest_path)
+    raw = read_text(manifest_path)
     data = json_decode(raw)
     if type(data) != "dict":
         return paths
@@ -27,11 +34,11 @@ def resolve_project_paths(project_dir: str) -> dict:
         p = data["paths"]
         if p.contains("src"):
             paths["src"] = str(p["src"])
-            paths["views"] = __kirana_path_join(paths["src"], "views")
-            paths["components"] = __kirana_path_join(paths["src"], "components")
-            paths["services"] = __kirana_path_join(paths["src"], "services")
-            paths["stores"] = __kirana_path_join(paths["src"], "stores")
-            paths["models"] = __kirana_path_join(paths["src"], "models")
+            paths["views"] = path_join(paths["src"], "views")
+            paths["components"] = path_join(paths["src"], "components")
+            paths["services"] = path_join(paths["src"], "services")
+            paths["stores"] = path_join(paths["src"], "stores")
+            paths["models"] = path_join(paths["src"], "models")
         if p.contains("tests"):
             paths["tests"] = str(p["tests"])
         if p.contains("out"):

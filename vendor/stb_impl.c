@@ -1,6 +1,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <wchar.h>
+#endif
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 #define STB_IMAGE_IMPLEMENTATION
@@ -10,10 +15,42 @@
 #define STBI_ONLY_GIF
 #include "stb_image.h"
 
+static FILE* kui_fopen_utf8(const char* path, const char* mode) {
+    if (!path || !mode) return NULL;
+#ifdef _WIN32
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+    if (wlen <= 0) return fopen(path, mode);
+    wchar_t wstack[1024];
+    wchar_t* wpath = wstack;
+    if (wlen > 1024) {
+        wpath = (wchar_t*)malloc((size_t)wlen * sizeof(wchar_t));
+        if (!wpath) return NULL;
+    }
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, wlen);
+    wchar_t wmode[8];
+    size_t mi = 0;
+    while (mode[mi] && mi < 7) { wmode[mi] = (wchar_t)mode[mi]; mi++; }
+    wmode[mi] = 0;
+    FILE* f = _wfopen(wpath, wmode);
+    if (wpath != wstack) free(wpath);
+    return f;
+#else
+    return fopen(path, mode);
+#endif
+}
+
 uint8_t* kui_img_load(const char* path, int* out_w, int* out_h) {
     if (!path || !out_w || !out_h) return NULL;
     int ch = 0;
+#ifdef _WIN32
+    FILE* f = kui_fopen_utf8(path, "rb");
+    if (!f) return NULL;
+    uint8_t* pixels = stbi_load_from_file(f, out_w, out_h, &ch, 4);
+    fclose(f);
+    return pixels;
+#else
     return stbi_load(path, out_w, out_h, &ch, 4);
+#endif
 }
 
 void kui_img_free(uint8_t* pixels) {
@@ -74,7 +111,7 @@ void kui_tt_free_bitmap(uint8_t* bmp) {
 
 uint8_t* kui_io_read_file(const char* path, size_t* out_len) {
     if (!path || !out_len) return NULL;
-    FILE* f = fopen(path, "rb");
+    FILE* f = kui_fopen_utf8(path, "rb");
     if (!f) return NULL;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
     long sz = ftell(f);
@@ -94,7 +131,7 @@ void kui_io_free(void* ptr) {
 
 int kui_io_write_file(const char* path, const uint8_t* data, size_t len) {
     if (!path || !data) return 0;
-    FILE* f = fopen(path, "wb");
+    FILE* f = kui_fopen_utf8(path, "wb");
     if (!f) return 0;
     size_t written = fwrite(data, 1, len, f);
     fclose(f);

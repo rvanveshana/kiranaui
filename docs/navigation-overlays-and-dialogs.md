@@ -195,7 +195,7 @@ KiranaUI provides production dialog suites in **`kiranaui.dialogs`** (re-exporte
 
 ### `ModalDialog`
 
-Full-featured modal dialog (`z-index: 950`) with click-isolation (clicks inside the card never bubble to close the backdrop), configurable `close_on_backdrop`, and `dismissible` guards:
+Full-featured modal dialog (`z-index: 950`) with click isolation on the dialog card (clicks inside the card are absorbed cleanly while direct clicks on the dimmed backdrop dismiss in a single click), configurable `close_on_backdrop`, and `dismissible` guards:
 
 ```kirana
 ModalDialog(
@@ -319,7 +319,7 @@ ShortcutManager(app)
 
 **Supported key names:**
 - Navigation & editing: `"left"`, `"right"`, `"up"`, `"down"`, `"enter"`, `"esc"`, `"backspace"`, `"delete"`, `"space"`
-- Ctrl combinations: `"ctrl+a"`, `"ctrl+b"`, `"ctrl+k"`, `"ctrl+y"`, `"ctrl+z"`
+- Ctrl combinations (forwarded natively on Windows and headless dispatch): `"ctrl+a"`, `"ctrl+b"`, `"ctrl+k"`, `"ctrl+y"`, `"ctrl+z"`
 - Symbols & alphanumerics: `"+"`, `"-"`, `"="`, `"\\"`, `"a"`..`"z"`, `"0"`..`"9"`
 
 ### `CommandPalette`

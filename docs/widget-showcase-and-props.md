@@ -56,6 +56,7 @@ IconButton(app, icon_name: str, on_click = none, size: int = 34, icon_size: int 
 ### `Input` & `TextArea` (Text Selection & Clipboard)
 
 Both `Input` (single-line) and `TextArea` (multi-line with `white-space: normal;`) provide full native desktop text editing out of the box:
+- UTF-8 codepoint-safe caret movement, hit-testing, backspace, delete, and paste (safe for Kannada, Indic scripts, and emoji surrogate pairs)
 - Mouse-drag text selection & `Shift + Left/Right/Home/End` keyboard selection
 - Crisp 1.5px proportional caret and selection highlight
 - Native clipboard shortcuts (`Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`)
@@ -199,7 +200,7 @@ Tooltip(app, child, tip_text: str)
 
 | Widget | Key Props & Defaults | Notes |
 | :--- | :--- | :--- |
-| `Spinner` | `size=24`, `color="#14b8a6"`, `active_sig=none` | Pure SDF 8-dot orbital loader (`kiranaui.dialogs`); pauses at 0% CPU when hidden or when `active_sig` is `false`. |
+| `Spinner` | `size=24`, `color="#14b8a6"`, `active_sig=none` | Pure SDF 8-dot orbital loader (`kiranaui.dialogs`); pauses when `active_sig` is `false` and automatically calls `app.off_tick()` on unmount so idle CPU returns to 0.0%. |
 | `Badge` | `content` (static/reactive), `tone="accent"`, `css=""` | Tones: `"accent"`, `"success"`, `"danger"`, `"warning"`, `"info"`, `"muted"`. |
 | `Alert` | `title`, `message`, `tone="info"`, `css=""` | Semantic callout box (`"info"`, `"success"`, `"warning"`, `"danger"`) with icon and wrapped body text. |
 | `Progress` | `value_src` (int or reactive), `max_val=100`, `css=""` | Smooth horizontal progress bar. |

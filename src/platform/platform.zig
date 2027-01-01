@@ -47,6 +47,7 @@ pub const InputEvent = union(enum) {
     dpi_changed: f32,
     paint_requested,
     close_requested,
+    window_destroyed,
 };
 
 pub const DragQueryFn = *const fn (?*anyopaque, i32, i32) bool;
@@ -62,7 +63,7 @@ pub const HeadlessWindow = struct {
     is_open: bool = false,
 
     pub fn open(_: []const u8, w: u32, h: u32, frameless: bool) !HeadlessWindow {
-        return .{ .width = w, .height = h, .frameless = frameless, .is_open = true };
+        return .{ .width = w, .height = h, .frameless = frameless, .is_open = false };
     }
     pub fn close(self: *HeadlessWindow) void {
         self.is_open = false;

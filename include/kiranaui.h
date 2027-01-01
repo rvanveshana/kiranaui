@@ -76,6 +76,8 @@ int64_t kui_node_set_drag_region(void* app, int64_t node, int64_t enabled);
 int64_t kui_node_load_image(void* app, int64_t node, const char* path);
 int64_t kui_media_prepare(void* app, int64_t node, int64_t width, int64_t height);
 int64_t kui_media_upload_rgba(void* app, const uint8_t* rgba, size_t byte_len);
+int64_t kui_media_set_transform(void* app, int64_t node, int64_t zoom_pct, int64_t packed_pan);
+int64_t kui_media_get_transform(void* app, int64_t node, int64_t which);
 int64_t kui_app_live_node_count(void* app);
 int64_t kui_node_text_action(void* app, int64_t node, int64_t action); /* 1=cut 2=copy 3=paste 4=select_all 5=clear */
 int64_t kui_app_load_font(void* app, const char* name, const char* path);
@@ -97,6 +99,7 @@ int64_t kui_node_create(void* app, int64_t kind);
 int64_t kui_node_append(void* app, int64_t parent, int64_t child);
 int64_t kui_node_remove(void* app, int64_t parent, int64_t child);
 int64_t kui_node_clear(void* app, int64_t parent);
+int64_t kui_node_clear_destroy(void* app, int64_t parent);
 int64_t kui_node_destroy(void* app, int64_t node);
 int64_t kui_node_set_text(void* app, int64_t node, const char* text);
 int64_t kui_node_set_placeholder(void* app, int64_t node, const char* text);
@@ -128,8 +131,10 @@ int64_t kui_app_open_window(void* app);
 int64_t kui_app_step(void* app);
 int64_t kui_app_run(void* app);
 
-/* v0.5 Studio primitives: global hotkeys, thread-safe wakeup & native OS dialogs */
+/* v0.5 Studio primitives: global hotkeys, close interception, idle wait, wakeup & native OS dialogs */
 int64_t     kui_app_on_key(void* app, int64_t cb_id, int64_t unused);
+int64_t     kui_app_on_close_request(void* app, int64_t cb_id, int64_t unused);
+int64_t     kui_app_set_idle_timeout(void* app, int64_t timeout_ms, int64_t unused);
 int64_t     kui_app_wakeup(void* app);
 int64_t     kui_app_pick_folder(void* app, const char* title);
 int64_t     kui_app_pick_file(void* app, const char* title);

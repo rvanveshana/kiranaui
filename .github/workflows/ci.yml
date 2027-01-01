@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  native:
+    name: Build & Test (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+          - os: windows-latest
+            target: windows-x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build Native Core (ReleaseSafe)
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build -Doptimize=ReleaseSafe -Dcpu=baseline
+      - name: Run Native Unit Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build test -Dcpu=baseline
+      - name: Build WebAssembly Renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build wasm
+      - name: Check Source File Size Budgets
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: ./tools/check_src_sizes.ps1
+      - name: Run KiranaLint KEP-001/002 Strict Check
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _kirana_bin
+          URL="https://github.com/rvanveshana/kiranalang/releases/latest/download/kirana-linux-x86_64.tar.gz"
+          if curl -fsSL "$URL" -o _kirana_pkg.tar.gz; then
+            tar -xzf _kirana_pkg.tar.gz -C _kirana_bin
+          else
+            git clone --depth 1 https://github.com/rvanveshana/kiranalang.git _kiranalang
+            (cd _kiranalang && zig build -Doptimize=ReleaseSafe -Dcpu=baseline)
+            cp _kiranalang/zig-out/bin/kirana _kirana_bin/
+            cp -r _kiranalang/lib _kirana_bin/
+          fi
+          git clone --depth 1 https://github.com/rvanveshana/kiranalint.git _kiranalint
+          ./_kirana_bin/kirana run _kiranalint/src/main.krn -- --kdoc --strict lib cli
+          rm -rf _kirana_bin _kirana_pkg.tar.gz _kiranalang _kiranalint

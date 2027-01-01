@@ -1,0 +1,83 @@
+# kirana: language=en
+## kiranaui.scaffolder.template_engine — Pure-Kirana template renderer and identifier case utilities.
+##
+## Works identically on the Kirana bytecode VM and in standalone Native AOT executables.
+
+from kirana.path import exists, mkdir, path_join, dirname, read_text, write_text
+
+def _is_sep(ch: str) -> bool:
+    return ch == "_" or ch == "-" or ch == " " or ch == "."
+
+## Converts an arbitrary application or schematic name into `snake_case`.
+## @param raw: Input identifier string (e.g., `"PhotoDesk"` or `"photo-desk"`).
+## @returns Normalized `snake_case` identifier, defaulting to `"app"` if empty.
+def to_snake(raw: str) -> str:
+    s = raw.strip()
+    out = ""
+    i = 0
+    while i < s.length():
+        ch = s[i:i + 1]
+        if _is_sep(ch):
+            if out.length() > 0 and out[out.length() - 1:out.length()] != "_":
+                out = out + "_"
+        else:
+            low = ch.lower()
+            if ch != low and out.length() > 0 and out[out.length() - 1:out.length()] != "_":
+                out = out + "_" + low
+            else:
+                out = out + low
+        i = i + 1
+    return out if out != "" else "app"
+
+## Converts an arbitrary application or schematic name into `PascalCase`.
+## @param raw: Input identifier string (e.g., `"photo-desk"`).
+## @returns Normalized `PascalCase` identifier, defaulting to `"App"` if empty.
+def to_pascal(raw: str) -> str:
+    sn = to_snake(raw)
+    out = ""
+    cap = true
+    i = 0
+    while i < sn.length():
+        ch = sn[i:i + 1]
+        if ch == "_":
+            cap = true
+        else:
+            out = out + (ch.upper() if cap else ch)
+            cap = false
+        i = i + 1
+    return out if out != "" else "App"
+
+## Replaces `{{key}}` placeholders in `tmpl` with stringified values from `vars`.
+## @param tmpl: Raw template string containing `{{key}}` placeholders.
+## @param vars: Dictionary mapping placeholder keys to replacement values.
+## @returns Rendered template string.
+def render_template(tmpl: str, vars: dict) -> str:
+    out = tmpl
+    for k in vars.keys():
+        token = "{{" + str(k) + "}}"
+        out = out.replace(token, str(vars[k]))
+    return out
+
+## Recursively ensures that directory `path` and all of its parent directories exist.
+## @param path: Target directory path to create if missing.
+def ensure_dir(path: str):
+    if path == "" or path == "." or exists(path):
+        return none
+    parent = dirname(path)
+    if parent != "" and parent != path and not exists(parent):
+        ensure_dir(parent)
+    if not exists(path):
+        mkdir(path)
+
+## Renders a template file under `templates_root` and writes the output to `dst_path`.
+## @param templates_root: Root directory containing `.tmpl` files.
+## @param tmpl_rel: Relative path to the template file inside `templates_root`.
+## @param dst_path: Destination file path to write.
+## @param vars: Placeholder substitution dictionary.
+def write_rendered(templates_root: str, tmpl_rel: str, dst_path: str, vars: dict):
+    src_path = path_join(templates_root, tmpl_rel)
+    raw = read_text(src_path)
+    rendered = render_template(raw, vars)
+    parent = dirname(dst_path)
+    ensure_dir(parent)
+    write_text(dst_path, rendered)

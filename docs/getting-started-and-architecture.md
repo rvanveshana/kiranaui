@@ -1,54 +1,44 @@
 # Getting Started & Architecture
 
-**KiranaUI** is a zero-WebView, reactive, CSS-styled native desktop UI framework built first and foremost for **KiranaLang**. Powered by a pure-Zig Flexbox/Grid/SDF rendering core, KiranaUI renders crisp, OS-independent desktop applications directly into a native window framebuffer — with **no Electron, no Chromium, no WebView2/WebKit, and no Qt/GTK/WinUI widget dependencies**.
+**KiranaUI** is a zero-WebView, reactive, CSS-styled native desktop UI framework built for **KiranaLang**. Rather than wrapping Chromium or binding OS-specific widget toolkits (WinUI, GTK, AppKit, Qt), KiranaUI computes Flexbox and CSS Grid layouts in a pure-Zig core and rasterizes anti-aliased SDF geometry, SVG icons, vector charts, and TrueType/OpenType text directly onto a native window surface.
 
-Compiled KiranaLang desktop apps ship as **~2–4 MB standalone native binaries**, idle at **0.0% CPU**, and use **~11–24 MB of RAM** even for multi-page enterprise studios.
+Compiled KiranaLang desktop apps ship as **~2–4 MB standalone native binaries**, sleep at **0.0% idle CPU**, and stay around **~11–24 MB of RAM** even for multi-page studio applications.
 
 ---
 
 ## Prerequisites & Installation
 
-To build and run KiranaUI desktop apps in **KiranaLang**, you need:
+1. **KiranaLang toolchain** (`kirana` CLI for `run`, `test`, `check`, and `build` AOT compilation).
+2. **Zig 0.17+** (only required when compiling `kiranaui.dll` / `libkiranaui.so` / `libkiranaui.dylib` from source).
 
-1. **KiranaLang toolchain** (`kirana` CLI for `run`, `test`, and `build` AOT compilation).
-2. **Zig** (only required if compiling `kiranaui.dll` / `libkiranaui.so` / `libkiranaui.dylib` from source).
-
-### Build the Native Engine Library
+### Build & Verify the Native Engine
 
 ```powershell
-# 1. Build the ReleaseFast shared engine library (outputs to zig-out/bin/ or zig-out/lib/)
-zig build -Doptimize=ReleaseFast
+# 1. Build the ReleaseSafe shared + static engine library (outputs to zig-out/bin/ or zig-out/lib/)
+zig build -Doptimize=ReleaseSafe
 
-# 2. Verify the native Zig core test suite (layout, fonts, SVG, PNG, inspector — zero leaks)
+# 2. Run the native Zig engine unit tests (layout, CSS, UTF-8 editing, fonts, SVG, PNG, inspector)
 zig build test --summary all
+
+# 3. Run all 8 KiranaLang UI, reactive, chart, media, lifecycle, and scaffolder test suites
+kirana test
 ```
 
-### Point KiranaLang to the KiranaUI Library
+### Zero-Config Cross-OS Shared Library Discovery
 
-Set `KIRANA_LIB_DIRS` to include KiranaUI's `lib/` directory:
+`kiranaui.loader.open_kiranaui_library()` resolves the native shared library (`kiranaui.dll` on Windows, `libkiranaui.so` on Linux, `libkiranaui.dylib` on macOS) automatically without requiring command-line DLL arguments:
 
-```powershell
-# Windows (PowerShell)
-$env:KIRANA_LIB_DIRS = "$PWD\lib"
+1. **Explicit path** passed to `App(..., lib_path="/path/to/lib")`.
+2. **`KIRANAUI_LIB` environment variable** (if set).
+3. **Built-in `kirana.ffi.open("kiranaui")` auto-discovery**, which checks next to the executable, `zig-out/bin/`, `zig-out/lib/`, `dist/`, `.kirana/deps/`, and system library paths.
 
-# Linux / macOS (Bash / zsh)
-export KIRANA_LIB_DIRS="$PWD/lib"
-```
-
-### Automatic Cross-OS Shared Library Discovery
-
-`kiranaui.loader.open_kiranaui_library()` automatically locates the compiled engine (`kiranaui.dll` on Windows, `libkiranaui.so` on Linux, `libkiranaui.dylib` on macOS) without requiring any command-line library path argument. It searches in order:
-
-1. Explicit `lib_path` argument (if passed to `App(...)`).
-2. Executable working directory (`kiranaui.dll`, `libkiranaui.so`, `libkiranaui.dylib`).
-3. Distribution & dependency folders (`dist/lib/`, `dist/`, `.kirana/deps/`, `bin/`).
-4. Zig build output folders (`zig-out/bin/`, `../zig-out/bin/`, `../../zig-out/bin/`, `zig-out/lib/`).
+> **Platform Support Notes:** The rendering engine, layout solver, CSS parser, SVG rasterizer, charts, media blitter, and headless `TestDriver` are 100% OS-independent and run on Windows, Linux, macOS, and WebAssembly (`zig build wasm`). Interactive desktop window presentation uses the native Win32 surface shim on Windows (with Per-Monitor DPI Awareness v2 and Uniscribe OpenType shaping); on Linux and macOS, the built-in headless surface runs offscreen tests/snapshots cleanly and exits `app.run()` immediately rather than spinning.
 
 ---
 
 ## Your First KiranaUI App
 
-Create `main.krn` and run it with `kirana run main.krn`:
+Save this as `main.krn` and run `kirana run main.krn`:
 
 ```kirana
 # kirana: language=en
@@ -80,13 +70,13 @@ def main():
 main()
 ```
 
-> **Resource Safety:** Always wrap `App(...)` in a `with` block. When the window exits, `App.__exit__()` calls `app.destroy()`, deterministically disposing the reactive graph, releasing FFI callbacks, destroying the native window handle, and unloading the shared library.
+> **Resource Safety:** Always open `App(...)` with a `with` block. When the window closes, `App.__exit__()` calls `app.destroy()` to dispose the reactive root, unregister FFI callbacks, destroy the native window, and close the shared library handle.
 
 ---
 
-## Project Layout & CLI Scaffolder (`kiranaui new` & `generate`)
+## Project Layout & CLI Scaffolder (`new` & `generate`)
 
-Inspired by Angular CLI (`ng new` / `ng g`), KiranaUI ships a **100% pure-Kirana, zero-dependency CLI scaffolder** in `cli/main.krn`. It generates clean modular projects and schematics while honoring custom directories defined in `kirana.json`.
+KiranaUI ships a pure-Kirana scaffolder package in `lib/kiranaui/scaffolder/` exposed through the thin CLI entrypoint `cli/main.krn`. It generates starter apps and schematics while honoring custom directory paths configured in `kirana.json`.
 
 ### 1. Scaffold a New Project (`new`)
 
@@ -97,7 +87,7 @@ kirana run cli/main.krn -- new quick_tool --template minimal
 # Tier 2 (Default): Modular desktop app (config, models, services, stores, components, views)
 kirana run cli/main.krn -- new my_app
 
-# Tier 3: Full frameless Studio shell (Activity Rail, Shortcuts, PageRouter, CommandPalette)
+# Tier 3: Frameless Studio shell (Activity Rail, Shortcuts, PageRouter, CommandPalette)
 kirana run cli/main.krn -- new photo_desk --template studio --dir ./projects
 ```
 
@@ -105,7 +95,7 @@ kirana run cli/main.krn -- new photo_desk --template studio --dir ./projects
 
 ```text
 my_app/
-├── kirana.json                  # Entry point, build binary name, paths & schematic directories
+├── kirana.json                  # Entry point, binary name, paths & schematic overrides
 ├── .gitignore
 ├── assets/                      # Icons, fonts, images
 ├── docs/                        # Project documentation
@@ -113,15 +103,15 @@ my_app/
 └── src/
     ├── main.krn                 # App initialization & mount entry point
     ├── config/
-    │   └── settings.krn         # Environment & window configuration
+    │   └── settings.krn         # Window size, title & default theme
     ├── models/                  # Domain data models
     ├── services/                # Business logic, storage & I/O services
     ├── stores/
-    │   └── app_store.krn        # Persistent Signals store (~1 KB)
+    │   └── app_store.krn        # Persistent Signals store (`route`, `palette_open` in studio)
     ├── components/              # Reusable Element widgets
     └── views/
-        ├── shell.krn            # WindowHeader, Sidebar, PageRouter & overlays
-        └── home_view.krn        # Routed page views (workspace_view.krn in studio template)
+        ├── shell.krn            # WindowHeader, navigation, PageRouter & overlays
+        └── home_view.krn        # Initial route view (`workspace_view.krn` in studio)
 ```
 
 ### 2. Generate Schematics (`g` / `generate`)
@@ -138,7 +128,7 @@ Run inside a project directory (or pass `--dir <project_root>`):
 
 ### 3. Customizing Directory Paths via `kirana.json`
 
-KiranaUI never locks you into rigid folder names. Override `paths` or `schematics` in `kirana.json` and `generate` adapts automatically:
+Override `paths` or `schematics` in `kirana.json` and the generator resolves them dynamically:
 
 ```json
 {
@@ -169,73 +159,45 @@ KiranaUI never locks you into rigid folder names. Override `paths` or `schematic
 ### 4. Compile a Standalone `kiranaui-cli` Binary
 
 ```powershell
-$env:KIRANA_LIB_DIRS = "cli;cli/commands"
 kirana build cli/main.krn -o dist/kiranaui-cli.exe
-.\dist\kiranaui-cli.exe new hello_studio --template studio
+./dist/kiranaui-cli.exe new hello_studio --template studio
 ```
 
 ---
 
-## Window Creation, Frameless Chrome, Icons & DPI Scaling
+## Window Control, Frameless Chrome, Icons & HiDPI Scaling
 
-### `App` Constructor & Window Control API
+### `App` Constructor & Core Methods
 
 ```kirana
 App(title_or_lib: str, width = 960, height = 640, theme = "dark", lib_path = "")
 ```
 
-`App` supports both modern `(title, width, height, theme, lib_path)` and legacy `(lib_path, title, width, height, theme)` signatures (auto-detected when the first argument ends with `.dll`, `.so`, or `.dylib`).
-
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `set_title` | `app.set_title(title: str)` | Updates the native OS window title bar and taskbar caption. |
-| `set_icon` | `app.set_icon(path: str) -> bool` | Loads a PNG/ICO/BMP image file as the native OS window & taskbar icon. |
-| `set_frameless` | `app.set_frameless(enabled: bool = true)` | Strips default OS window chrome while preserving Aero Snap and 8-way resize. |
-| `minimize` | `app.minimize()` | Minimizes the window to the taskbar/dock. |
-| `toggle_maximize` | `app.toggle_maximize()` | Toggles between maximized and restored window states. |
-| `is_maximized` | `app.is_maximized() -> bool` | Returns `true` if the window is currently maximized. |
-| `close_window` | `app.close_window()` | Requests close (triggers `on_close_request` interceptor if registered). |
-| `force_close` | `app.force_close()` | Immediately closes the window, bypassing any `on_close_request` guard. |
-| `set_ui_scale` | `app.set_ui_scale(percent: int)` | Dynamically scales the entire UI (`100` = 1.0x, `125` = 1.25x, `150` = 1.5x). |
-| `get_ui_scale` | `app.get_ui_scale() -> int` | Returns the current UI zoom percentage. |
-| `set_theme` | `app.set_theme(mode: str)` | Switches between `"dark"`, `"light"`, `"studio"`, and `"emerald"` palettes. |
-| `live_node_count` | `app.live_node_count() -> int` | Returns the live count of allocated native Zig UI nodes. |
-| `wakeup` | `app.wakeup()` | Wakes the event loop from 0% idle sleep after background work. |
-| `on_tick` | `app.on_tick(handler)` | Registers a callback run on each event-loop iteration after events dispatch. |
-| `on_global_key` | `app.on_global_key(handler)` | Registers a window-wide keyboard listener `handler(key_code)`. |
+| `set_title` | `app.set_title(title: str)` | Updates the native window title bar and taskbar caption. |
+| `set_icon` | `app.set_icon(path: str) -> bool` | Loads a PNG/JPEG/BMP image file as the window & taskbar icon (supports UTF-8 / Unicode paths). |
+| `set_frameless` | `app.set_frameless(enabled: bool = true)` | Removes OS titlebar chrome while preserving Aero Snap and 8-way edge resizing. |
+| `minimize` / `toggle_maximize` | `app.minimize()` / `app.toggle_maximize()` | Minimizes or toggles maximized window state. |
+| `is_maximized` | `app.is_maximized() -> bool` | Returns `true` when the window is maximized. |
+| `close_window` / `force_close` | `app.close_window()` / `app.force_close()` | Requests close (honoring `on_close_request`) or closes immediately. |
+| `set_ui_scale` / `get_ui_scale` | `app.set_ui_scale(percent: int)` | Scales the entire UI crisply (`100` = 1.0x, `125` = 1.25x, `150` = 1.5x). |
+| `set_theme` / `customize_theme` | `app.set_theme(mode: str)` | Switches between `"dark"`, `"light"`, `"studio"`, and `"emerald"` or applies custom CSS variables. |
+| `live_node_count` | `app.live_node_count() -> int` | Returns the number of currently allocated native UI nodes. |
+| `wakeup` | `app.wakeup()` | Wakes the event loop immediately from `INFINITE` 0% idle sleep after background work. |
+| `on_tick` / `off_tick` | `app.on_tick(handler)` / `app.off_tick(handler)` | Registers or removes per-frame tick hooks; idle wait automatically returns to `INFINITE` when no hooks remain. |
+| `on_global_key` | `app.on_global_key(handler)` | Registers a window-wide key listener `handler(key_code)` (including `Ctrl+A..Z`). |
 | `pick_file` / `pick_folder` | `app.pick_file(title="Select File") -> str` | Opens native OS file/folder dialogs synchronously (returns `""` on cancel). |
 
-### Cross-OS Frameless `WindowHeader` & `WindowControls`
+### Frameless `WindowHeader` & `WindowControls`
 
-`WindowHeader` (in `kiranaui.chrome` and re-exported from `kiranaui.components`) automatically calls `app.set_frameless(true)`, configures draggable titlebar regions (`drag_region(true)`), and renders theme-synced minimize/maximize/close SVG controls (`win-btn-min`, `win-btn-max`, `win-btn-close`).
-
-```kirana
-WindowHeader(
-    app,
-    title: str = "",
-    left_children = none,
-    center_children = none,
-    right_children = none,
-    height: int = 42,
-    show_controls: bool = true
-)
-```
-
-| Parameter | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `title` | `str` | `""` | Rendered as a 14px `Heading` when `left_children` is `none`. |
-| `left_children` | `list` / `none` | `none` | Left draggable slot (app logo, `MenuBar`, workspace switcher). |
-| `center_children` | `list` / `none` | `none` | Flexible centered draggable slot (page title, search trigger). |
-| `right_children` | `list` / `none` | `none` | Interactive right slot (zoom buttons, theme switcher) placed before caption controls. |
-| `height` | `int` | `42` | Titlebar height in logical pixels. |
-| `show_controls` | `bool` | `true` | Appends `WindowControls(app)` (`minimize`, `maximize`, `close`) on the far right. |
+`WindowHeader` (`kiranaui.chrome`, re-exported from `kiranaui.components`) enables frameless mode automatically, marks empty header areas as native drag regions (`drag_region(true)`), and renders theme-synced minimize/maximize/close SVG controls (`win-btn-min`, `win-btn-max`, `win-btn-close`).
 
 ```kirana
 from kiranaui import App
 from kiranaui.components import WindowHeader, Column, Row, Icon, Heading, Text, Button
 
 with App("Kirana Studio", 1140, 760, "studio") as app:
-    app.set_icon("assets/app_icon.png")
     zoom = app.signal(100)
 
     def step_zoom(delta: int):
@@ -265,11 +227,11 @@ with App("Kirana Studio", 1140, 760, "studio") as app:
 
 ### True HiDPI Logical vs. Physical Scaling Pipeline
 
-KiranaUI cleanly separates **logical CSS pixels** from **physical display pixels** via `effective_scale = os_dpi_scale * (ui_scale / 100.0)`:
+KiranaUI computes `effective_scale = os_dpi_scale * (ui_scale / 100.0)` using **Per-Monitor DPI Awareness v2** on Windows:
 
-- **Layout & Hit-Testing**: Computed in logical CSS pixels so component sizes stay predictable across 1080p, 1440p, and 4K Retina displays.
-- **Rasterization**: Vector SDF primitives, SVG icons, charts, and TrueType/OpenType glyphs rasterize directly at physical pixel resolution (`font_size * surf.scale`).
-- **Live User Zoom**: Calling `app.set_ui_scale(percent)` (or pressing `Ctrl++` / `Ctrl+-` / `Ctrl+0`) re-scales the entire interface crisply with zero blurriness.
+- **Layout & Hit-Testing**: Run in logical CSS pixels so layouts stay consistent across 1080p, 1440p, and 4K displays.
+- **Rasterization**: Rounded SDF shapes, filled SVG polygons, vector charts, and TrueType/OpenType glyphs rasterize directly at physical pixel coordinates (`surf.scale`).
+- **Live User Zoom**: Press `Ctrl++` / `Ctrl+-` / `Ctrl+0` or call `app.set_ui_scale(percent)` for crisp, blur-free scaling at any time.
 
 ---
 
@@ -277,63 +239,59 @@ KiranaUI cleanly separates **logical CSS pixels** from **physical display pixels
 
 ```text
 +-------------------------------------------------------------------------+
-|  KiranaLang OOP Framework (`lib/kiranaui/`)                             |
-|  - Auto cross-OS library loader (`loader.krn`)                          |
+|  KiranaLang Framework (`lib/kiranaui.krn`, `lib/kiranaui/*`)            |
+|  - Auto cross-OS FFI loader (`loader.krn`)                              |
 |  - Fine-grained reactive graph (`reactive.krn`: Signal/Computed/Effect) |
 |  - Element / OverlayElement deterministic lifecycle (`element.krn`)     |
 |  - 40+ composable widgets, lazy PageRouter, 9 vector charts, TestDriver |
+|  - Pure-Kirana CLI scaffolder (`lib/kiranaui/scaffolder/`)              |
 +-------------------------------------------------------------------------+
-|  Flat C99 ABI (`src/c_api.zig`, `src/c_api_media.zig`, `kiranaui.h`)    |
-|  - Also consumable from C, Rust, Python ctypes, and WebAssembly         |
+|  Flat C99 ABI (`src/c_api.zig`, `c_api_media.zig`, `c_api_studio.zig`)  |
+|  - Bounds-checked C header (`include/kiranaui.h`) for C/Rust/Python/WASM|
 +-------------------------------------------------------------------------+
-|  99% OS-Independent Pure-Zig Core Engine                                |
+|  OS-Independent Pure-Zig Core Engine                                    |
 |  - `src/core/`     : color, style, css_parser, node, tree, layout,      |
-|                      events (text selection, drag, cursors), app        |
+|                      events (UTF-8 editing, selection, cursors), app    |
 |  - `src/graphics/` : surface, font (stb_truetype + Noto Sans), shaper   |
 |                      (OpenType Indic/Kannada), svg, canvas, media, png  |
 |  - `src/testing/`  : semantic JSON scene inspector & test_id lookup     |
 +-------------------------------------------------------------------------+
-|  1% OS Blank-Surface Shim (`src/platform/platform.zig`, `win32.zig`)    |
-|  - Frameless window, DPI awareness, zero-copy BGRA blit, OS dialogs     |
+|  Minimal OS Blank-Surface Shim (`src/platform/platform.zig`, `win32.zig`)|
+|  - Per-Monitor DPI v2, zero-copy BGRA blit, mouse capture, OS dialogs   |
 +-------------------------------------------------------------------------+
 ```
 
-### Performance & Memory Architecture
+### Key Runtime Guarantees
 
-- **Single-Buffer Zero-Copy BGRA8 Presentation**: Renders natively in BGRA8 directly into `App.framebuffer` and blits to the OS window without duplicate pixel conversion buffers (~8 MB saved at 1080p).
-- **0.0% Idle CPU**: Uses an event-driven native wait loop (`MsgWaitForMultipleObjects` on Windows) so idle apps consume zero CPU wakeups.
-- **Zero-Bloat Node Recycling**: Destroying subtrees via `PageRouter`, `Show`, `For`, or `VirtualGrid` recycles native Zig node IDs back into `free_ids` and unregisters every FFI callback handle in `CallbackRegistry`.
-- **Bounded Glyph Atlas Cache**: Caps cached rasterized glyphs (512-glyph LRU atlas) to prevent unbounded RAM growth across dynamic zoom levels and multilingual text.
+- **Single-Buffer Zero-Copy BGRA8 Presentation**: Renders natively in BGRA8 directly into `App.framebuffer` and presents without duplicate color-conversion buffers.
+- **0.0% Idle CPU**: Sleeps with `INFINITE` wait (`0xFFFFFFFF`) when no tick handlers are registered, waking instantaneously on OS input or `app.wakeup()`.
+- **Deterministic Memory Recycling**: `PageRouter`, `Show`, `For`, and `VirtualGrid` destroy unmounted subtrees (`destroySubtree`), freeing `media_rgba` pixel buffers immediately, recycling Zig `NodeId` slots, disposing tracked reactive `Effect`s, and unregistering FFI callbacks.
+- **Bounded Glyph Atlas Cache**: Caps cached rasterized glyph bitmaps at 1,024 entries to keep memory bounded across dynamic zoom levels and multilingual scripts.
 
 ---
 
 ## Compiling to a Standalone Native Binary (`kirana build`)
 
-KiranaLang compiles your desktop application ahead-of-time (AOT) into a native executable. Place the binary alongside `kiranaui.dll` (or `libkiranaui.so` / `libkiranaui.dylib`) and launch with **zero arguments**:
-
 ```powershell
-# 1. Build the ReleaseFast KiranaUI shared engine library
-zig build -Doptimize=ReleaseFast
+# 1. Build the ReleaseSafe KiranaUI shared engine library
+zig build -Doptimize=ReleaseSafe
 
 # 2. AOT-compile your KiranaLang desktop app directly beside kiranaui.dll
-$env:KIRANA_LIB_DIRS = "$PWD\lib"
 kirana build examples/studio_app/main.krn -o zig-out/bin/studio_app.exe
 
 # 3. Launch the standalone native desktop executable (zero CLI arguments!)
-.\zig-out\bin\studio_app.exe
+./zig-out/bin/studio_app.exe
 
-# 4. Optional: run headless smoke verification in CI
-.\zig-out\bin\studio_app.exe --headless
+# 4. Run headless smoke verification in CI
+./zig-out/bin/studio_app.exe --headless
 ```
 
-### Packaging for Distribution
-
-To distribute your application to end users, ship a single compact folder containing:
+### Distribution Layout
 
 ```text
 MyApp/
 ├── MyApp.exe          # AOT-compiled KiranaLang binary (~1.5 MB)
-├── kiranaui.dll       # Pure-Zig native UI engine (~1.7 MB)
+├── kiranaui.dll       # Pure-Zig native UI engine (~1.7 MB; .so / .dylib on Linux/macOS)
 └── assets/            # Optional custom icons, fonts, or images
 ```
 
@@ -342,5 +300,5 @@ MyApp/
 ## Next Steps
 
 - **[Reactivity & Component Lifecycle](reactivity-and-lifecycle.md)** — Master `Signal`, `Computed`, `Effect`, `batch()`, `provide()`/`inject()`, `Element`, `Show`, and `For`.
-- **[Layout, CSS & Theming](layout-css-and-theming.md)** — Explore Flexbox/Grid layout, pseudo-styles, themes, and custom Indic/Kannada OpenType fonts.
-- **[Widget Showcase & Props Reference](widget-showcase-and-props.md)** — Visual gallery and exact API reference for every KiranaUI widget.
+- **[Layout, CSS & Theming](layout-css-and-theming.md)** — Explore Flexbox/Grid layout, `rgba()` shadows/gradients, pseudo-styles, themes, and Kannada/Indic OpenType fonts.
+- **[Widget Showcase & Props Reference](widget-showcase-and-props.md)** — Visual gallery and prop reference for every KiranaUI widget.

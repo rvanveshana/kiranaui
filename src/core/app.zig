@@ -38,6 +38,7 @@ pub const App = struct {
     icon_h: u32 = 0,
     on_global_key_cb: i64 = 0,
     on_close_req_cb: i64 = 0,
+    idle_wait_ms: u32 = 0xFFFFFFFF,
     dialog_result: std.ArrayListUnmanaged(u8) = .empty,
     callback: ?CallbackFn = null,
     window: ?platform.Window = null,
@@ -48,15 +49,24 @@ pub const App = struct {
         errdefer allocator.destroy(self);
         const w = @max(1, width);
         const h = @max(1, height);
+        const title_copy = try allocator.dupe(u8, title);
+        errdefer allocator.free(title_copy);
+        var tree = tree_mod.Tree.init(allocator);
+        errdefer tree.deinit();
+        var fonts = FontEngine.init(allocator);
+        errdefer fonts.deinit();
+        var fb: std.ArrayListUnmanaged(u8) = .empty;
+        errdefer fb.deinit(allocator);
+        try fb.resize(allocator, @as(usize, w) * @as(usize, h) * 4);
         self.* = .{
             .allocator = allocator,
-            .title = try allocator.dupe(u8, title),
+            .title = title_copy,
             .width = w,
             .height = h,
-            .tree = tree_mod.Tree.init(allocator),
-            .fonts = FontEngine.init(allocator),
+            .tree = tree,
+            .fonts = fonts,
+            .framebuffer = fb,
         };
-        try self.framebuffer.resize(allocator, @as(usize, w) * @as(usize, h) * 4);
         return self;
     }
 
@@ -113,12 +123,14 @@ pub const App = struct {
     pub fn setCssVar(self: *App, name: []const u8, val: []const u8) !void {
         if (self.css_vars.getEntry(name)) |e| {
             if (std.mem.eql(u8, e.value_ptr.*, val)) return;
+            const new_val = try self.allocator.dupe(u8, val);
             self.allocator.free(e.value_ptr.*);
-            e.value_ptr.* = try self.allocator.dupe(u8, val);
+            e.value_ptr.* = new_val;
         } else {
             const k = try self.allocator.dupe(u8, name);
             errdefer self.allocator.free(k);
             const v = try self.allocator.dupe(u8, val);
+            errdefer self.allocator.free(v);
             try self.css_vars.put(self.allocator, k, v);
         }
         self.tree.dirty = true;
@@ -321,8 +333,13 @@ pub const App = struct {
                         if (self.callback) |cb| cb(self.on_close_req_cb, 10, 0);
                         self.needs_present = true;
                     } else {
+                        win.close();
                         return false;
                     }
+                },
+                .window_destroyed => {
+                    win.is_open = false;
+                    return false;
                 },
             }
         }
@@ -331,7 +348,7 @@ pub const App = struct {
             const bgra = self.renderFrameWithFormat(true) catch return false;
             win.presentBgra(bgra, self.width, self.height);
         } else if (!had_event) {
-            win.waitForEvents(50);
+            win.waitForEvents(self.idle_wait_ms);
         }
         return true;
     }

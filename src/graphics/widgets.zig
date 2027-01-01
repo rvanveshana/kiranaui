@@ -9,6 +9,7 @@ const surf_mod = @import("surface.zig");
 const Surface = surf_mod.Surface;
 const Rect = surf_mod.Rect;
 const FontEngine = @import("font.zig").FontEngine;
+const shaper = @import("shaper.zig");
 const svg = @import("svg.zig");
 
 pub fn renderCheckbox(node: *const Node, surf: *Surface, fonts: *FontEngine, clip: Rect) void {
@@ -131,7 +132,10 @@ pub fn renderSvgNode(node: *const Node, surf: *Surface, clip: Rect) void {
 fn measureInputSpan(node: *const Node, fonts: *FontEngine, slice: []const u8) f32 {
     const st = node.computed;
     if (node.password) {
-        return fonts.measureLineWidth("*", st.font_size, st.font_bold, st.font_family) * @as(f32, @floatFromInt(slice.len));
+        var count: usize = 0;
+        var it = shaper.SafeUtf8Iter{ .bytes = slice };
+        while (it.next() != null) count += 1;
+        return fonts.measureLineWidth("*", st.font_size, st.font_bold, st.font_family) * @as(f32, @floatFromInt(count));
     }
     return fonts.measureLineWidth(slice, st.font_size, st.font_bold, st.font_family);
 }

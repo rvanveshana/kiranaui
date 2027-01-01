@@ -4,7 +4,7 @@
 ## lazy-mounting `PageRouter`, and clickable `Breadcrumb` trails.
 
 from kiranaui.element import Element
-from kiranaui.layout import Row, Column, merge_css
+from kiranaui.layout import Row, merge_css
 from kiranaui.feedback import Text, Icon, Badge
 
 def _bind_tab_item(app, btn, txt, ico, key, active_sig, variant: str):
@@ -34,7 +34,8 @@ def _bind_tab_item(app, btn, txt, ico, key, active_sig, variant: str):
             txt.style("font-size: 13px; font-weight: bold; color: #ffffff;" if act else "font-size: 13px; font-weight: bold; color: var(--text-muted);")
             if ico is not none:
                 ico.style("width: 15px; height: 15px; color: #ffffff;" if act else "width: 15px; height: 15px; color: var(--text-muted);")
-    app.effect(sync)
+    eff = app.effect(sync)
+    btn.on_dispose(lambda: eff.dispose())
     btn.on_click(lambda ev, nid: active_sig.set(key))
 
 def _bind_close_tab(close_btn, key, on_close):

@@ -1,8 +1,9 @@
 {
     "name":  "KiranaUI",
-    "version":  "v0.1",
+    "version":  "v0.5",
     "versions":  [
                      "latest",
+                     "v0.5",
                      "v0.1"
                  ],
     "versionGranularity":  "minor",

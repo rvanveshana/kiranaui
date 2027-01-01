@@ -26,15 +26,17 @@ class ReactiveRoot:
     def set_error_handler(handler):
         self._error_handler = handler
 
-    ## Forwards an error message string to the registered error handler, if set.
+    ## Forwards an error message string to the registered error handler, or logs it when unhandled.
     ##
     ## @param err_txt: String representation of the captured error.
     def report_error(err_txt: str):
         if self._error_handler != none:
             try:
                 self._error_handler(err_txt)
-            except:
-                pass
+            except herr:
+                print("[KiranaUI] error handler failed: " + str(herr))
+        else:
+            print("[KiranaUI] unhandled reactive error: " + err_txt)
 
     ## Returns the currently tracking `Effect` at the top of the observer stack.
     ##
@@ -66,7 +68,7 @@ class ReactiveRoot:
     ## Runs or queues a reactive effect when one of its signal dependencies changes.
     ##
     ## Inside a `batch()`, deduplicates effects by `eff.id` and defers execution until
-    ## the outermost batch completes; outside a batch, executes `eff.run()` immediately.
+    ## the outermost batch completes; outside a batch, executes `eff.execute()` immediately.
     ##
     ## @param eff: Target `Effect` instance to schedule.
     def schedule(eff):
@@ -78,17 +80,23 @@ class ReactiveRoot:
                     return
             self._pending.append(eff)
             return
-        eff.run()
+        eff.execute()
 
     def _flush():
+        iters = 0
         while self._pending.length() > 0:
+            iters = iters + 1
+            if iters > 1000:
+                self._pending.clear()
+                self.report_error("Reactive flush exceeded 1000 iterations (possible cyclic effect)")
+                return
             queue = []
             for eff in self._pending:
                 queue.append(eff)
             self._pending.clear()
             for eff in queue:
                 if not eff.is_disposed():
-                    eff.run()
+                    eff.execute()
 
     ## Groups multiple signal updates into a single transaction and flushes effects once at the end.
     ##
@@ -169,11 +177,24 @@ class ReactiveRoot:
         self._effects.append(c)
         return c
 
+    ## Removes a disposed `Effect` or `Computed` from this root's tracked list by numeric ID.
+    ##
+    ## @param eff_id: Numeric effect identifier to remove.
+    def remove_effect(eff_id: int):
+        kept = []
+        for e in self._effects:
+            if e.id != eff_id:
+                kept.append(e)
+        self._effects = kept
+
     ## Disposes all tracked effects and computed values and clears internal queues.
     def dispose():
+        snapshot = []
         for eff in self._effects:
-            eff.dispose()
+            snapshot.append(eff)
         self._effects.clear()
+        for eff in snapshot:
+            eff.dispose()
         self._pending.clear()
         self._observers.clear()
 
@@ -272,7 +293,7 @@ class Effect:
         self._sources = []
         self._cleanups = []
         self._disposed = false
-        self.run()
+        self.execute()
 
     ## Returns whether this effect has already been disposed.
     ##
@@ -305,7 +326,7 @@ class Effect:
     ## Executes cleanups, resets dependencies, pushes this effect as observer, and runs `self._fn`.
     ##
     ## No-op if the effect has been disposed. Exceptions are caught and routed to `rt.report_error()`.
-    def run():
+    def execute():
         if self._disposed:
             return
         self._run_cleanups()
@@ -325,6 +346,7 @@ class Effect:
         self._disposed = true
         self._run_cleanups()
         self._clear_deps()
+        self._rt.remove_effect(self.id)
 
 ## Derived read-only reactive value automatically recomputed when its dependencies change.
 class Computed:
@@ -333,10 +355,12 @@ class Computed:
     ## @param rt: Owning `ReactiveRoot` runtime.
     ## @param compute_fn: Zero-argument function computing the derived value.
     def __init__(rt, compute_fn):
+        self._rt = rt
         self._compute = compute_fn
         self._signal = Signal(rt, none)
         self._initialized = false
         self._effect = Effect(rt, lambda: self.recompute())
+        self.id = self._effect.id
 
     ## Evaluates `self._compute()` and updates the backing signal (silently on initial run).
     def recompute():
@@ -362,6 +386,7 @@ class Computed:
     ## Disposes the internal tracking effect, stopping further recomputation.
     def dispose():
         self._effect.dispose()
+        self._rt.remove_effect(self.id)
 
     ## Formats a human-readable string representation of the computed value.
     ##

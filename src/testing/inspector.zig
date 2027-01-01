@@ -28,12 +28,16 @@ pub fn dumpTreeJson(allocator: std.mem.Allocator, tree: *const Tree, viewport_w:
 }
 
 fn appendEscaped(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, s: []const u8) !void {
+    const hex = "0123456789abcdef";
     for (s) |ch| switch (ch) {
         '"' => try out.appendSlice(allocator, "\\\""),
         '\\' => try out.appendSlice(allocator, "\\\\"),
         '\n' => try out.appendSlice(allocator, "\\n"),
         '\r' => try out.appendSlice(allocator, "\\r"),
         '\t' => try out.appendSlice(allocator, "\\t"),
+        0x00...0x08, 0x0B, 0x0C, 0x0E...0x1F => {
+            try out.appendSlice(allocator, &.{ '\\', 'u', '0', '0', hex[ch >> 4], hex[ch & 0x0F] });
+        },
         else => try out.append(allocator, ch),
     };
 }

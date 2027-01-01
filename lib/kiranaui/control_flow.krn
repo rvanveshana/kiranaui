@@ -47,7 +47,8 @@ def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
                 if type(fb) != "Node":
                     fb.mount_lifecycle()
                 mounted[0] = fb
-    app.effect(update)
+    eff = app.effect(update)
+    host.on_dispose(lambda: eff.dispose())
     return host
 
 ## Reactively renders a list of items into a vertical container with deterministic cleanup.
@@ -82,5 +83,6 @@ def For(app, each_fn, render_fn, css: str = ""):
                     child.mount_lifecycle()
                 mounted.append(child)
             idx = idx + 1
-    app.effect(update)
+    eff = app.effect(update)
+    host.on_dispose(lambda: eff.dispose())
     return host

@@ -7,6 +7,30 @@ const platform = @import("../platform/platform.zig");
 const media = @import("../graphics/media.zig");
 const widgets = @import("../graphics/widgets.zig");
 
+pub fn prevUtf8Boundary(bytes: []const u8, pos: usize) usize {
+    var i = @min(pos, bytes.len);
+    if (i == 0) return 0;
+    i -= 1;
+    while (i > 0 and (bytes[i] & 0xC0) == 0x80) : (i -= 1) {}
+    return i;
+}
+
+pub fn nextUtf8Boundary(bytes: []const u8, pos: usize) usize {
+    const len = bytes.len;
+    var i = @min(pos, len);
+    if (i >= len) return len;
+    const seq_len = std.unicode.utf8ByteSequenceLength(bytes[i]) catch 1;
+    i = @min(len, i + seq_len);
+    while (i < len and (bytes[i] & 0xC0) == 0x80) : (i += 1) {}
+    return i;
+}
+
+pub fn clampUtf8Boundary(bytes: []const u8, pos: usize) usize {
+    var i = @min(pos, bytes.len);
+    while (i > 0 and i < bytes.len and (bytes[i] & 0xC0) == 0x80) : (i -= 1) {}
+    return i;
+}
+
 pub fn setFocus(app: anytype, target: tree_mod.NodeId) void {
     if (app.tree.focused_node == target) return;
     const prev_id = app.tree.focused_node;
@@ -30,8 +54,8 @@ pub fn setFocus(app: anytype, target: tree_mod.NodeId) void {
 
 fn deleteSelectedRange(node: *tree_mod.Node) bool {
     if (!node.hasSelection()) return false;
-    const s0 = node.selStart();
-    const s1 = node.selEnd();
+    const s0 = clampUtf8Boundary(node.text.items, node.selStart());
+    const s1 = clampUtf8Boundary(node.text.items, node.selEnd());
     if (s1 > s0) {
         const count = s1 - s0;
         for (0..count) |_| _ = node.text.orderedRemove(s0);
@@ -65,26 +89,37 @@ fn hitTestTextIndex(app: anytype, node: *const tree_mod.Node, px: i32, py: i32) 
         }
         var best: usize = chosen_slice.len;
         var best_d: f32 = 999999.0;
-        for (0..chosen_slice.len + 1) |i| {
+        var i: usize = 0;
+        while (true) {
             const w = app.fonts.measureLineWidth(chosen_slice[0..i], st.font_size, st.font_bold, st.font_family);
             const d = @abs(w - rel_x);
             if (d < best_d) {
                 best_d = d;
                 best = i;
             }
+            if (i >= chosen_slice.len) break;
+            i = nextUtf8Boundary(chosen_slice, i);
         }
         return @min(node.text.items.len, chosen_start + best);
     }
     var best_pos: usize = node.text.items.len;
     var best_dist: f32 = 999999.0;
     const star_w = if (node.password) app.fonts.measureLineWidth("*", st.font_size, st.font_bold, st.font_family) else 0.0;
-    for (0..node.text.items.len + 1) |i| {
-        const w_i = if (node.password) star_w * @as(f32, @floatFromInt(i)) else app.fonts.measureLineWidth(node.text.items[0..i], st.font_size, st.font_bold, st.font_family);
+    var i: usize = 0;
+    var cp_count: usize = 0;
+    while (true) {
+        const w_i = if (node.password)
+            star_w * @as(f32, @floatFromInt(cp_count))
+        else
+            app.fonts.measureLineWidth(node.text.items[0..i], st.font_size, st.font_bold, st.font_family);
         const d = @abs(w_i - rel_x);
         if (d < best_dist) {
             best_dist = d;
             best_pos = i;
         }
+        if (i >= node.text.items.len) break;
+        i = nextUtf8Boundary(node.text.items, i);
+        cp_count += 1;
     }
     return best_pos;
 }
@@ -278,10 +313,13 @@ pub fn performTextAction(app: anytype, node_id: tree_mod.NodeId, action: i64) bo
         },
         3 => { // paste
             var clip_buf: [2048]u8 = undefined;
-            const clen = app.getClipboardText(&clip_buf);
+            var clen = app.getClipboardText(&clip_buf);
             if (clen > 0) {
+                // Trim any trailing incomplete UTF-8 sequence if truncated at buffer boundary
+                while (clen > 0 and !std.unicode.utf8ValidateSlice(clip_buf[0..clen])) : (clen -= 1) {}
+                if (clen == 0) return true;
                 _ = deleteSelectedRange(node);
-                const pos = @min(node.cursor_pos, node.text.items.len);
+                const pos = clampUtf8Boundary(node.text.items, node.cursor_pos);
                 node.text.insertSlice(app.allocator, pos, clip_buf[0..clen]) catch return false;
                 node.cursor_pos = pos + clen;
                 node.sel_anchor = node.cursor_pos;
@@ -336,24 +374,28 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
         switch (key) {
             .left => {
                 if (node.hasSelection()) {
-                    node.cursor_pos = node.selStart();
-                } else if (node.cursor_pos > 0) node.cursor_pos -= 1;
+                    node.cursor_pos = clampUtf8Boundary(node.text.items, node.selStart());
+                } else if (node.cursor_pos > 0) {
+                    node.cursor_pos = prevUtf8Boundary(node.text.items, node.cursor_pos);
+                }
                 node.sel_anchor = node.cursor_pos;
                 app.needs_present = true;
             },
             .right => {
                 if (node.hasSelection()) {
-                    node.cursor_pos = node.selEnd();
-                } else if (node.cursor_pos < node.text.items.len) node.cursor_pos += 1;
+                    node.cursor_pos = clampUtf8Boundary(node.text.items, node.selEnd());
+                } else if (node.cursor_pos < node.text.items.len) {
+                    node.cursor_pos = nextUtf8Boundary(node.text.items, node.cursor_pos);
+                }
                 node.sel_anchor = node.cursor_pos;
                 app.needs_present = true;
             },
             .shift_left => {
-                if (node.cursor_pos > 0) node.cursor_pos -= 1;
+                if (node.cursor_pos > 0) node.cursor_pos = prevUtf8Boundary(node.text.items, node.cursor_pos);
                 app.needs_present = true;
             },
             .shift_right => {
-                if (node.cursor_pos < node.text.items.len) node.cursor_pos += 1;
+                if (node.cursor_pos < node.text.items.len) node.cursor_pos = nextUtf8Boundary(node.text.items, node.cursor_pos);
                 app.needs_present = true;
             },
             .home => {
@@ -378,8 +420,11 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
                 if (deleteSelectedRange(node)) {
                     markChanged(app, node, fid);
                 } else if (node.cursor_pos < node.text.items.len) {
-                    _ = node.text.orderedRemove(node.cursor_pos);
-                    node.sel_anchor = node.cursor_pos;
+                    const start = clampUtf8Boundary(node.text.items, node.cursor_pos);
+                    const end = nextUtf8Boundary(node.text.items, start);
+                    for (0..(end - start)) |_| _ = node.text.orderedRemove(start);
+                    node.cursor_pos = start;
+                    node.sel_anchor = start;
                     markChanged(app, node, fid);
                 }
             },
@@ -387,8 +432,9 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
             .enter => {
                 if (node.kind == .textarea) {
                     _ = deleteSelectedRange(node);
-                    node.text.insert(app.allocator, @min(node.cursor_pos, node.text.items.len), '\n') catch return;
-                    node.cursor_pos += 1;
+                    const pos = clampUtf8Boundary(node.text.items, node.cursor_pos);
+                    node.text.insert(app.allocator, pos, '\n') catch return;
+                    node.cursor_pos = pos + 1;
                     node.sel_anchor = node.cursor_pos;
                     markChanged(app, node, fid);
                 } else app.fireEvent(node.on_submit_cb, .submit, fid);
@@ -426,12 +472,13 @@ pub fn dispatchKey(app: anytype, codepoint: u32) void {
     const fid = app.tree.focused_node;
     const node = app.tree.get(fid) orelse return;
     if ((node.kind != .input and node.kind != .textarea) or node.disabled) return;
-    node.cursor_pos = @min(node.cursor_pos, node.text.items.len);
+    node.cursor_pos = clampUtf8Boundary(node.text.items, node.cursor_pos);
     if (codepoint == 8) {
         if (deleteSelectedRange(node)) {} else if (node.cursor_pos > 0) {
-            _ = node.text.orderedRemove(node.cursor_pos - 1);
-            node.cursor_pos -= 1;
-            node.sel_anchor = node.cursor_pos;
+            const prev = prevUtf8Boundary(node.text.items, node.cursor_pos);
+            for (0..(node.cursor_pos - prev)) |_| _ = node.text.orderedRemove(prev);
+            node.cursor_pos = prev;
+            node.sel_anchor = prev;
         } else return;
     } else if (codepoint >= 32 and codepoint <= 0x10FFFF) {
         _ = deleteSelectedRange(node);

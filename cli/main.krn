@@ -1,9 +1,10 @@
 # kirana: language=en
-# cli/main.krn — KiranaUI Scaffolder CLI (`new`, `generate` / `g`).
+## cli.main — Thin KiranaUI Scaffolder CLI entrypoint (`new`, `generate` / `g`).
 
 from kirana.sys import argv
-from commands.new_cmd import run_new_project
-from commands.generate_cmd import run_generate
+from kirana.path import exists
+from kiranaui.scaffolder.new_cmd import run_new_project
+from kiranaui.scaffolder.generate_cmd import run_generate
 
 def _flag_value(args: list, flag: str, fallback: str) -> str:
     i = 0
@@ -14,10 +15,10 @@ def _flag_value(args: list, flag: str, fallback: str) -> str:
     return fallback
 
 def _discover_templates_dir(explicit: str) -> str:
-    if explicit != "" and __kirana_file_exists(explicit):
+    if explicit != "" and exists(explicit):
         return explicit
-    for cand in ["cli/templates", "templates", "../cli/templates"]:
-        if __kirana_file_exists(cand):
+    for cand in ["lib/kiranaui/scaffolder/templates", "../lib/kiranaui/scaffolder/templates", "templates"]:
+        if exists(cand):
             return cand
     raise "KiranaUI CLI: templates directory not found (pass --templates <dir>)"
 
@@ -26,6 +27,7 @@ def _print_help():
     print("  new <app_name> [--template minimal|app|studio] [--dir <base>]")
     print("  g | generate <view|component|service|store|model> <name> [--dir <project>]")
 
+## Entry point parsing CLI arguments and invoking `run_new_project` or `run_generate`.
 def main():
     args = argv()
     if args.length() < 1 or args[0] == "--help" or args[0] == "-h":

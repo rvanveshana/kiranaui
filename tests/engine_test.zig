@@ -607,3 +607,57 @@ test "narrow titlebar shrinks flexible middle label and keeps right window contr
     try std.testing.expect(cr.x + cr.w <= 520.5);
     try std.testing.expect(cr.x >= 380.0);
 }
+
+test "default button hover and press styles apply automatically and hover bubbles from child icon" {
+    const a = std.testing.allocator;
+    const app = try ui.app.App.create(a, "HoverDefaults", 300, 120);
+    defer app.destroy();
+
+    const root = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(root, "width: 300px; height: 120px; display: flex; flex-direction: row; gap: 8px;", .base);
+    const btn = try app.tree.createNode(.button);
+    _ = try app.tree.setText(btn, "Save");
+    _ = try app.tree.setStyleCss(btn, "width: 80px; height: 32px; background: #203040;", .base);
+
+    const icon_btn = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(icon_btn, "width: 40px; height: 32px; background: #203040;", .base);
+    app.tree.get(icon_btn).?.on_click_cb = 101;
+    app.tree.get(icon_btn).?.on_hover_cb = 202;
+    const child_txt = try app.tree.createNode(.text);
+    _ = try app.tree.setText(child_txt, "Z");
+    _ = try app.tree.setStyleCss(child_txt, "width: 40px; height: 32px;", .base);
+    _ = try app.tree.appendChild(icon_btn, child_txt);
+
+    _ = try app.tree.appendChild(root, btn);
+    _ = try app.tree.appendChild(root, icon_btn);
+    app.tree.root = root;
+    app.ensureLayout();
+
+    const base_r = app.tree.getConst(btn).?.computed.background.r;
+    // Hover default button lifts RGB without any explicit hover_style
+    _ = app.dispatchPointer(20, 16, 0);
+    app.ensureLayout();
+    try std.testing.expect(app.tree.getConst(btn).?.computed.background.r > base_r);
+    // Press default button darkens RGB and reduces opacity
+    _ = app.dispatchPointer(20, 16, 1);
+    app.ensureLayout();
+    try std.testing.expect(app.tree.getConst(btn).?.computed.opacity < 0.95);
+    _ = app.dispatchPointer(20, 16, 2);
+
+    // Hovering child text inside icon_btn bubbles hover + active to parent icon_btn
+    const H = struct {
+        var hover_fired: i64 = 0;
+        fn cb(cb_id: i64, _: i64, _: i64) callconv(.c) void {
+            if (cb_id == 202) hover_fired += 1;
+        }
+    };
+    app.callback = &H.cb;
+    _ = app.dispatchPointer(100, 16, 0);
+    app.ensureLayout();
+    try std.testing.expectEqual(@as(i64, 1), H.hover_fired);
+    try std.testing.expect(app.tree.getConst(icon_btn).?.hovered);
+    _ = app.dispatchPointer(100, 16, 1);
+    try std.testing.expect(app.tree.getConst(icon_btn).?.active);
+    _ = app.dispatchPointer(100, 16, 2);
+    try std.testing.expect(!app.tree.getConst(icon_btn).?.active);
+}

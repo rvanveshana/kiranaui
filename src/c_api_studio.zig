@@ -22,20 +22,10 @@ pub export fn kui_app_set_key_handler(raw: ?*anyopaque, cb_id: i64) callconv(.c)
     return 1;
 }
 
-pub export fn kui_app_on_key(raw: ?*anyopaque, cb_id: i64, unused: i64) callconv(.c) i64 {
-    _ = unused;
-    return kui_app_set_key_handler(raw, cb_id);
-}
-
 pub export fn kui_app_set_close_handler(raw: ?*anyopaque, cb_id: i64) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
     a.on_close_req_cb = cb_id;
     return 1;
-}
-
-pub export fn kui_app_on_close_request(raw: ?*anyopaque, cb_id: i64, unused: i64) callconv(.c) i64 {
-    _ = unused;
-    return kui_app_set_close_handler(raw, cb_id);
 }
 
 pub export fn kui_app_set_idle_ms(raw: ?*anyopaque, timeout_ms: i64) callconv(.c) i64 {
@@ -46,11 +36,6 @@ pub export fn kui_app_set_idle_ms(raw: ?*anyopaque, timeout_ms: i64) callconv(.c
         a.idle_wait_ms = @intCast(@min(timeout_ms, std.math.maxInt(u32)));
     }
     return 1;
-}
-
-pub export fn kui_app_set_idle_timeout(raw: ?*anyopaque, timeout_ms: i64, unused: i64) callconv(.c) i64 {
-    _ = unused;
-    return kui_app_set_idle_ms(raw, timeout_ms);
 }
 
 pub export fn kui_app_wakeup(raw: ?*anyopaque) callconv(.c) i64 {
@@ -84,9 +69,4 @@ pub export fn kui_app_get_dialog_result(raw: ?*anyopaque) callconv(.c) [*:0]cons
     const a = toApp(raw) orelse return "";
     if (a.dialog_result.items.len == 0) return "";
     return @ptrCast(a.dialog_result.items.ptr);
-}
-
-pub export fn kui_app_dialog_result(raw: ?*anyopaque, unused: i64) callconv(.c) [*:0]const u8 {
-    _ = unused;
-    return kui_app_get_dialog_result(raw);
 }

@@ -8,41 +8,6 @@
 from kirana.ffi import open as ffi_open
 from kirana.path import env_get
 
-def _has_lib_ext(s: str) -> bool:
-    low = s.lower()
-    return low.find(".dll") >= 0 or low.find(".so") >= 0 or low.find(".dylib") >= 0
-
-## Checks whether a constructor argument looks like a native shared library path.
-##
-## Used by `App.__init__` to distinguish legacy `(lib_path, title, ...)` invocations
-## from modern `(title, width, height, ...)` calls. Performs a case-insensitive
-## substring match for `.dll`, `.so`, or `.dylib` so versioned Unix filenames such as
-## `libkiranaui.so.1` also match; non-string values always return `false`.
-##
-## @param arg: Candidate constructor argument to inspect.
-## @returns `true` if `arg` is a `str` containing `.dll`, `.so`, or `.dylib`; else `false`.
-## @see kiranaui.App.__init__, open_kiranaui_library
-## @example Detecting Windows, Linux, and macOS library paths
-## ```kirana
-## from kiranaui.loader import is_library_path_arg
-##
-## is_library_path_arg("zig-out/bin/kiranaui.dll")    # true
-## is_library_path_arg("/usr/local/lib/libkiranaui.so.1")  # true
-## is_library_path_arg("libkiranaui.dylib")           # true
-## ```
-## @example Rejecting window titles and non-string values
-## ```kirana
-## from kiranaui.loader import is_library_path_arg
-##
-## is_library_path_arg("My Desktop App")  # false
-## is_library_path_arg(960)               # false
-## is_library_path_arg(none)              # false
-## ```
-def is_library_path_arg(arg) -> bool:
-    if type(arg) != "str":
-        return false
-    return _has_lib_ext(arg)
-
 ## Opens the native KiranaUI shared library via `kirana.ffi.open`.
 ##
 ## Resolution order:

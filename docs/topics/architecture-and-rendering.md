@@ -26,7 +26,7 @@ flowchart TD
 
 All communication between KiranaLang (or C, C++, Rust, Go, Python, or WASM callers) and the Zig engine crosses a flat, bounds-checked C99 ABI:
 - **`src/c_api.zig`**: App lifecycle, window actions, CSS variables, font loading, node CRUD (`kui_node_create`, `kui_node_destroy`, `kui_node_clear_destroy`), layout, rendering (`kui_app_render_rgba`, `kui_app_save_png`), and synthetic input dispatch.
-- **`src/c_api_media.zig`**: Raster image decoding (`stb_image`), raw RGBA buffer uploads (`kui_media_prepare` + `kui_media_upload_rgba`), and zoom/pan transforms.
+- **`src/c_api_media.zig`**: Raster image decoding (`stb_image`), stateless RGBA8 frame uploads (`kui_media_upload_frame`), and float zoom/pan transforms (`kui_media_set_view`).
 - **`src/c_api_studio.zig`**: Frameless drag regions, global key hooks, close-request hooks, idle timeout control, and native OS file/folder dialogs.
 
 Callbacks flow back from Zig through a single C trampoline (`CallbackFn(cb_id, ev_kind, arg)`) into `CallbackRegistry`, which queues and drains handlers safely inside `App.run()` (and synthetic dispatch methods) under the `app.on_error()` boundary.
@@ -61,7 +61,7 @@ flowchart LR
 
 Desktop tools spend most of their lifetime waiting for user input. KiranaUI avoids polling timers when nothing is animating:
 
-- **`App._sync_idle_wait()`**: Whenever `self._tick_handlers` is empty, KiranaUI calls `kui_app_set_idle_timeout(handle, -1, 0)` which sets `App.idle_wait_ms = 0xFFFFFFFF` (`INFINITE` OS wait).
+- **`App._sync_idle_wait()`**: Whenever `self._tick_handlers` is empty, KiranaUI calls `kui_app_set_idle_ms(handle, -1)` which sets `App.idle_wait_ms = 0xFFFFFFFF` (`INFINITE` OS wait).
 - **Waking from sleep:** Any OS input event, window resize, close request, or programmatic `app.wakeup()` wakes the wait instantaneously.
 - **Active tick hooks:** Registering an `app.on_tick(fn)` callback (for example, `Spinner`) switches the idle timeout to `33 ms` (~30 Hz). Removing the last hook via `app.off_tick(fn)` restores `INFINITE` sleep automatically.
 

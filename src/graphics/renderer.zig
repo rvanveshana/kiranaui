@@ -14,12 +14,6 @@ const widgets = @import("widgets.zig");
 const canvas = @import("canvas.zig");
 const media = @import("media.zig");
 
-pub fn renderTree(tree: *const Tree, fonts: *FontEngine, surf: *Surface) void {
-    const s = if (surf.scale > 0.1) surf.scale else 1.0;
-    const viewport = Rect{ .x = 0, .y = 0, .w = @as(f32, @floatFromInt(surf.width)) / s, .h = @as(f32, @floatFromInt(surf.height)) / s };
-    renderTreeRegion(tree, fonts, surf, viewport);
-}
-
 /// Repaints only `dirty_region` (logical coordinates) intersected with the viewport.
 /// Subtrees outside `dirty_region` are culled immediately in O(1), slashing 4K HiDPI CPU work.
 pub fn renderTreeRegion(tree: *const Tree, fonts: *FontEngine, surf: *Surface, dirty_region: Rect) void {

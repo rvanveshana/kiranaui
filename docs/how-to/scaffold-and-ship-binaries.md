@@ -80,11 +80,15 @@ Each generator converts names cleanly to `snake_case` filenames and `PascalCase`
 
 ## Bundle Window Icons, Fonts, and Static Assets
 
-Load runtime assets relative to your deployment folder using `app.set_icon()`, `app.load_font()`, and `Image(app, path)`:
+File Explorer/Desktop icons, Taskbar/window icons, and in-app headers are configured independently so apps have full control over branding:
+
+- **Windows `.exe` file icon (Explorer / Desktop / Shortcuts):** Set `"icon": "assets/icons/app.ico"` (or `.png`) inside `"build"` in `kirana.json` (or pass `--icon <path>` to `kirana build`).
+- **Taskbar & Alt+Tab window icon:** Call `app.set_icon(path)` with any `.ico`, `.png`, `.jpg`, `.bmp`, or `.gif` file (KiranaUI natively decodes both PNG-compressed and 32-bit BGRA `.ico` entries as well as standard raster formats).
+- **Custom in-app header logo:** Render any `app.image(...).load_image(path)` (including `.ico` or `.png`) or `Icon(app, ...)` inside your own header box.
 
 ```kirana
 with App("My Desktop App", 1140, 760, "dark") as app:
-    app.set_icon("assets/app_icon.png")
+    app.set_icon("assets/icons/app.ico")   # accepts .ico, .png, .jpg, .bmp, .gif
     app.load_font("Inter", "assets/fonts/Inter-Regular.ttf", false)
     app.load_font("Inter", "assets/fonts/Inter-Bold.ttf", true)
     app.set_default_font("Inter")

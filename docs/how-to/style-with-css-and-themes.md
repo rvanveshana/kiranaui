@@ -41,7 +41,9 @@ layout = Row(app, [
 
 ## Add Native Hover, Active, and Focus Styles
 
-Attach pseudo-state styles directly on any `Node` or `Element`. The renderer evaluates them natively during hit-testing and painting without round-tripping to KiranaLang callbacks:
+KiranaUI automatically provides subtle **default hover and press (`:active`) feedback** for every `app.button(...)` and clickable node (`on_click(...)`) when no custom `hover_style()` or `active_style()` is set — brightening the surface and accenting the border on hover, and dimming slightly on pointer press. Hover and press states also **bubble from child `<svg>` icons and `<text>` labels** up to the parent button, so clicking or hovering an icon inside a button triggers the parent's `on_hover` tooltip and visual press state automatically.
+
+To override those defaults on any `Node` or `Element`, attach custom pseudo-state styles directly. The renderer evaluates them natively during hit-testing and painting without round-tripping to KiranaLang callbacks:
 
 ```kirana
 tile = app.box("padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;")

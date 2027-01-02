@@ -7,6 +7,7 @@ const tree_mod = @import("tree.zig");
 const layout = @import("layout.zig");
 const events = @import("events.zig");
 const Surface = @import("../graphics/surface.zig").Surface;
+const Rect = @import("../graphics/surface.zig").Rect;
 const FontEngine = @import("../graphics/font.zig").FontEngine;
 const renderer = @import("../graphics/renderer.zig");
 const png = @import("../graphics/png.zig");
@@ -25,13 +26,15 @@ pub const App = struct {
     frameless: bool = false,
     last_pointer_x: i32 = 0,
     last_pointer_y: i32 = 0,
-    pending_media_node: tree_mod.NodeId = tree_mod.invalid_node,
-    pending_media_w: u32 = 0,
-    pending_media_h: u32 = 0,
+    key_modifiers: u8 = 0,
+    stop_propagation: bool = false,
     tree: tree_mod.Tree,
     fonts: FontEngine,
     css_vars: std.StringHashMapUnmanaged([]u8) = .empty,
     framebuffer: std.ArrayListUnmanaged(u8) = .empty,
+    fb_initialized: bool = false,
+    fb_is_bgra: bool = false,
+    last_paint_rect: Rect = .{},
     clipboard_buf: std.ArrayListUnmanaged(u8) = .empty,
     icon_rgba: std.ArrayListUnmanaged(u8) = .empty,
     icon_w: u32 = 0,
@@ -40,9 +43,12 @@ pub const App = struct {
     on_close_req_cb: i64 = 0,
     idle_wait_ms: u32 = 0xFFFFFFFF,
     dialog_result: std.ArrayListUnmanaged(u8) = .empty,
+    json_buf: std.ArrayListUnmanaged(u8) = .empty,
+    text_buf: std.ArrayListUnmanaged(u8) = .empty,
     callback: ?CallbackFn = null,
     window: ?platform.Window = null,
     needs_present: bool = true,
+    wakeup_pending: std.atomic.Value(bool) = .init(false),
 
     pub fn create(allocator: std.mem.Allocator, title: []const u8, width: u32, height: u32) !*App {
         const self = try allocator.create(App);
@@ -84,6 +90,8 @@ pub const App = struct {
         self.clipboard_buf.deinit(self.allocator);
         self.icon_rgba.deinit(self.allocator);
         self.dialog_result.deinit(self.allocator);
+        self.json_buf.deinit(self.allocator);
+        self.text_buf.deinit(self.allocator);
         self.allocator.free(self.title);
         self.allocator.destroy(self);
     }
@@ -133,20 +141,20 @@ pub const App = struct {
             errdefer self.allocator.free(v);
             try self.css_vars.put(self.allocator, k, v);
         }
-        self.tree.dirty = true;
+        self.tree.markAllStylesDirty();
         self.needs_present = true;
     }
 
     pub fn loadFont(self: *App, name: []const u8, path: []const u8, bold: bool) !void {
         _ = try self.fonts.loadFontFile(name, path, bold);
-        self.tree.dirty = true;
+        self.tree.invalidateFullRepaint();
         self.needs_present = true;
     }
 
     pub fn setDefaultFont(self: *App, name: []const u8) bool {
         const ok = self.fonts.setDefaultFont(name);
         if (ok) {
-            self.tree.dirty = true;
+            self.tree.invalidateFullRepaint();
             self.needs_present = true;
         }
         return ok;
@@ -155,7 +163,7 @@ pub const App = struct {
     pub fn addFallbackFont(self: *App, name: []const u8) bool {
         const ok = self.fonts.addFallbackFont(name);
         if (ok) {
-            self.tree.dirty = true;
+            self.tree.invalidateFullRepaint();
             self.needs_present = true;
         }
         return ok;
@@ -186,7 +194,7 @@ pub const App = struct {
         const clamped = std.math.clamp(@as(f32, @floatFromInt(percent)) / 100.0, 0.5, 3.0);
         if (clamped != self.ui_scale) {
             self.ui_scale = clamped;
-            self.tree.dirty = true;
+            self.tree.invalidateFullRepaint();
             self.needs_present = true;
         }
     }
@@ -199,8 +207,22 @@ pub const App = struct {
 
     pub fn renderFrameWithFormat(self: *App, is_bgra: bool) ![]const u8 {
         const needed = @as(usize, self.width) * @as(usize, self.height) * 4;
-        if (self.framebuffer.items.len != needed) try self.framebuffer.resize(self.allocator, needed);
-        self.ensureLayout();
+        var must_full = self.tree.full_repaint or !self.fb_initialized or self.fb_is_bgra != is_bgra;
+        if (self.framebuffer.items.len != needed) {
+            try self.framebuffer.resize(self.allocator, needed);
+            must_full = true;
+        }
+        if (self.tree.dirty or must_full) self.ensureLayout();
+        if (self.tree.full_repaint) must_full = true;
+
+        const viewport = Rect{ .x = 0, .y = 0, .w = self.logicalWidth(), .h = self.logicalHeight() };
+        const paint_rect: Rect = if (must_full)
+            viewport
+        else if (self.tree.dirty_rect) |dr|
+            Rect.intersect(viewport, dr)
+        else
+            .{};
+
         var surf = Surface{
             .width = self.width,
             .height = self.height,
@@ -208,7 +230,14 @@ pub const App = struct {
             .is_bgra = is_bgra,
             .rgba = self.framebuffer.items,
         };
-        renderer.renderTree(&self.tree, &self.fonts, &surf);
+        if (paint_rect.w > 0 and paint_rect.h > 0) {
+            renderer.renderTreeRegion(&self.tree, &self.fonts, &surf, paint_rect);
+        }
+        self.last_paint_rect = paint_rect;
+        self.tree.dirty_rect = null;
+        self.tree.full_repaint = false;
+        self.fb_initialized = true;
+        self.fb_is_bgra = is_bgra;
         self.needs_present = false;
         return self.framebuffer.items;
     }
@@ -275,7 +304,7 @@ pub const App = struct {
         self.height = win.height;
         self.dpi_scale = win.dpi_scale;
         self.window = win;
-        self.tree.dirty = true;
+        self.tree.invalidateFullRepaint();
         self.needs_present = true;
     }
 
@@ -299,6 +328,9 @@ pub const App = struct {
     pub fn step(self: *App) bool {
         if (self.window == null) return false;
         const win = &self.window.?;
+        if (self.wakeup_pending.swap(false, .acq_rel)) {
+            self.needs_present = true;
+        }
         var had_event = false;
         while (win.pollEvent()) |ev| {
             had_event = true;
@@ -309,25 +341,34 @@ pub const App = struct {
                 .pointer_up => |p| _ = self.dispatchPointer(@intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s), 2),
                 .pointer_right_up => |p| _ = events.dispatchContextMenu(self, @intFromFloat(@as(f32, @floatFromInt(p.x)) / s), @intFromFloat(@as(f32, @floatFromInt(p.y)) / s)),
                 .pointer_wheel => |w| self.dispatchWheel(@intFromFloat(@as(f32, @floatFromInt(w.x)) / s), @intFromFloat(@as(f32, @floatFromInt(w.y)) / s), w.delta),
-                .char_input => |cp| self.dispatchKey(cp),
-                .special_key => |sk| switch (sk) {
-                    .zoom_in => self.setUiScale(@as(i64, @intFromFloat(@round(self.ui_scale * 100.0))) + 10),
-                    .zoom_out => self.setUiScale(@as(i64, @intFromFloat(@round(self.ui_scale * 100.0))) - 10),
-                    .zoom_reset => self.setUiScale(100),
-                    else => self.dispatchSpecialKey(sk),
+                .char_input => |ci| {
+                    self.key_modifiers = ci.mods;
+                    self.dispatchKey(ci.codepoint);
+                },
+                .special_key => |sk_ev| {
+                    self.key_modifiers = sk_ev.mods;
+                    switch (sk_ev.key) {
+                        .zoom_in => self.setUiScale(@as(i64, @intFromFloat(@round(self.ui_scale * 100.0))) + 10),
+                        .zoom_out => self.setUiScale(@as(i64, @intFromFloat(@round(self.ui_scale * 100.0))) - 10),
+                        .zoom_reset => self.setUiScale(100),
+                        else => self.dispatchSpecialKey(sk_ev.key),
+                    }
                 },
                 .resized => |sz| {
                     self.width = sz.w;
                     self.height = sz.h;
-                    self.tree.dirty = true;
+                    self.tree.invalidateFullRepaint();
                     self.needs_present = true;
                 },
                 .dpi_changed => |new_scale| {
                     self.dpi_scale = new_scale;
-                    self.tree.dirty = true;
+                    self.tree.invalidateFullRepaint();
                     self.needs_present = true;
                 },
-                .paint_requested => self.needs_present = true,
+                .paint_requested => {
+                    self.tree.full_repaint = true;
+                    self.needs_present = true;
+                },
                 .close_requested => {
                     if (self.on_close_req_cb != 0) {
                         if (self.callback) |cb| cb(self.on_close_req_cb, 10, 0);
@@ -346,7 +387,15 @@ pub const App = struct {
         if (!win.is_open) return false;
         if (self.tree.dirty or self.needs_present) {
             const bgra = self.renderFrameWithFormat(true) catch return false;
-            win.presentBgra(bgra, self.width, self.height);
+            const pr = self.last_paint_rect;
+            if (pr.w > 0 and pr.h > 0) {
+                const sc = self.effectiveScale();
+                const px0: i32 = @intFromFloat(@floor(pr.x * sc));
+                const py0: i32 = @intFromFloat(@floor(pr.y * sc));
+                const px1: i32 = @intFromFloat(@ceil((pr.x + pr.w) * sc));
+                const py1: i32 = @intFromFloat(@ceil((pr.y + pr.h) * sc));
+                win.presentBgraRect(bgra, self.width, self.height, px0, py0, px1 - px0, py1 - py0);
+            }
         } else if (!had_event) {
             win.waitForEvents(self.idle_wait_ms);
         }

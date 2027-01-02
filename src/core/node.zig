@@ -8,8 +8,29 @@ const Color = @import("color.zig").Color;
 const Rect = @import("../graphics/surface.zig").Rect;
 const CursorKind = @import("../platform/platform.zig").CursorKind;
 
-pub const NodeId = u32;
+pub const NodeId = u64;
 pub const invalid_node: NodeId = 0;
+
+pub const slot_bits: u6 = 24;
+pub const slot_mask: u64 = (@as(u64, 1) << slot_bits) - 1;
+pub const gen_mask: u32 = 0x3FFFFF; // 22-bit generation -> total 46 bits (fits 48-bit VM signed ints)
+
+pub inline fn makeNodeId(slot_1based: usize, gen: u32) NodeId {
+    return (@as(u64, gen & gen_mask) << slot_bits) | (@as(u64, @intCast(slot_1based)) & slot_mask);
+}
+
+pub inline fn slotNumber(id: NodeId) usize {
+    return @intCast(id & slot_mask);
+}
+
+pub inline fn slotIndex(id: NodeId) usize {
+    const n = slotNumber(id);
+    return if (n == 0) 0 else n - 1;
+}
+
+pub inline fn nodeGeneration(id: NodeId) u32 {
+    return @intCast((id >> slot_bits) & gen_mask);
+}
 
 pub const NodeKind = enum(i64) {
     box = 0,
@@ -80,7 +101,9 @@ pub const StyleSlot = enum { base, hover, active, focus };
 
 pub const Node = struct {
     id: NodeId,
+    generation: u32 = 0,
     alive: bool = true,
+    style_dirty: bool = true,
     kind: NodeKind,
     parent: NodeId = invalid_node,
     children: std.ArrayListUnmanaged(NodeId) = .empty,
@@ -94,6 +117,7 @@ pub const Node = struct {
     focus_css: std.ArrayListUnmanaged(u8) = .empty,
     computed: Style = .{},
     rect: Rect = .{},
+    prev_rect: Rect = .{},
     hovered: bool = false,
     active: bool = false,
     focused: bool = false,
@@ -129,6 +153,7 @@ pub const Node = struct {
     pub fn reset(self: *Node, id: NodeId, kind: NodeKind) void {
         self.id = id;
         self.alive = true;
+        self.style_dirty = true;
         self.kind = kind;
         self.parent = invalid_node;
         self.children.clearRetainingCapacity();
@@ -143,6 +168,7 @@ pub const Node = struct {
         self.media_rgba.clearRetainingCapacity();
         self.computed = .{};
         self.rect = .{};
+        self.prev_rect = .{};
         self.hovered = false;
         self.active = false;
         self.focused = false;
@@ -204,8 +230,21 @@ pub const Node = struct {
         return @min(@max(self.sel_anchor, self.cursor_pos), self.text.items.len);
     }
 
+    /// Returns visual bounds expanded by any drop shadow so dirty-rect repaints never clip shadows.
+    pub fn visualBounds(self: *const Node) Rect {
+        const sh = self.computed.shadow;
+        if (sh.color.a == 0 or (sh.blur <= 0 and sh.offset_x == 0 and sh.offset_y == 0)) return self.rect;
+        const pad = sh.blur * 1.5 + 2.0;
+        const x1 = @min(self.rect.x, self.rect.x + sh.offset_x - pad);
+        const y1 = @min(self.rect.y, self.rect.y + sh.offset_y - pad);
+        const x2 = @max(self.rect.x + self.rect.w, self.rect.x + self.rect.w + sh.offset_x + pad);
+        const y2 = @max(self.rect.y + self.rect.h, self.rect.y + self.rect.h + sh.offset_y + pad);
+        return .{ .x = x1, .y = y1, .w = @max(0.0, x2 - x1), .h = @max(0.0, y2 - y1) };
+    }
+
     pub fn recomputeStyle(self: *Node, vars: ?VarLookup) void {
-        if (!self.alive) return;
+        if (!self.alive or !self.style_dirty) return;
+        self.style_dirty = false;
         var st = Style{};
         if (vars) |v| {
             if (v.get("--text")) |t| if (Color.parseCss(t)) |c| {

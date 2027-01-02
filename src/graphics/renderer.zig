@@ -1,6 +1,7 @@
-//! Scene Graph Renderer with normal flow pass + z-index sorted overlay pass
-//! (for Modals, Dropdowns, Tooltips, and Toasts).
+//! Scene Graph Renderer with dirty-rect partial repainting, normal flow pass, and
+//! dynamic z-index sorted overlay pass (for Modals, Dropdowns, Tooltips, and Toasts).
 
+const std = @import("std");
 const Color = @import("../core/color.zig").Color;
 const tree_mod = @import("../core/tree.zig");
 const Tree = tree_mod.Tree;
@@ -13,26 +14,31 @@ const widgets = @import("widgets.zig");
 const canvas = @import("canvas.zig");
 const media = @import("media.zig");
 
-pub fn renderTree(tree: *const Tree, fonts: *FontEngine, surf: *Surface) void {
+/// Repaints only `dirty_region` (logical coordinates) intersected with the viewport.
+/// Subtrees outside `dirty_region` are culled immediately in O(1), slashing 4K HiDPI CPU work.
+pub fn renderTreeRegion(tree: *const Tree, fonts: *FontEngine, surf: *Surface, dirty_region: Rect) void {
+    const s = if (surf.scale > 0.1) surf.scale else 1.0;
+    const viewport = Rect{ .x = 0, .y = 0, .w = @as(f32, @floatFromInt(surf.width)) / s, .h = @as(f32, @floatFromInt(surf.height)) / s };
+    const clip = Rect.intersect(viewport, dirty_region);
+    if (clip.w <= 0 or clip.h <= 0) return;
+
     const bg = if (tree.getConst(tree.root)) |r|
         (if (r.computed.background.a == 255) r.computed.background else Color.rgba(11, 15, 25, 255))
     else
         Color.rgba(11, 15, 25, 255);
-    surf.clear(bg);
+    surf.clearRect(bg, clip);
     if (tree.root == tree_mod.invalid_node) return;
-    const s = if (surf.scale > 0.1) surf.scale else 1.0;
-    const viewport = Rect{ .x = 0, .y = 0, .w = @as(f32, @floatFromInt(surf.width)) / s, .h = @as(f32, @floatFromInt(surf.height)) / s };
 
-    // Pass 1: normal z-index <= 0 scene tree
-    renderNode(tree, fonts, tree.root, surf, viewport, false);
+    // Pass 1: normal z-index <= 0 scene tree clipped to dirty region
+    renderNode(tree, fonts, tree.root, surf, clip, false);
 
-    // Pass 2: z-index > 0 floating overlays (Modals, Select popups, Toasts, Tooltips)
-    var overlays: [32]NodeId = undefined;
-    var ov_count: usize = 0;
-    tree.collectOverlays(tree.root, &overlays, &ov_count);
-    tree.sortOverlaysByZ(overlays[0..ov_count]);
-    for (overlays[0..ov_count]) |oid| {
-        renderNode(tree, fonts, oid, surf, viewport, true);
+    // Pass 2: dynamic z-index > 0 floating overlays (zero fixed cap)
+    var overlays: std.ArrayListUnmanaged(NodeId) = .empty;
+    defer overlays.deinit(tree.allocator);
+    tree.collectOverlaysDyn(tree.root, &overlays, tree.allocator);
+    tree.sortOverlaysByZ(overlays.items);
+    for (overlays.items) |oid| {
+        renderNode(tree, fonts, oid, surf, clip, true);
     }
 }
 
@@ -42,8 +48,10 @@ fn renderNode(tree: *const Tree, fonts: *FontEngine, id: NodeId, surf: *Surface,
     if (st.display == .none or st.opacity <= 0.0) return;
     if (!inside_overlay and st.z_index > 0) return;
 
+    const vis_bounds = node.visualBounds();
+    const vis_clip = Rect.intersect(clip, vis_bounds);
     const child_clip = Rect.intersect(clip, node.rect);
-    if (child_clip.w <= 0 or child_clip.h <= 0) return;
+    if (vis_clip.w <= 0 or vis_clip.h <= 0) return;
 
     switch (node.kind) {
         .checkbox => {

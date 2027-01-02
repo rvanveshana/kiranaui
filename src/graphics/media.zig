@@ -64,13 +64,17 @@ pub fn beginMediaDrag(curr: *Node, x: i32, y: i32) void {
 }
 
 pub fn handleMediaDrag(app: anytype, act: *Node, x: i32, y: i32, node_id: tree_mod.NodeId) void {
-    const dx = @as(f32, @floatFromInt(x - act.drag_start_x));
-    const dy = @as(f32, @floatFromInt(y - act.drag_start_y));
-    const scale_w = @max(120.0, act.rect.w * act.media_zoom * 0.5);
-    const scale_h = @max(120.0, act.rect.h * act.media_zoom * 0.5);
-    const lim = std.math.clamp((act.media_zoom - 1.0) / act.media_zoom * 100.0, 0.0, 95.0);
-    act.media_pan_x = std.math.clamp(act.drag_pan_x + (dx / scale_w) * 100.0, -lim, lim);
-    act.media_pan_y = std.math.clamp(act.drag_pan_y + (dy / scale_h) * 100.0, -lim, lim);
+    const dx = @as(f32, @floatFromInt(x -| act.drag_start_x));
+    const dy = @as(f32, @floatFromInt(y -| act.drag_start_y));
+    const z = std.math.clamp(act.media_zoom, 1.0, 8.0);
+    const scale_w = @max(120.0, act.rect.w * z * 0.5);
+    const scale_h = @max(120.0, act.rect.h * z * 0.5);
+    const lim = std.math.clamp((z - 1.0) / z * 100.0, 0.0, 95.0);
+    const next_x = act.drag_pan_x + (dx / scale_w) * 100.0;
+    const next_y = act.drag_pan_y + (dy / scale_h) * 100.0;
+    act.media_pan_x = if (std.math.isFinite(next_x)) std.math.clamp(next_x, -lim, lim) else 0.0;
+    act.media_pan_y = if (std.math.isFinite(next_y)) std.math.clamp(next_y, -lim, lim) else 0.0;
+    app.tree.markNodeVisualDirty(node_id);
     app.needs_present = true;
     app.fireEvent(act.on_change_cb, .change, node_id);
 }
@@ -90,6 +94,7 @@ pub fn tryMediaWheel(app: anytype, hit: tree_mod.NodeId, delta: i32) bool {
         img_node.media_pan_x = std.math.clamp(img_node.media_pan_x, -lim, lim);
         img_node.media_pan_y = std.math.clamp(img_node.media_pan_y, -lim, lim);
     }
+    app.tree.markNodeVisualDirty(hit);
     app.needs_present = true;
     app.fireEvent(img_node.on_change_cb, .change, hit);
     return true;
@@ -161,9 +166,9 @@ pub fn renderMediaNode(node: *const Node, surf: *Surface, clip: Rect) void {
     while (py < y1) : (py += 1) {
         const fy = @as(f32, @floatFromInt(py)) + 0.5;
         const v_pos = std.math.clamp((fy - p_rect.y) * inv_rh, 0.0, 1.0) * sh_f;
-        const sy0: usize = @intFromFloat(@floor(v_pos));
+        const sy0: usize = @min(sh_u - 1, @as(usize, @intFromFloat(@max(0.0, @floor(v_pos)))));
         const sy1: usize = @min(sh_u - 1, sy0 + 1);
-        const wy1: f32 = v_pos - @as(f32, @floatFromInt(sy0));
+        const wy1: f32 = std.math.clamp(v_pos - @as(f32, @floatFromInt(sy0)), 0.0, 1.0);
         const wy0: f32 = 1.0 - wy1;
         const row0 = sy0 * sw_u;
         const row1 = sy1 * sw_u;
@@ -179,9 +184,9 @@ pub fn renderMediaNode(node: *const Node, surf: *Surface, clip: Rect) void {
                 if (d > 0.5) continue;
             }
             const u_pos = std.math.clamp((fx - p_rect.x) * inv_rw, 0.0, 1.0) * sw_f;
-            const sx0: usize = @intFromFloat(@floor(u_pos));
+            const sx0: usize = @min(sw_u - 1, @as(usize, @intFromFloat(@max(0.0, @floor(u_pos)))));
             const sx1: usize = @min(sw_u - 1, sx0 + 1);
-            const wx1: f32 = u_pos - @as(f32, @floatFromInt(sx0));
+            const wx1: f32 = std.math.clamp(u_pos - @as(f32, @floatFromInt(sx0)), 0.0, 1.0);
             const wx0: f32 = 1.0 - wx1;
             const w00 = wx0 * wy0;
             const w10 = wx1 * wy0;
@@ -191,10 +196,14 @@ pub fn renderMediaNode(node: *const Node, surf: *Surface, clip: Rect) void {
             const o10 = (row0 + sx1) * 4;
             const o01 = (row1 + sx0) * 4;
             const o11 = (row1 + sx1) * 4;
-            const cr: u8 = @intFromFloat(@as(f32, @floatFromInt(pixels[o00])) * w00 + @as(f32, @floatFromInt(pixels[o10])) * w10 + @as(f32, @floatFromInt(pixels[o01])) * w01 + @as(f32, @floatFromInt(pixels[o11])) * w11);
-            const cg: u8 = @intFromFloat(@as(f32, @floatFromInt(pixels[o00 + 1])) * w00 + @as(f32, @floatFromInt(pixels[o10 + 1])) * w10 + @as(f32, @floatFromInt(pixels[o01 + 1])) * w01 + @as(f32, @floatFromInt(pixels[o11 + 1])) * w11);
-            const cb: u8 = @intFromFloat(@as(f32, @floatFromInt(pixels[o00 + 2])) * w00 + @as(f32, @floatFromInt(pixels[o10 + 2])) * w10 + @as(f32, @floatFromInt(pixels[o01 + 2])) * w01 + @as(f32, @floatFromInt(pixels[o11 + 2])) * w11);
-            const ca: u8 = @intFromFloat(@as(f32, @floatFromInt(pixels[o00 + 3])) * w00 + @as(f32, @floatFromInt(pixels[o10 + 3])) * w10 + @as(f32, @floatFromInt(pixels[o01 + 3])) * w01 + @as(f32, @floatFromInt(pixels[o11 + 3])) * w11);
+            const fr = @as(f32, @floatFromInt(pixels[o00])) * w00 + @as(f32, @floatFromInt(pixels[o10])) * w10 + @as(f32, @floatFromInt(pixels[o01])) * w01 + @as(f32, @floatFromInt(pixels[o11])) * w11;
+            const fg = @as(f32, @floatFromInt(pixels[o00 + 1])) * w00 + @as(f32, @floatFromInt(pixels[o10 + 1])) * w10 + @as(f32, @floatFromInt(pixels[o01 + 1])) * w01 + @as(f32, @floatFromInt(pixels[o11 + 1])) * w11;
+            const fb = @as(f32, @floatFromInt(pixels[o00 + 2])) * w00 + @as(f32, @floatFromInt(pixels[o10 + 2])) * w10 + @as(f32, @floatFromInt(pixels[o01 + 2])) * w01 + @as(f32, @floatFromInt(pixels[o11 + 2])) * w11;
+            const fa = @as(f32, @floatFromInt(pixels[o00 + 3])) * w00 + @as(f32, @floatFromInt(pixels[o10 + 3])) * w10 + @as(f32, @floatFromInt(pixels[o01 + 3])) * w01 + @as(f32, @floatFromInt(pixels[o11 + 3])) * w11;
+            const cr: u8 = @intFromFloat(std.math.clamp(fr, 0.0, 255.0));
+            const cg: u8 = @intFromFloat(std.math.clamp(fg, 0.0, 255.0));
+            const cb: u8 = @intFromFloat(std.math.clamp(fb, 0.0, 255.0));
+            const ca: u8 = @intFromFloat(std.math.clamp(fa, 0.0, 255.0));
             surf.blendPixel(px, py, Color.rgba(cr, cg, cb, ca).withOpacity(st.opacity));
         }
     }

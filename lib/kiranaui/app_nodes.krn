@@ -5,7 +5,7 @@
 ## offscreen rasterization, JSON tree dumps, and headless input helpers organized in
 ## a dedicated module.
 
-from kirana.ffi import call_ptr_cstr_i64, call_ptr_i64, call_ptr_i64_i64
+from kirana.ffi import call_ptr_cstr_i64, call_ptr_i64, call_ptr_i64_1
 from kirana.ffi import call_ptr_i64_i64_i64, call_ptr_i64_cstr_ret, call_ptr_buf_i64
 from kirana.buffers import bytes_alloc
 from kiranaui.node import Node
@@ -35,7 +35,7 @@ from kiranaui.node import Node
 ## ```
 class AppBase:
     def _create(kind: int, css: str = "") -> Node:
-        nid = call_ptr_i64_i64(self.lib, "kui_node_create", self.handle, kind, 0)
+        nid = call_ptr_i64_1(self.lib, "kui_node_create", self.handle, kind)
         n = Node(self, nid)
         if css != "":
             n.style(css)
@@ -360,7 +360,7 @@ class AppBase:
     ## ```
     def mount(root_node):
         target = root_node.node() if type(root_node) != "Node" else root_node
-        call_ptr_i64_i64(self.lib, "kui_app_mount", self.handle, target.id, 0)
+        call_ptr_i64_1(self.lib, "kui_app_mount", self.handle, target.id)
         if type(root_node) != "Node":
             root_node.mount_lifecycle()
         return self
@@ -541,7 +541,7 @@ class AppBase:
     ## app.dispatch_key(0x0C95)  # 'ಕ'
     ## ```
     def dispatch_key(codepoint: int):
-        call_ptr_i64_i64(self.lib, "kui_app_dispatch_key", self.handle, codepoint, 0)
+        call_ptr_i64_1(self.lib, "kui_app_dispatch_key", self.handle, codepoint)
         self.registry.dispatch_all()
         return self
 
@@ -567,7 +567,7 @@ class AppBase:
     ## app.dispatch_special_key(KEY_TAB).dispatch_special_key(KEY_ESCAPE)
     ## ```
     def dispatch_special_key(key_code: int):
-        call_ptr_i64_i64(self.lib, "kui_app_dispatch_special_key", self.handle, key_code, 0)
+        call_ptr_i64_1(self.lib, "kui_app_dispatch_special_key", self.handle, key_code)
         self.registry.dispatch_all()
         return self
 

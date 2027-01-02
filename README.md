@@ -19,7 +19,7 @@ Build the native engine, run the test suites, or launch the modular Studio showc
 zig build -Doptimize=ReleaseSafe
 zig build test --summary all
 
-# 2. Run all 8 KiranaLang UI, reactive, chart, media, lifecycle & scaffolder suites
+# 2. Run all 9 KiranaLang UI, reactive, chart, media, lifecycle, scalability & scaffolder suites
 kirana test
 
 # 3. Launch KiranaUI Studio or compile a standalone native executable
@@ -70,6 +70,7 @@ Hands-on walkthroughs building complete native desktop apps step by step:
 
 | Tutorial | What You Build |
 | :--- | :--- |
+| [0. Start From Zero](docs/tutorials/00-start-from-zero.md) | Complete beginner guide: UI trees, Flexbox & Grid visual diagrams, Signals, keyed `For()` lists & shortcuts |
 | [1. Build Your First Desktop App](docs/tutorials/01-first-desktop-app.md) | Scaffold with `kiranaui new`, wire a reactive counter & settings form, run natively and headlessly |
 | [2. Build an Interactive Dashboard](docs/tutorials/02-interactive-dashboard.md) | Multi-page Studio shell with persistent `Store`, `WindowHeader`, `PageRouter`, charts & Dark/Light themes |
 | [3. Media Studio & VirtualGrid](docs/tutorials/03-media-and-virtual-grid.md) | 12,000-item `VirtualGrid`, synchronized `ImageViewport` zoom/pan, `ColorPicker` & `CommandPalette` |
@@ -94,7 +95,8 @@ Deep dives into how KiranaUI works under the hood:
 
 | Topic | Topics Covered |
 | :--- | :--- |
-| [Architecture & Rendering Pipeline](docs/topics/architecture-and-rendering.md) | Pure-Zig SDF/TrueType compositor, flat C99 ABI, HiDPI scaling, two-pass z-index renderer & 0.0% idle CPU |
+| [Architecture & Rendering Pipeline](docs/topics/architecture-and-rendering.md) | Pure-Zig SDF/TrueType compositor, flat C99 ABI, HiDPI scaling, dirty-rect partial repainting & 0.0% idle CPU |
+| [Performance & Scaling Architecture](docs/topics/performance-and-scaling.md) | Dirty-rect partial blitting, per-node CSS caching, generational `NodeId`s, keyed `For()`, zero caps & 8 MB LRU glyph atlas |
 | [Reactivity Internals](docs/topics/reactivity-internals.md) | Scoped `ReactiveRoot`, dynamic re-tracking, batched flushing, cycle guard & deterministic subtree disposal |
 
 ### Reference & API Reference
@@ -121,7 +123,7 @@ kiranaui/
 │   └── kiranaui/               # Reactive runtime, Element lifecycle, 40+ widgets, charts, TestDriver & scaffolder
 ├── cli/main.krn                # Thin CLI entrypoint (`new`, `generate` / `g`)
 ├── docs/                       # Structured tutorials, how-to guides, topic guides & references
-├── tests/                      # Zig engine tests + 8 KiranaLang headless UI/reactive/scaffolder suites
+├── tests/                      # Zig engine tests + 9 KiranaLang headless UI/reactive/scalability/scaffolder suites
 └── examples/                   # studio_app, task_studio, and counter runnable apps
 ```
 

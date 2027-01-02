@@ -172,7 +172,15 @@ fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f3
 
     const final_w = clampDim(if (is_root) (st.width orelse w) else w, st.min_width, st.max_width);
     const final_h = clampDim(if (is_root) (st.height orelse h) else h, st.min_height, st.max_height);
-    node.rect = .{ .x = x, .y = y, .w = final_w, .h = final_h };
+    const new_rect = @import("../graphics/surface.zig").Rect{ .x = x, .y = y, .w = final_w, .h = final_h };
+    if (!new_rect.eqlApprox(node.prev_rect)) {
+        tree.markVisualDirty(node.prev_rect);
+        node.rect = new_rect;
+        tree.markVisualDirty(node.visualBounds());
+        node.prev_rect = new_rect;
+    } else {
+        node.rect = new_rect;
+    }
 
     const child_count = node.children.items.len;
     if (child_count == 0) {
@@ -268,14 +276,28 @@ fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f3
     var total_main: f32 = 0;
     var total_grow: f32 = 0;
     var total_flex_shrink: f32 = 0;
-    var base_w: [128]f32 = undefined;
-    var base_h: [128]f32 = undefined;
+    var stack_bw: [128]f32 = undefined;
+    var stack_bh: [128]f32 = undefined;
+    var heap_bw: ?[]f32 = null;
+    var heap_bh: ?[]f32 = null;
+    defer if (heap_bw) |buf| tree.allocator.free(buf);
+    defer if (heap_bh) |buf| tree.allocator.free(buf);
+    const base_w: []f32 = if (child_ids.len <= stack_bw.len) stack_bw[0..child_ids.len] else blk: {
+        const b = tree.allocator.alloc(f32, child_ids.len) catch break :blk stack_bw[0..];
+        heap_bw = b;
+        break :blk b;
+    };
+    const base_h: []f32 = if (child_ids.len <= stack_bh.len) stack_bh[0..child_ids.len] else blk: {
+        const b = tree.allocator.alloc(f32, child_ids.len) catch break :blk stack_bh[0..];
+        heap_bh = b;
+        break :blk b;
+    };
 
     for (child_ids, 0..) |cid, i| {
         const c = tree.getConst(cid) orelse continue;
         if (c.computed.display == .none or c.computed.position == .absolute) continue;
         const sz = intrinsicSize(tree, fonts, cid, inner_w, inner_h);
-        if (i < 128) {
+        if (i < base_w.len) {
             base_w[i] = sz.w;
             base_h[i] = sz.h;
         }
@@ -321,8 +343,8 @@ fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f3
         const c = tree.getConst(cid) orelse continue;
         if (c.computed.display == .none or c.computed.position == .absolute) continue;
         const cst = c.computed;
-        var cw = if (i < 128) base_w[i] else intrinsicSize(tree, fonts, cid, inner_w, inner_h).w;
-        var ch = if (i < 128) base_h[i] else intrinsicSize(tree, fonts, cid, inner_w, inner_h).h;
+        var cw = if (i < base_w.len) base_w[i] else intrinsicSize(tree, fonts, cid, inner_w, inner_h).w;
+        var ch = if (i < base_h.len) base_h[i] else intrinsicSize(tree, fonts, cid, inner_w, inner_h).h;
 
         if (total_grow > 0 and cst.flex_grow > 0 and !is_scroll) {
             if (free_space > 0) {
@@ -343,7 +365,7 @@ fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f3
         };
 
         if (is_row) {
-            if (cw + 1.0 < (if (i < 128) base_w[i] else cw) and cst.height == null and cst.height_pct == null) {
+            if (cw + 1.0 < (if (i < base_w.len) base_w[i] else cw) and cst.height == null and cst.height_pct == null) {
                 ch = intrinsicSize(tree, fonts, cid, cw, inner_h).h;
             }
             const avail_cross = @max(0.0, inner_h - cst.margin.top - cst.margin.bottom);

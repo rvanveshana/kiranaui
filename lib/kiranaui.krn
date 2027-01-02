@@ -8,12 +8,12 @@
 
 from kirana.ffi import close, ptr_release, callback_trampoline, CallbackRegistry
 from kirana.ffi import call_cstr_0, call_ptr_cstr_i64, call_ptr_cstr_i64_i64, call_void_ptr
-from kirana.ffi import call_ptr_i64, call_ptr_cb, call_ptr_i64_i64
-from kirana.ffi import call_ptr_cstr_cstr_i64, call_ptr_i64_cstr_ret
+from kirana.ffi import call_ptr_i64, call_ptr_i64_1, call_ptr_cb
+from kirana.ffi import call_ptr_cstr_cstr_i64, call_ptr_cstr_ret
 from kiranaui.app_nodes import AppBase
 from kiranaui.reactive import create_root
 from kiranaui.theme import apply_theme, apply_custom_theme
-from kiranaui.loader import open_kiranaui_library, is_library_path_arg
+from kiranaui.loader import open_kiranaui_library
 
 NODE_BOX = 0
 NODE_TEXT = 1
@@ -52,6 +52,26 @@ KEY_TAB = 6
 KEY_ENTER = 7
 KEY_ESCAPE = 8
 KEY_BACKSPACE = 9
+KEY_UP = 10
+KEY_DOWN = 11
+KEY_F1 = 23
+KEY_F2 = 24
+KEY_F3 = 25
+KEY_F4 = 26
+KEY_F5 = 27
+KEY_F6 = 28
+KEY_F7 = 29
+KEY_F8 = 30
+KEY_F9 = 31
+KEY_F10 = 32
+KEY_F11 = 33
+KEY_F12 = 34
+
+MOD_NONE = 0
+MOD_CTRL = 1
+MOD_SHIFT = 2
+MOD_ALT = 4
+MOD_SUPER = 8
 
 ## Root desktop application controller managing the native window, reactive graph, themes, and fonts.
 ##
@@ -81,21 +101,17 @@ KEY_BACKSPACE = 9
 class App(AppBase):
     ## Creates a native KiranaUI app handle, reactive root, callback bridge, and initial theme.
     ##
-    ## Supports two positional forms detected via `is_library_path_arg(title_or_lib)`:
-    ## - Modern: `App(title, width=960, height=640, theme="dark", lib_path="")`
-    ## - Legacy: `App(lib_path, title="KiranaUI", width=960, height=640, theme="dark")`
-    ##
     ## Registers the native FFI callback trampoline and applies the requested theme preset.
     ## Always release native resources with `with App(...) as app:` or `app.destroy()`.
     ##
-    ## @param title_or_lib: Window title string, or explicit library path (`.dll`/`.so`/`.dylib`).
-    ## @param a2: Window width (default `960`), or window title in legacy library-first form.
-    ## @param a3: Window height (default `640`), or window width in legacy form.
-    ## @param a4: Theme preset (`"dark"`, `"light"`, `"studio"`, `"emerald"`), or height in legacy form.
-    ## @param a5: Explicit library path override, or theme preset in legacy form.
+    ## @param title: Window title string.
+    ## @param width: Window width in logical pixels (default `960`).
+    ## @param height: Window height in logical pixels (default `640`).
+    ## @param theme: Theme preset (`"dark"`, `"light"`, `"studio"`, `"emerald"`, default `"dark"`).
+    ## @param lib_path: Optional explicit native library path override (default `""`).
     ## @raises str: If `open_kiranaui_library()` cannot locate or open the native library.
-    ## @see destroy, kiranaui.loader.open_kiranaui_library, kiranaui.loader.is_library_path_arg
-    ## @example Modern constructor with defaults and custom dimensions
+    ## @see destroy, kiranaui.loader.open_kiranaui_library
+    ## @example Creating windows with defaults and custom dimensions
     ## ```kirana
     ## from kiranaui import App
     ##
@@ -104,30 +120,7 @@ class App(AppBase):
     ## with App("Studio", 1280, 720, "studio") as app2:
     ##     pass
     ## ```
-    ## @example Legacy library-first constructor form
-    ## ```kirana
-    ## from kiranaui import App
-    ##
-    ## with App("zig-out/bin/kiranaui.dll", "Legacy App", 800, 600, "emerald") as app:
-    ##     pass
-    ## ```
-    def __init__(title_or_lib: str, a2 = none, a3 = none, a4 = none, a5 = none):
-        lib_path = ""
-        title = title_or_lib
-        width = 960
-        height = 640
-        theme = "dark"
-        if is_library_path_arg(title_or_lib):
-            lib_path = title_or_lib
-            title = str(a2) if a2 is not none else "KiranaUI"
-            width = int(a3) if a3 is not none else 960
-            height = int(a4) if a4 is not none else 640
-            theme = str(a5) if a5 is not none else "dark"
-        else:
-            width = int(a2) if a2 is not none else 960
-            height = int(a3) if a3 is not none else 640
-            theme = str(a4) if a4 is not none else "dark"
-            lib_path = str(a5) if a5 is not none else ""
+    def __init__(title: str, width: int = 960, height: int = 640, theme: str = "dark", lib_path: str = ""):
         self.lib = open_kiranaui_library(lib_path)
         self.handle = call_ptr_cstr_i64_i64(self.lib, "kui_app_create", title, width, height)
         self.width = width
@@ -138,6 +131,9 @@ class App(AppBase):
         self._tick_handlers = []
         self._error_handler = none
         self._close_handler = none
+        self._close_cb_id = 0
+        self._global_key_cb_id = 0
+        self._destroyed = false
         call_ptr_cb(self.lib, "kui_app_set_callback", self.handle, self.trampoline, 0)
         apply_theme(self, theme)
 
@@ -175,7 +171,7 @@ class App(AppBase):
 
     def _sync_idle_wait():
         timeout_ms = 33 if self._tick_handlers.length() > 0 else -1
-        call_ptr_i64_i64(self.lib, "kui_app_set_idle_timeout", self.handle, timeout_ms, 0)
+        call_ptr_i64_1(self.lib, "kui_app_set_idle_ms", self.handle, timeout_ms)
 
     ## Enters a `with App(...) as app:` block, returning this `App` instance.
     ##
@@ -434,7 +430,7 @@ class App(AppBase):
     ## app.set_ui_scale(100)
     ## ```
     def set_ui_scale(percent: int):
-        call_ptr_i64_i64(self.lib, "kui_app_set_scale", self.handle, percent, 0)
+        call_ptr_i64_1(self.lib, "kui_app_set_scale", self.handle, percent)
         return self
 
     ## Returns the current global UI scaling percentage.
@@ -470,7 +466,7 @@ class App(AppBase):
     ## app.set_frameless(false)
     ## ```
     def set_frameless(enabled: bool = true):
-        call_ptr_i64_i64(self.lib, "kui_app_set_frameless", self.handle, 1 if enabled else 0, 0)
+        call_ptr_i64_1(self.lib, "kui_app_set_frameless", self.handle, 1 if enabled else 0)
         return self
 
     ## Minimizes the native OS window (`kui_window_action` action `1`).
@@ -486,7 +482,7 @@ class App(AppBase):
     ## app.minimize()
     ## ```
     def minimize():
-        call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 1, 0)
+        call_ptr_i64_1(self.lib, "kui_window_action", self.handle, 1)
         return self
 
     ## Toggles the native OS window between maximized and restored states (action `2`).
@@ -503,7 +499,7 @@ class App(AppBase):
     ## maximized = app.is_maximized()
     ## ```
     def toggle_maximize():
-        call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 2, 0)
+        call_ptr_i64_1(self.lib, "kui_window_action", self.handle, 2)
         return self
 
     ## Requests closing the window, running any `on_close_request` interceptor first.
@@ -526,7 +522,7 @@ class App(AppBase):
         if self._close_handler != none:
             self._close_handler()
             return self
-        call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 3, 0)
+        call_ptr_i64_1(self.lib, "kui_window_action", self.handle, 3)
         return self
 
     ## Immediately closes the native OS window, bypassing any `on_close_request` handler.
@@ -544,7 +540,7 @@ class App(AppBase):
     ## app.force_close()
     ## ```
     def force_close():
-        call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 3, 0)
+        call_ptr_i64_1(self.lib, "kui_window_action", self.handle, 3)
         return self
 
     ## Registers a zero-argument interceptor for OS and `close_window()` close requests.
@@ -567,8 +563,11 @@ class App(AppBase):
     ## ```
     def on_close_request(handler):
         self._close_handler = handler
+        if self._close_cb_id != 0 and self.registry.handlers.contains(self._close_cb_id):
+            self.registry.handlers.remove(self._close_cb_id)
         cid = self.registry.register(lambda ev_kind, arg: handler())
-        call_ptr_i64_i64(self.lib, "kui_app_on_close_request", self.handle, cid, 0)
+        self._close_cb_id = cid
+        call_ptr_i64_1(self.lib, "kui_app_set_close_handler", self.handle, cid)
         return self
 
     ## Reports whether the native OS window is currently maximized (`kui_window_action` `4`).
@@ -584,7 +583,7 @@ class App(AppBase):
     ## is_max = app.is_maximized()
     ## ```
     def is_maximized() -> bool:
-        return call_ptr_i64_i64(self.lib, "kui_window_action", self.handle, 4, 0) == 1
+        return call_ptr_i64_1(self.lib, "kui_window_action", self.handle, 4) == 1
 
     ## Returns the latest known pointer X coordinate within the window in logical pixels.
     ##
@@ -723,8 +722,41 @@ class App(AppBase):
     ## app.on_global_key(lambda code: print("Key:", code))
     ## ```
     def on_global_key(handler):
+        if self._global_key_cb_id != 0 and self.registry.handlers.contains(self._global_key_cb_id):
+            self.registry.handlers.remove(self._global_key_cb_id)
         cid = self.registry.register(lambda ev_kind, key_code: handler(key_code))
-        call_ptr_i64_i64(self.lib, "kui_app_on_key", self.handle, cid, 0)
+        self._global_key_cb_id = cid
+        call_ptr_i64_1(self.lib, "kui_app_set_key_handler", self.handle, cid)
+        return self
+
+    ## Returns the active keyboard modifier bitmask (`MOD_CTRL | MOD_SHIFT | MOD_ALT | MOD_SUPER`).
+    ##
+    ## Query inside `on_global_key` or click handlers to distinguish `Ctrl+Shift+Z` from `Ctrl+Z`
+    ## or detect `Alt`-modified clicks.
+    ##
+    ## @returns Bitmask integer combining `MOD_CTRL` (1), `MOD_SHIFT` (2), `MOD_ALT` (4), `MOD_SUPER` (8).
+    ## @see on_global_key, stop_propagation
+    ## @example Checking whether Ctrl and Shift are both held
+    ## ```kirana
+    ## mods = app.key_modifiers()
+    ## is_ctrl_shift = (mods & 3) == 3
+    ## ```
+    def key_modifiers() -> int:
+        return call_ptr_i64(self.lib, "kui_app_key_modifiers", self.handle)
+
+    ## Stops the current click event from bubbling up to ancestor nodes.
+    ##
+    ## Call inside a child node's `on_click` handler when a parent container also listens
+    ## to `on_click` (for example, a delete button inside a selectable list card).
+    ##
+    ## @returns This `App` instance for method chaining.
+    ## @see kiranaui.node.Node.on_click
+    ## @example Preventing a card-delete button from also selecting the parent card
+    ## ```kirana
+    ## del_btn.on_click(lambda ev, nid: (app.stop_propagation(), remove_item()))
+    ## ```
+    def stop_propagation():
+        call_ptr_i64(self.lib, "kui_app_stop_propagation", self.handle)
         return self
 
     ## Opens a native OS folder picker dialog synchronously and returns the selected path.
@@ -746,7 +778,7 @@ class App(AppBase):
         n = call_ptr_cstr_i64(self.lib, "kui_app_pick_folder", self.handle, title)
         if n <= 0:
             return ""
-        return call_ptr_i64_cstr_ret(self.lib, "kui_app_dialog_result", self.handle, 0)
+        return call_ptr_cstr_ret(self.lib, "kui_app_get_dialog_result", self.handle)
 
     ## Opens a native OS file picker dialog synchronously and returns the selected path.
     ##
@@ -768,7 +800,7 @@ class App(AppBase):
         n = call_ptr_cstr_i64(self.lib, "kui_app_pick_file", self.handle, title)
         if n <= 0:
             return ""
-        return call_ptr_i64_cstr_ret(self.lib, "kui_app_dialog_result", self.handle, 0)
+        return call_ptr_cstr_ret(self.lib, "kui_app_get_dialog_result", self.handle)
 
     ## Applies partial CSS custom property overrides on top of the active theme.
     ##
@@ -904,6 +936,9 @@ class App(AppBase):
     ##     app.mount(app.text("Managed"))
     ## ```
     def destroy():
+        if self._destroyed:
+            return
+        self._destroyed = true
         self.reactive.dispose()
         call_void_ptr(self.lib, "kui_app_destroy", self.handle)
         ptr_release(self.handle)

@@ -55,12 +55,11 @@ Legacy form (auto-detected when `title_or_lib` ends with or contains `.dll`/`.so
 | **Rendering & QA (`AppBase`)** | `layout() -> App`, `render_rgba() -> bytes`, `save_png(path: str) -> bool` | Runs layout, renders offscreen RGBA8 buffer, or writes PNG. |
 | | `dump_tree_json() -> str`, `find_by_test_id(tid: str) -> Node \| none`, `live_node_count() -> int` | Semantic scene inspection and leak counters. |
 | | `pointer_x() -> int`, `pointer_y() -> int` | Latest logical pointer coordinates. |
-| | `on_global_key(handler) -> App` | Window-wide key listener `handler(key_code)`. |
+| | `on_global_key(handler) -> App`, `key_modifiers() -> int`, `stop_propagation() -> App` | Window-wide key listener, active modifier bitmask (`MOD_*`), and click bubble stopper. |
 | | `dispatch_pointer(x, y, action) -> int`, `dispatch_wheel(x, y, delta) -> App`, `dispatch_key(codepoint) -> App`, `dispatch_special_key(key_code) -> App`, `click_node(node) -> App`, `press_enter() -> App` | Synthetic input dispatch for headless testing. |
 
 ### Loader Utilities (`kiranaui.loader`)
 
-- `is_library_path_arg(arg) -> bool`: Returns `true` if `arg` is a string containing `.dll`, `.so`, or `.dylib`.
 - `open_kiranaui_library(explicit_path: str = "") -> int`: Opens the native library via `explicit_path` -> `KIRANAUI_LIB` -> `kirana.ffi.open("kiranaui")`; raises `str` on failure.
 
 ## `Node` (`kiranaui.node`)
@@ -72,7 +71,7 @@ Fluent wrapper around a native Zig node ID with deterministic cleanup (`release_
 | **Content & Media** | `text(value: str)`, `get_text() -> str`, `placeholder(value: str)`, `svg(xml: str)`, `load_image(path: str) -> bool`, `upload_frame(rgba_buf, width: int, height: int) -> bool`, `set_media_transform(zoom_pct: int, pan_x: int = 0, pan_y: int = 0)`, `get_media_zoom() -> int`, `get_media_pan_x() -> int`, `get_media_pan_y() -> int` |
 | **Styling & State** | `style(css: str)`, `hover_style(css: str)`, `active_style(css: str)`, `focus_style(css: str)`, `set_value(val: int)`, `get_value() -> int`, `set_range(min_val: int, max_val: int)`, `flags(disabled: bool = false, password: bool = false)`, `test_id(tid: str)`, `drag_region(enabled: bool = true)` |
 | **Tree & Lifecycle** | `add(child)`, `remove(child)`, `clear()`, `clear_destroy()`, `destroy()`, `on_dispose(fn)`, `release_handles()` |
-| **Events** | `on_click(handler)`, `on_hover(handler)`, `on_change(handler)`, `on_submit(handler)`, `on_context_menu(handler)` — callbacks receive `(ev_kind, node_id)` |
+| **Events** | `on_click(handler)`, `on_hover(handler)`, `on_change(handler)`, `on_submit(handler)`, `on_focus(handler)`, `on_blur(handler)`, `on_context_menu(handler)` — callbacks receive `(ev_kind, node_id)` |
 | **Text Actions** | `cut()`, `copy()`, `paste()`, `select_all()`, `clear_text()` |
 | **Layout & Scroll** | `x() -> int`, `y() -> int`, `w() -> int`, `h() -> int`, `set_scroll(y: int)`, `get_scroll() -> int` |
 

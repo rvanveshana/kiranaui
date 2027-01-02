@@ -1,9 +1,11 @@
-//! Retained scene graph (`Tree`) with node slot recycling, z-index aware hit-testing,
-//! window drag-region queries, scroll containers, and focus traversal.
+//! Retained scene graph (`Tree`) with generational node slot recycling, per-node style dirtying,
+//! dirty-rect damage tracking, dynamic z-index overlay sorting, window drag-region queries,
+//! scroll containers, and focus traversal.
 
 const std = @import("std");
 const style_mod = @import("style.zig");
 const VarLookup = style_mod.VarLookup;
+const Rect = @import("../graphics/surface.zig").Rect;
 pub const node_mod = @import("node.zig");
 pub const NodeId = node_mod.NodeId;
 pub const invalid_node = node_mod.invalid_node;
@@ -11,16 +13,22 @@ pub const NodeKind = node_mod.NodeKind;
 pub const EventKind = node_mod.EventKind;
 pub const StyleSlot = node_mod.StyleSlot;
 pub const Node = node_mod.Node;
+pub const makeNodeId = node_mod.makeNodeId;
+pub const slotNumber = node_mod.slotNumber;
+pub const slotIndex = node_mod.slotIndex;
+pub const nodeGeneration = node_mod.nodeGeneration;
 
 pub const Tree = struct {
     allocator: std.mem.Allocator,
     nodes: std.ArrayListUnmanaged(Node) = .empty,
-    free_ids: std.ArrayListUnmanaged(NodeId) = .empty,
+    free_slots: std.ArrayListUnmanaged(u32) = .empty,
     root: NodeId = invalid_node,
     hovered_node: NodeId = invalid_node,
     active_node: NodeId = invalid_node,
     focused_node: NodeId = invalid_node,
     dirty: bool = true,
+    dirty_rect: ?Rect = null,
+    full_repaint: bool = true,
 
     pub fn init(allocator: std.mem.Allocator) Tree {
         return .{ .allocator = allocator };
@@ -29,31 +37,71 @@ pub const Tree = struct {
     pub fn deinit(self: *Tree) void {
         for (self.nodes.items) |*n| n.deinit(self.allocator);
         self.nodes.deinit(self.allocator);
-        self.free_ids.deinit(self.allocator);
+        self.free_slots.deinit(self.allocator);
+    }
+
+    pub fn markVisualDirty(self: *Tree, rect: Rect) void {
+        if (rect.w <= 0 or rect.h <= 0) return;
+        const expanded = Rect{
+            .x = @floor(rect.x) - 2.0,
+            .y = @floor(rect.y) - 2.0,
+            .w = @ceil(rect.w) + 4.0,
+            .h = @ceil(rect.h) + 4.0,
+        };
+        if (self.dirty_rect) |cur| {
+            self.dirty_rect = Rect.unionWith(cur, expanded);
+        } else {
+            self.dirty_rect = expanded;
+        }
+    }
+
+    pub fn markNodeVisualDirty(self: *Tree, id: NodeId) void {
+        const n = self.getConst(id) orelse return;
+        self.markVisualDirty(n.visualBounds());
+        self.markVisualDirty(n.prev_rect);
+    }
+
+    pub fn invalidateFullRepaint(self: *Tree) void {
+        self.full_repaint = true;
+        self.dirty = true;
+    }
+
+    pub fn markAllStylesDirty(self: *Tree) void {
+        for (self.nodes.items) |*n| {
+            if (n.alive) n.style_dirty = true;
+        }
+        self.invalidateFullRepaint();
     }
 
     pub fn createNode(self: *Tree, kind: NodeKind) !NodeId {
-        if (self.free_ids.pop()) |recycled| {
-            self.nodes.items[recycled - 1].reset(recycled, kind);
+        if (self.free_slots.pop()) |slot_1based| {
+            const slot_idx: usize = @intCast(slot_1based - 1);
+            const gen = self.nodes.items[slot_idx].generation;
+            const id = makeNodeId(@intCast(slot_1based), gen);
+            self.nodes.items[slot_idx].reset(id, kind);
             self.dirty = true;
-            return recycled;
+            return id;
         }
-        const id: NodeId = @intCast(self.nodes.items.len + 1);
-        try self.nodes.append(self.allocator, .{ .id = id, .kind = kind });
+        const slot_1based: usize = self.nodes.items.len + 1;
+        if (slot_1based > node_mod.slot_mask) return error.OutOfMemory;
+        const id = makeNodeId(slot_1based, 0);
+        try self.nodes.append(self.allocator, .{ .id = id, .generation = 0, .kind = kind });
         self.dirty = true;
         return id;
     }
 
     pub fn get(self: *Tree, id: NodeId) ?*Node {
-        if (id == invalid_node or id > self.nodes.items.len) return null;
-        const n = &self.nodes.items[id - 1];
-        return if (n.alive) n else null;
+        const slot = slotNumber(id);
+        if (slot == 0 or slot > self.nodes.items.len) return null;
+        const n = &self.nodes.items[slot - 1];
+        return if (n.alive and n.id == id) n else null;
     }
 
     pub fn getConst(self: *const Tree, id: NodeId) ?*const Node {
-        if (id == invalid_node or id > self.nodes.items.len) return null;
-        const n = &self.nodes.items[id - 1];
-        return if (n.alive) n else null;
+        const slot = slotNumber(id);
+        if (slot == 0 or slot > self.nodes.items.len) return null;
+        const n = &self.nodes.items[slot - 1];
+        return if (n.alive and n.id == id) n else null;
     }
 
     pub fn appendChild(self: *Tree, parent_id: NodeId, child_id: NodeId) !bool {
@@ -61,7 +109,6 @@ pub const Tree = struct {
         const parent_const = self.getConst(parent_id) orelse return false;
         const child = self.get(child_id) orelse return false;
         if (child.parent == parent_id) return false;
-        // Reject cycles: child_id cannot be an ancestor of parent_id
         var anc = parent_const.parent;
         var depth: usize = 0;
         while (anc != invalid_node and depth < 512) : (depth += 1) {
@@ -74,7 +121,8 @@ pub const Tree = struct {
             if (existing == child_id) return false;
         }
         try parent.children.append(self.allocator, child_id);
-        self.nodes.items[child_id - 1].parent = parent_id;
+        self.nodes.items[slotIndex(child_id)].parent = parent_id;
+        self.markNodeVisualDirty(parent_id);
         self.dirty = true;
         return true;
     }
@@ -84,7 +132,11 @@ pub const Tree = struct {
         for (parent.children.items, 0..) |cid, idx| {
             if (cid == child_id) {
                 _ = parent.children.orderedRemove(idx);
-                if (self.get(child_id)) |c| c.parent = invalid_node;
+                if (self.get(child_id)) |c| {
+                    self.markVisualDirty(c.visualBounds());
+                    c.parent = invalid_node;
+                }
+                self.markNodeVisualDirty(parent_id);
                 self.dirty = true;
                 return true;
             }
@@ -94,7 +146,9 @@ pub const Tree = struct {
 
     pub fn clearChildren(self: *Tree, parent_id: NodeId) bool {
         const parent = self.get(parent_id) orelse return false;
+        self.markNodeVisualDirty(parent_id);
         for (parent.children.items) |cid| if (self.get(cid)) |c| {
+            self.markVisualDirty(c.visualBounds());
             c.parent = invalid_node;
         };
         parent.children.clearRetainingCapacity();
@@ -103,10 +157,12 @@ pub const Tree = struct {
     }
 
     pub fn clearAndDestroyChildren(self: *Tree, parent_id: NodeId) bool {
+        const p_slot = slotNumber(parent_id);
         _ = self.get(parent_id) orelse return false;
-        while (self.nodes.items[parent_id - 1].children.pop()) |cid| {
-            if (cid != invalid_node and cid <= self.nodes.items.len) {
-                self.nodes.items[cid - 1].parent = invalid_node;
+        self.markNodeVisualDirty(parent_id);
+        while (self.nodes.items[p_slot - 1].children.pop()) |cid| {
+            if (self.get(cid)) |c| {
+                c.parent = invalid_node;
                 self.destroySubtree(cid);
             }
         }
@@ -116,21 +172,30 @@ pub const Tree = struct {
 
     pub fn destroySubtree(self: *Tree, id: NodeId) void {
         const node = self.get(id) orelse return;
+        const idx = slotIndex(id);
+        self.markVisualDirty(node.visualBounds());
+        self.markVisualDirty(node.prev_rect);
         if (node.parent != invalid_node) _ = self.removeChild(node.parent, id);
-        if (self.root == id) self.root = invalid_node;
+        if (self.root == id) {
+            self.root = invalid_node;
+            self.full_repaint = true;
+        }
         if (self.hovered_node == id) self.hovered_node = invalid_node;
         if (self.active_node == id) self.active_node = invalid_node;
         if (self.focused_node == id) self.focused_node = invalid_node;
-        while (self.nodes.items[id - 1].children.pop()) |cid| {
-            self.nodes.items[cid - 1].parent = invalid_node;
-            self.destroySubtree(cid);
+        while (self.nodes.items[idx].children.pop()) |cid| {
+            if (self.get(cid)) |c| {
+                c.parent = invalid_node;
+                self.destroySubtree(cid);
+            }
         }
-        self.nodes.items[id - 1].media_rgba.deinit(self.allocator);
-        self.nodes.items[id - 1].media_rgba = .empty;
-        self.nodes.items[id - 1].media_w = 0;
-        self.nodes.items[id - 1].media_h = 0;
-        self.nodes.items[id - 1].alive = false;
-        self.free_ids.append(self.allocator, id) catch {};
+        self.nodes.items[idx].media_rgba.deinit(self.allocator);
+        self.nodes.items[idx].media_rgba = .empty;
+        self.nodes.items[idx].media_w = 0;
+        self.nodes.items[idx].media_h = 0;
+        self.nodes.items[idx].alive = false;
+        self.nodes.items[idx].generation = (self.nodes.items[idx].generation + 1) & node_mod.gen_mask;
+        self.free_slots.append(self.allocator, @intCast(idx + 1)) catch {};
         self.dirty = true;
     }
 
@@ -143,6 +208,7 @@ pub const Tree = struct {
         while (n.cursor_pos > 0 and n.cursor_pos < n.text.items.len and (n.text.items[n.cursor_pos] & 0xC0) == 0x80) : (n.cursor_pos -= 1) {}
         n.sel_anchor = @min(n.sel_anchor, n.text.items.len);
         while (n.sel_anchor > 0 and n.sel_anchor < n.text.items.len and (n.text.items[n.sel_anchor] & 0xC0) == 0x80) : (n.sel_anchor -= 1) {}
+        self.markNodeVisualDirty(id);
         self.dirty = true;
         return true;
     }
@@ -151,6 +217,7 @@ pub const Tree = struct {
         const n = self.get(id) orelse return false;
         n.placeholder.clearRetainingCapacity();
         try n.placeholder.appendSlice(self.allocator, value);
+        self.markNodeVisualDirty(id);
         self.dirty = true;
         return true;
     }
@@ -164,8 +231,10 @@ pub const Tree = struct {
 
     pub fn setSvg(self: *Tree, id: NodeId, svg_xml: []const u8) !bool {
         const n = self.get(id) orelse return false;
+        if (std.mem.eql(u8, n.svg_data.items, svg_xml)) return true;
         n.svg_data.clearRetainingCapacity();
         try n.svg_data.appendSlice(self.allocator, svg_xml);
+        self.markNodeVisualDirty(id);
         self.dirty = true;
         return true;
     }
@@ -179,14 +248,29 @@ pub const Tree = struct {
             .focus => &n.focus_css,
         };
         if (std.mem.eql(u8, target.items, css)) return true;
+        self.markVisualDirty(n.visualBounds());
         target.clearRetainingCapacity();
         try target.appendSlice(self.allocator, css);
+        n.style_dirty = true;
         self.dirty = true;
         return true;
     }
 
     pub fn recomputeAllStyles(self: *Tree, vars: ?VarLookup) void {
-        for (self.nodes.items) |*n| n.recomputeStyle(vars);
+        for (self.nodes.items) |*n| {
+            if (n.alive and n.style_dirty) {
+                const old_vb = n.visualBounds();
+                const old_z = n.computed.z_index;
+                const old_disp = n.computed.display;
+                n.recomputeStyle(vars);
+                const new_vb = n.visualBounds();
+                self.markVisualDirty(old_vb);
+                self.markVisualDirty(new_vb);
+                if (old_z != n.computed.z_index or old_disp != n.computed.display) {
+                    self.full_repaint = true;
+                }
+            }
+        }
     }
 
     /// Returns true if the logical point sits over a frameless window drag region
@@ -218,30 +302,29 @@ pub const Tree = struct {
         }
     }
 
+    pub fn collectOverlaysDyn(self: *const Tree, id: NodeId, out: *std.ArrayListUnmanaged(NodeId), allocator: std.mem.Allocator) void {
+        const n = self.getConst(id) orelse return;
+        if (n.computed.display == .none) return;
+        if (n.computed.z_index > 0) {
+            out.append(allocator, id) catch {};
+            return;
+        }
+        for (n.children.items) |cid| self.collectOverlaysDyn(cid, out, allocator);
+    }
+
     pub fn hitTest(self: *const Tree, px: f32, py: f32) NodeId {
         if (self.root == invalid_node) return invalid_node;
-        var overlays: [32]NodeId = undefined;
-        var ov_count: usize = 0;
-        self.collectOverlays(self.root, &overlays, &ov_count);
-        self.sortOverlaysByZ(overlays[0..ov_count]);
-        var oi: usize = ov_count;
+        var overlays: std.ArrayListUnmanaged(NodeId) = .empty;
+        defer overlays.deinit(self.allocator);
+        self.collectOverlaysDyn(self.root, &overlays, self.allocator);
+        self.sortOverlaysByZ(overlays.items);
+        var oi: usize = overlays.items.len;
         while (oi > 0) {
             oi -= 1;
-            const hit = self.hitTestSubtree(overlays[oi], px, py, true);
+            const hit = self.hitTestSubtree(overlays.items[oi], px, py, true);
             if (hit != invalid_node) return hit;
         }
         return self.hitTestSubtree(self.root, px, py, false);
-    }
-
-    pub fn collectOverlays(self: *const Tree, id: NodeId, out: *[32]NodeId, count: *usize) void {
-        const n = self.getConst(id) orelse return;
-        if (n.computed.display == .none) return;
-        if (n.computed.z_index > 0 and count.* < out.len) {
-            out[count.*] = id;
-            count.* += 1;
-            return;
-        }
-        for (n.children.items) |cid| self.collectOverlays(cid, out, count);
     }
 
     fn hitTestSubtree(self: *const Tree, id: NodeId, px: f32, py: f32, inside_overlay: bool) NodeId {
@@ -274,7 +357,13 @@ pub const Tree = struct {
         var p_d: usize = 0;
         while (p_cur != invalid_node and p_d < 32) : (p_d += 1) {
             const pn = self.get(p_cur) orelse break;
-            pn.hovered = false;
+            if (pn.hovered) {
+                pn.hovered = false;
+                if (pn.hover_css.items.len > 0) {
+                    pn.style_dirty = true;
+                    self.markVisualDirty(pn.visualBounds());
+                }
+            }
             p_cur = pn.parent;
         }
         self.hovered_node = hit;
@@ -282,7 +371,13 @@ pub const Tree = struct {
         var n_d: usize = 0;
         while (n_cur != invalid_node and n_d < 32) : (n_d += 1) {
             const nn = self.get(n_cur) orelse break;
-            if (!nn.disabled) nn.hovered = true;
+            if (!nn.disabled and !nn.hovered) {
+                nn.hovered = true;
+                if (nn.hover_css.items.len > 0) {
+                    nn.style_dirty = true;
+                    self.markVisualDirty(nn.visualBounds());
+                }
+            }
             n_cur = nn.parent;
         }
     }

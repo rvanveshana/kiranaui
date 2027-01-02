@@ -1,6 +1,10 @@
 # Tutorial 1: Build Your First Desktop App
 
+> **Brand new to desktop UI frameworks?** Start with [Tutorial 0: Start From Zero](00-start-from-zero.md) for a visual introduction to UI trees, Flexbox, Grid, Signals, and Events before scaffolding a multi-file project.
+
 Scaffold a native KiranaUI desktop project with the CLI, wire up a reactive counter and settings form with Signals, and run it natively or headlessly.
+
+![Reactive Counter and Settings Preview](../assets/ui_beginner_counter.png)
 
 By the end of this walkthrough you will have a runnable desktop application with reactive state, live input controls, and a headless verification pass — with zero WebView, browser bundle, or external widget runtime.
 

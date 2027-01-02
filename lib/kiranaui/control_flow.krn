@@ -88,20 +88,20 @@ def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
 
 ## Reactively renders a list into a vertical flex host with deterministic teardown.
 ##
-## Subscribes to `each_fn` inside an `app.effect()`. On each change, clears the host,
-## destroys (`Node.destroy()`) or disposes (`Element.dispose()`) all previously mounted
-## items, then calls `render_fn(item, idx)` with 0-based `idx` for each element in the
-## collection. Items where `render_fn` returns `none` are skipped. `Element` children
-## have `mount_lifecycle()` invoked immediately after insertion. Disposing the returned
-## host node disposes the backing reactive effect.
+## Subscribes to `each_fn` inside an `app.effect()`. When `key_fn` is provided, reconciles
+## items by stable key so existing `Node` and `Element` instances (along with keyboard focus,
+## input cursor state, and callbacks) are preserved in place across reorders, insertions,
+## and deletions, while removed keys are deterministically destroyed/disposed.
+## When `key_fn` is `none`, replaces the rendered list on each change.
 ##
 ## @param app: Active `App` instance owning the host node and reactive effect.
 ## @param each_fn: Reactive list (`Signal`, `Computed`, zero-arg callable, or static list).
 ## @param render_fn: Callback `(item, idx)` returning a `Node`, `Element`, or `none`.
 ## @param css: Optional inline CSS merged onto `"display: flex; flex-direction: column; gap: 8px;"`.
+## @param key_fn: Optional callback `(item, idx) -> str|int` returning a stable key for node reuse.
 ## @returns Host box `Node` synchronized with `each_fn`.
-## @note Replaces the entire rendered list on each update; update the signal with a new
-##   list reference (e.g. `items.set(next_list)`) rather than mutating in place.
+## @note Update the signal with a new list reference (e.g. `items.set(next_list)`) rather than
+##   mutating a list in place.
 ## @see Show, kiranaui.reactive.read_reactive
 ## @example Rendering a reactive task list from a Signal
 ## ```kirana
@@ -113,43 +113,112 @@ def Show(app, when_fn, render_fn, fallback_fn = none, css: str = ""):
 ##     list_view = For(app, tasks, lambda item, idx: app.text(f"{idx + 1}. {item}"))
 ##     app.mount(list_view)
 ## ```
-## @example Filtering items via a lambda, skipping entries, and overriding layout CSS
+## @example Keyed reconciliation preserving existing DOM nodes across reorders and edits
 ## ```kirana
 ## from kiranaui import App
 ## from kiranaui.control_flow import For
 ##
-## with App("Tags", 640, 400) as app:
-##     tags = app.signal(["zig", "", "kirana"])
-##     row = For(
+## with App("Keyed", 640, 400) as app:
+##     rows = app.signal([{"id": "a", "name": "Alpha"}, {"id": "b", "name": "Beta"}])
+##     list_view = For(
 ##         app,
-##         lambda: tags.get(),
-##         lambda tag, i: none if tag == "" else app.text(tag),
-##         "flex-direction: row; gap: 6px;"
+##         rows,
+##         lambda item, i: app.input().text(item["name"]),
+##         key_fn = lambda item, i: item["id"]
 ##     )
-##     app.mount(row)
+##     app.mount(list_view)
 ## ```
-def For(app, each_fn, render_fn, css: str = ""):
+def For(app, each_fn, render_fn, css: str = "", key_fn = none):
     host = app.box(merge_css("display: flex; flex-direction: column; gap: 8px;", css))
     mounted = []
-    ## Reconciles the host children whenever `each_fn` changes, disposing previous items.
+    keyed_map = {}
+    key_order = []
+
+    def _dispose_child(ch):
+        if type(ch) == "Node":
+            ch.destroy()
+        else:
+            ch.dispose()
+
+    ## Reconciles the host children whenever `each_fn` changes.
     def update():
-        host.clear()
-        for old_node in mounted:
-            if type(old_node) == "Node":
-                old_node.destroy()
-            else:
-                old_node.dispose()
-        mounted.clear()
         items = read_reactive(each_fn)
+        if key_fn is none:
+            host.clear()
+            for old_node in mounted:
+                _dispose_child(old_node)
+            mounted.clear()
+            idx = 0
+            for item in items:
+                child = render_fn(item, idx)
+                if child is not none:
+                    host.add(child)
+                    if type(child) != "Node":
+                        child.mount_lifecycle()
+                    mounted.append(child)
+                idx = idx + 1
+            return
+
+        next_keys = []
+        next_set = {}
+        next_items = []
         idx = 0
         for item in items:
-            child = render_fn(item, idx)
-            if child is not none:
-                host.add(child)
-                if type(child) != "Node":
-                    child.mount_lifecycle()
-                mounted.append(child)
+            k = str(key_fn(item, idx))
+            if not next_set.contains(k):
+                next_set[k] = true
+                next_keys.append(k)
+                next_items.append([k, item, idx])
             idx = idx + 1
+
+        # Remove and destroy entries that are no longer present
+        for old_k in key_order:
+            if not next_set.contains(old_k):
+                old_ch = keyed_map[old_k]
+                host.remove(old_ch)
+                _dispose_child(old_ch)
+                keyed_map.remove(old_k)
+
+        # Create any brand-new keys
+        created_any = false
+        for entry in next_items:
+            k = entry[0]
+            if not keyed_map.contains(k):
+                child = render_fn(entry[1], entry[2])
+                if child is not none:
+                    keyed_map[k] = child
+                    created_any = true
+
+        # Rebuild native child order while preserving Node identities, focus, and callbacks
+        surviving = []
+        for old_k in key_order:
+            if keyed_map.contains(old_k):
+                surviving.append(old_k)
+
+        order_changed = created_any or surviving.length() != next_keys.length()
+        if not order_changed:
+            i = 0
+            while i < next_keys.length():
+                if surviving[i] != next_keys[i]:
+                    order_changed = true
+                    break
+                i = i + 1
+
+        if order_changed:
+            for sk in surviving:
+                host.remove(keyed_map[sk])
+            next_order = []
+            for k in next_keys:
+                if keyed_map.contains(k):
+                    ch = keyed_map[k]
+                    host.add(ch)
+                    if not (surviving.contains(k)) and type(ch) != "Node":
+                        ch.mount_lifecycle()
+                    next_order.append(k)
+            key_order.clear()
+            for k in next_order:
+                key_order.append(k)
+
     eff = app.effect(update)
     host.on_dispose(lambda: eff.dispose())
     return host

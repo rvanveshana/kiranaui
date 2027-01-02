@@ -82,6 +82,13 @@ pub fn build(b: *std.Build) void {
     const install_wasm = b.addInstallArtifact(wasm_exe, .{});
     b.step("wasm", "Build KiranaUI WebAssembly renderer module").dependOn(&install_wasm.step);
 
+    const kiranaui_h_tc = b.addTranslateC(.{
+        .root_source_file = b.path("include/kiranaui.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const kiranaui_h_mod = kiranaui_h_tc.createModule();
+
     const test_mod = b.createModule(.{
         .root_source_file = b.path("tests/engine_test.zig"),
         .target = target,
@@ -89,6 +96,8 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     test_mod.addImport("kiranaui_core", core_mod);
+    test_mod.addImport("kiranaui_c_api", shared_mod);
+    test_mod.addImport("kiranaui_h", kiranaui_h_mod);
     const unit_tests = b.addTest(.{ .root_module = test_mod });
     const run_tests = b.addRunArtifact(unit_tests);
     b.step("test", "Run KiranaUI engine unit and rendering tests").dependOn(&run_tests.step);

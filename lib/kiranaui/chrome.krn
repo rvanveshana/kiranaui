@@ -10,7 +10,7 @@ from kiranaui.layout import Row, append_children
 from kiranaui.feedback import Heading, Icon
 
 def _make_win_ctrl(app, icon_name: str, tid: str, hover_bg: str, action_fn, is_close: bool = false):
-    btn = app.box("width: 44px; height: 100%; display: flex; align-items: center; justify-content: center; background: transparent;")
+    btn = app.box("width: 44px; height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: transparent;")
     btn.hover_style("background: " + hover_bg + ";" + (" color: #ffffff;" if is_close else ""))
     btn.add(Icon(app, icon_name, 13, "var(--text)"))
     btn.on_click(lambda ev, nid: action_fn())
@@ -76,7 +76,7 @@ class WindowControls(Element):
             _make_win_ctrl(app, "minimize", "win-btn-min", "var(--surface-hover)", lambda: app.minimize()),
             _make_win_ctrl(app, "maximize", "win-btn-max", "var(--surface-hover)", lambda: app.toggle_maximize()),
             _make_win_ctrl(app, "x", "win-btn-close", "#e81123", lambda: app.close_window(), true)
-        ], "height: 100%; align-items: stretch;")
+        ], "height: 100%; flex-shrink: 0; align-items: stretch;")
         super.__init__(app, controls)
 
 ## Customizable frameless window titlebar with left, center, and right layout slots.
@@ -165,7 +165,7 @@ class WindowHeader(Element):
         bar.drag_region(true)
         super.__init__(app, bar)
 
-        left_slot = Row(app, [], "gap: 8px; height: 100%; align-items: center;")
+        left_slot = Row(app, [], "gap: 8px; height: 100%; flex-shrink: 0; align-items: center;")
         left_slot.drag_region(true)
         if left_children is not none:
             append_children(left_slot, left_children)
@@ -173,14 +173,14 @@ class WindowHeader(Element):
             left_slot.add(Heading(app, title, 14))
         self.add(left_slot)
 
-        center_slot = Row(app, [], "flex: 1; height: 100%; justify-content: center; align-items: center; gap: 8px;")
+        center_slot = Row(app, [], "flex: 1; min-width: 0px; overflow: hidden; height: 100%; justify-content: center; align-items: center; gap: 8px;")
         center_slot.drag_region(true)
         if center_children is not none:
             append_children(center_slot, center_children)
         self.add(center_slot)
 
         if right_children is not none:
-            right_slot = Row(app, [], "gap: 6px; padding-right: 6px; align-items: center;")
+            right_slot = Row(app, [], "gap: 6px; padding-right: 6px; flex-shrink: 0; align-items: center;")
             append_children(right_slot, right_children)
             self.add(right_slot)
 

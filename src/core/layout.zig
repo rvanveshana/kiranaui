@@ -275,7 +275,8 @@ fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f3
     var vis_count: usize = 0;
     var total_main: f32 = 0;
     var total_grow: f32 = 0;
-    var total_flex_shrink: f32 = 0;
+    var total_grow_shrink: f32 = 0;
+    var total_all_shrink: f32 = 0;
     var stack_bw: [128]f32 = undefined;
     var stack_bh: [128]f32 = undefined;
     var heap_bw: ?[]f32 = null;
@@ -303,7 +304,8 @@ fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f3
         }
         total_main += if (is_row) (sz.w + c.computed.margin.left + c.computed.margin.right) else (sz.h + c.computed.margin.top + c.computed.margin.bottom);
         total_grow += c.computed.flex_grow;
-        if (c.computed.flex_grow > 0) total_flex_shrink += c.computed.flex_shrink;
+        if (c.computed.flex_grow > 0) total_grow_shrink += c.computed.flex_shrink;
+        total_all_shrink += c.computed.flex_shrink;
         vis_count += 1;
     }
     if (vis_count == 0) return;
@@ -346,13 +348,20 @@ fn layoutNode(tree: *Tree, fonts: *FontEngine, id: NodeId, x: f32, y: f32, w: f3
         var cw = if (i < base_w.len) base_w[i] else intrinsicSize(tree, fonts, cid, inner_w, inner_h).w;
         var ch = if (i < base_h.len) base_h[i] else intrinsicSize(tree, fonts, cid, inner_w, inner_h).h;
 
-        if (total_grow > 0 and cst.flex_grow > 0 and !is_scroll) {
-            if (free_space > 0) {
+        if (!is_scroll) {
+            if (total_grow > 0 and cst.flex_grow > 0 and free_space > 0) {
                 const share = free_space * (cst.flex_grow / total_grow);
                 if (is_row) cw += share else ch += share;
-            } else if (overflow_main > 0 and total_flex_shrink > 0 and cst.flex_shrink > 0) {
-                const cut = overflow_main * (cst.flex_shrink / total_flex_shrink);
-                if (is_row) cw = @max(cst.min_width, cw - cut) else ch = @max(cst.min_height, ch - cut);
+            } else if (overflow_main > 0 and cst.flex_shrink > 0) {
+                if (total_grow_shrink > 0) {
+                    if (cst.flex_grow > 0) {
+                        const cut = overflow_main * (cst.flex_shrink / total_grow_shrink);
+                        if (is_row) cw = @max(cst.min_width, cw - cut) else ch = @max(cst.min_height, ch - cut);
+                    }
+                } else if (is_row and total_all_shrink > 0) {
+                    const cut = overflow_main * (cst.flex_shrink / total_all_shrink);
+                    cw = @max(cst.min_width, cw - cut);
+                }
             }
         }
 

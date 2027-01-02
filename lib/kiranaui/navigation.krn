@@ -253,7 +253,7 @@ class PageRouter(Element):
             if type(prev) == "Node":
                 prev.destroy()
             else:
-                prev.node().destroy()
+                prev.dispose()
             self._mounted_page[0] = none
         self._mounted_key[0] = key
         # Mount ONLY the single active page lazily

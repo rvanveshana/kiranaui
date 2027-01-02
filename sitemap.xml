@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/</loc><priority>1.0</priority></url>
+<url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/tutorials-00-start-from-zero/</loc><priority>0.8</priority></url>
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/tutorials-01-first-desktop-app/</loc><priority>0.8</priority></url>
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/tutorials-02-interactive-dashboard/</loc><priority>0.8</priority></url>
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/tutorials-03-media-and-virtual-grid/</loc><priority>0.8</priority></url>
@@ -11,6 +12,7 @@
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/how-to-style-with-css-and-themes/</loc><priority>0.8</priority></url>
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/how-to-test-ui-headlessly/</loc><priority>0.8</priority></url>
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/topics-architecture-and-rendering/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/topics-performance-and-scaling/</loc><priority>0.8</priority></url>
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/topics-reactivity-internals/</loc><priority>0.8</priority></url>
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/reference-css-properties-and-cli/</loc><priority>0.8</priority></url>
 <url><loc>https://rvanveshana.github.io/kiranaui/latest/guides/reference-widgets-core-and-layout/</loc><priority>0.8</priority></url>

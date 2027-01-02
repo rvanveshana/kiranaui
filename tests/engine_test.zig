@@ -577,3 +577,33 @@ test "include/kiranaui.h and src/c_api*.zig maintain 1:1 exported symbol parity"
         }
     }
 }
+
+test "narrow titlebar shrinks flexible middle label and keeps right window controls visible" {
+    const a = std.testing.allocator;
+    const app = try ui.app.App.create(a, "NarrowTitlebar", 520, 120);
+    defer app.destroy();
+
+    const bar = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(bar, "width: 100%; height: 40px; display: flex; flex-direction: row; align-items: center;", .base);
+    const brand = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(brand, "width: 120px; height: 40px; flex-shrink: 0;", .base);
+    const middle = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(middle, "flex: 1; min-width: 0px; height: 40px; overflow: hidden;", .base);
+    const long_txt = try app.tree.createNode(.text);
+    _ = try app.tree.setText(long_txt, "CORDELIA_CRUISE_TRIP | 1050 Total Photos - 0 Selected - 0 Ignored - 1050 Pending");
+    _ = try app.tree.setStyleCss(long_txt, "font-size: 12px; white-space: nowrap;", .base);
+    _ = try app.tree.appendChild(middle, long_txt);
+    const controls = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(controls, "width: 132px; height: 40px; flex-shrink: 0;", .base);
+
+    _ = try app.tree.appendChild(bar, brand);
+    _ = try app.tree.appendChild(bar, middle);
+    _ = try app.tree.appendChild(bar, controls);
+    app.tree.root = bar;
+    app.ensureLayout();
+
+    const cr = app.tree.getConst(controls).?.rect;
+    try std.testing.expectApproxEqAbs(@as(f32, 132.0), cr.w, 0.5);
+    try std.testing.expect(cr.x + cr.w <= 520.5);
+    try std.testing.expect(cr.x >= 380.0);
+}

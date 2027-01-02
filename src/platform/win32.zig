@@ -69,6 +69,19 @@ pub const Win32Window = struct {
     const POINT = extern struct { x: i32, y: i32 };
     const RECT = extern struct { left: i32, top: i32, right: i32, bottom: i32 };
     const MARGINS = extern struct { left: i32, right: i32, top: i32, bottom: i32 };
+    const MONITORINFO = extern struct {
+        cbSize: u32 = @sizeOf(MONITORINFO),
+        rcMonitor: RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
+        rcWork: RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
+        dwFlags: u32 = 0,
+    };
+    const MINMAXINFO = extern struct {
+        ptReserved: POINT,
+        ptMaxSize: POINT,
+        ptMaxPosition: POINT,
+        ptMinTrackSize: POINT,
+        ptMaxTrackSize: POINT,
+    };
     const MSG = extern struct {
         hwnd: ?*anyopaque,
         message: u32,
@@ -110,6 +123,8 @@ pub const Win32Window = struct {
     extern "user32" fn GetSystemMetrics(index: i32) callconv(.winapi) i32;
     extern "user32" fn IsZoomed(hwnd: ?*anyopaque) callconv(.winapi) i32;
     extern "user32" fn GetWindowRect(hwnd: ?*anyopaque, rect: *RECT) callconv(.winapi) i32;
+    extern "user32" fn MonitorFromWindow(hwnd: ?*anyopaque, flags: u32) callconv(.winapi) ?*anyopaque;
+    extern "user32" fn GetMonitorInfoW(hmon: ?*anyopaque, mi: *MONITORINFO) callconv(.winapi) i32;
     extern "user32" fn LoadCursorW(inst: ?*anyopaque, name: usize) callconv(.winapi) ?*anyopaque;
     extern "user32" fn SetCursor(cursor: ?*anyopaque) callconv(.winapi) ?*anyopaque;
     extern "user32" fn GetKeyState(vk: i32) callconv(.winapi) i16;
@@ -240,11 +255,38 @@ pub const Win32Window = struct {
             0x8001 => { // WM_APP + 1 wakeup
                 return 0;
             },
-            0x0083 => { // WM_NCCALCSIZE: remove native OS titlebar when frameless
+            0x0024 => { // WM_GETMINMAXINFO: respect Windows taskbar work area & enforce min size
+                const mmi: *MINMAXINFO = @ptrFromInt(@as(usize, @bitCast(lp)));
+                const dpi = GetDpiForWindow(hwnd);
+                const scale: f32 = if (dpi >= 48) @as(f32, @floatFromInt(dpi)) / 96.0 else 1.0;
+                mmi.ptMinTrackSize.x = @intFromFloat(520.0 * scale);
+                mmi.ptMinTrackSize.y = @intFromFloat(360.0 * scale);
+                if (st.frameless) {
+                    if (MonitorFromWindow(hwnd, 2)) |mon| { // MONITOR_DEFAULTTONEAREST
+                        var mi = MONITORINFO{};
+                        if (GetMonitorInfoW(mon, &mi) != 0) {
+                            mmi.ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
+                            mmi.ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
+                            mmi.ptMaxSize.x = mi.rcWork.right - mi.rcWork.left;
+                            mmi.ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top;
+                        }
+                    }
+                    return 0;
+                }
+                return DefWindowProcW(hwnd, msg, wp, lp);
+            },
+            0x0083 => { // WM_NCCALCSIZE: remove native OS titlebar when frameless; clamp maximized to rcWork
                 if (st.frameless and wp != 0) {
                     if (IsZoomed(hwnd) != 0) {
-                        const frame = GetSystemMetrics(32) + GetSystemMetrics(92);
                         const r: *RECT = @ptrFromInt(@as(usize, @bitCast(lp)));
+                        if (MonitorFromWindow(hwnd, 2)) |mon| {
+                            var mi = MONITORINFO{};
+                            if (GetMonitorInfoW(mon, &mi) != 0) {
+                                r.* = mi.rcWork;
+                                return 0;
+                            }
+                        }
+                        const frame = GetSystemMetrics(32) + GetSystemMetrics(92);
                         r.left += frame;
                         r.top += frame;
                         r.right -= frame;

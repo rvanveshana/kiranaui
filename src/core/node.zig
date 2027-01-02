@@ -242,6 +242,20 @@ pub const Node = struct {
         return .{ .x = x1, .y = y1, .w = @max(0.0, x2 - x1), .h = @max(0.0, y2 - y1) };
     }
 
+    pub fn hasDefaultInteractiveStyle(self: *const Node) bool {
+        return self.kind == .button or self.on_click_cb != 0;
+    }
+
+    fn shiftColor(c: Color, delta: i16) Color {
+        if (c.a == 0) {
+            return if (delta > 0) Color.rgba(255, 255, 255, 26) else Color.rgba(255, 255, 255, 14);
+        }
+        const r: u8 = @intCast(@max(0, @min(255, @as(i16, c.r) + delta)));
+        const g: u8 = @intCast(@max(0, @min(255, @as(i16, c.g) + delta)));
+        const b: u8 = @intCast(@max(0, @min(255, @as(i16, c.b) + delta)));
+        return Color.rgba(r, g, b, c.a);
+    }
+
     pub fn recomputeStyle(self: *Node, vars: ?VarLookup) void {
         if (!self.alive or !self.style_dirty) return;
         self.style_dirty = false;
@@ -314,7 +328,19 @@ pub const Node = struct {
             else => {},
         }
         if (self.base_css.items.len > 0) style_mod.applyCss(&st, self.base_css.items, vars);
-        if (self.hovered and !self.disabled and self.hover_css.items.len > 0) style_mod.applyCss(&st, self.hover_css.items, vars);
+        if (self.hovered and !self.disabled) {
+            if (self.hover_css.items.len > 0) {
+                style_mod.applyCss(&st, self.hover_css.items, vars);
+            } else if (self.hasDefaultInteractiveStyle()) {
+                st.background = shiftColor(st.background, 20);
+                if (st.border_width > 0) {
+                    st.border_color = st.accent_color;
+                } else {
+                    st.border_width = 1;
+                    st.border_color = Color.rgba(st.accent_color.r, st.accent_color.g, st.accent_color.b, 150);
+                }
+            }
+        }
         if (self.focused and !self.disabled) {
             if (self.focus_css.items.len > 0) {
                 style_mod.applyCss(&st, self.focus_css.items, vars);
@@ -323,7 +349,14 @@ pub const Node = struct {
                 st.border_width = @max(st.border_width, 2);
             }
         }
-        if (self.active and !self.disabled and self.active_css.items.len > 0) style_mod.applyCss(&st, self.active_css.items, vars);
+        if (self.active and !self.disabled) {
+            if (self.active_css.items.len > 0) {
+                style_mod.applyCss(&st, self.active_css.items, vars);
+            } else if (self.hasDefaultInteractiveStyle()) {
+                st.background = shiftColor(st.background, -18);
+                st.opacity *= 0.90;
+            }
+        }
         if (self.disabled) st.opacity *= 0.45;
         self.computed = st;
     }

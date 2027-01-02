@@ -359,7 +359,7 @@ pub const Tree = struct {
             const pn = self.get(p_cur) orelse break;
             if (pn.hovered) {
                 pn.hovered = false;
-                if (pn.hover_css.items.len > 0) {
+                if (pn.hover_css.items.len > 0 or pn.hasDefaultInteractiveStyle()) {
                     pn.style_dirty = true;
                     self.markVisualDirty(pn.visualBounds());
                 }
@@ -373,7 +373,38 @@ pub const Tree = struct {
             const nn = self.get(n_cur) orelse break;
             if (!nn.disabled and !nn.hovered) {
                 nn.hovered = true;
-                if (nn.hover_css.items.len > 0) {
+                if (nn.hover_css.items.len > 0 or nn.hasDefaultInteractiveStyle()) {
+                    nn.style_dirty = true;
+                    self.markVisualDirty(nn.visualBounds());
+                }
+            }
+            n_cur = nn.parent;
+        }
+    }
+
+    pub fn setActiveChain(self: *Tree, hit: NodeId) void {
+        var p_cur = self.active_node;
+        var p_d: usize = 0;
+        while (p_cur != invalid_node and p_d < 32) : (p_d += 1) {
+            const pn = self.get(p_cur) orelse break;
+            if (pn.active) {
+                pn.active = false;
+                pn.scrolling_thumb = false;
+                if (pn.active_css.items.len > 0 or pn.hasDefaultInteractiveStyle()) {
+                    pn.style_dirty = true;
+                    self.markVisualDirty(pn.visualBounds());
+                }
+            }
+            p_cur = pn.parent;
+        }
+        self.active_node = hit;
+        var n_cur = hit;
+        var n_d: usize = 0;
+        while (n_cur != invalid_node and n_d < 32) : (n_d += 1) {
+            const nn = self.get(n_cur) orelse break;
+            if (!nn.disabled and !nn.active) {
+                nn.active = true;
+                if (nn.active_css.items.len > 0 or nn.hasDefaultInteractiveStyle()) {
                     nn.style_dirty = true;
                     self.markVisualDirty(nn.visualBounds());
                 }

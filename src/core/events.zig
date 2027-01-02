@@ -222,8 +222,15 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
         }
         if (app.tree.hovered_node != hit) {
             app.tree.setHoverChain(hit);
-            if (app.tree.get(hit)) |curr| {
-                if (!curr.disabled) app.fireEvent(curr.on_hover_cb, .hover, hit);
+            var h_cur = hit;
+            var h_d: usize = 0;
+            while (h_cur != tree_mod.invalid_node and h_d < 32) : (h_d += 1) {
+                const hn = app.tree.get(h_cur) orelse break;
+                if (!hn.disabled and hn.on_hover_cb != 0) {
+                    app.fireEvent(hn.on_hover_cb, .hover, h_cur);
+                    break;
+                }
+                h_cur = hn.parent;
             }
             app.tree.dirty = true;
             app.needs_present = true;
@@ -234,18 +241,9 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
         }
     } else if (action == 1) {
         if (widgets.tryScrollbarDown(app, raw_hit, x, y)) return app.tree.active_node;
-        const old_act = app.tree.active_node;
-        if (app.tree.get(old_act)) |prev| {
-            prev.active = false;
-            if (prev.active_css.items.len > 0) prev.style_dirty = true;
-            app.tree.markNodeVisualDirty(old_act);
-        }
-        app.tree.active_node = hit;
+        app.tree.setActiveChain(hit);
         if (app.tree.get(hit)) |curr| {
             if (!curr.disabled) {
-                curr.active = true;
-                if (curr.active_css.items.len > 0) curr.style_dirty = true;
-                app.tree.markNodeVisualDirty(hit);
                 if (curr.kind.isFocusable()) setFocus(app, hit) else setFocus(app, tree_mod.invalid_node);
                 if (curr.kind == .slider) {
                     updateSliderFromX(app, hit, x);
@@ -264,13 +262,7 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
         app.needs_present = true;
     } else if (action == 2) {
         const pressed = app.tree.active_node;
-        if (app.tree.get(pressed)) |prev| {
-            prev.active = false;
-            prev.scrolling_thumb = false;
-            if (prev.active_css.items.len > 0) prev.style_dirty = true;
-            app.tree.markNodeVisualDirty(pressed);
-        }
-        app.tree.active_node = tree_mod.invalid_node;
+        app.tree.setActiveChain(tree_mod.invalid_node);
         if (pressed != tree_mod.invalid_node and pressed == hit) {
             if (app.tree.get(hit)) |curr| {
                 if (!curr.disabled) {

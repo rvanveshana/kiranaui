@@ -21,6 +21,20 @@ pub const Rect = struct {
         const y2 = @min(a.y + a.h, b.y + b.h);
         return .{ .x = x1, .y = y1, .w = @max(0.0, x2 - x1), .h = @max(0.0, y2 - y1) };
     }
+
+    pub fn unionWith(a: Rect, b: Rect) Rect {
+        if (a.w <= 0 or a.h <= 0) return b;
+        if (b.w <= 0 or b.h <= 0) return a;
+        const x1 = @min(a.x, b.x);
+        const y1 = @min(a.y, b.y);
+        const x2 = @max(a.x + a.w, b.x + b.w);
+        const y2 = @max(a.y + a.h, b.y + b.h);
+        return .{ .x = x1, .y = y1, .w = @max(0.0, x2 - x1), .h = @max(0.0, y2 - y1) };
+    }
+
+    pub fn eqlApprox(a: Rect, b: Rect) bool {
+        return @abs(a.x - b.x) < 0.01 and @abs(a.y - b.y) < 0.01 and @abs(a.w - b.w) < 0.01 and @abs(a.h - b.h) < 0.01;
+    }
 };
 
 pub const Surface = struct {
@@ -58,6 +72,30 @@ pub const Surface = struct {
             self.rgba[i + 1] = col.g;
             self.rgba[i + 2] = c2;
             self.rgba[i + 3] = col.a;
+        }
+    }
+
+    /// Clears only the physical pixels intersecting `region_in` (logical coordinates).
+    pub fn clearRect(self: *Surface, col: Color, region_in: Rect) void {
+        const r = self.scaleRect(region_in);
+        const x0: i32 = @max(0, @as(i32, @intFromFloat(@floor(r.x))));
+        const y0: i32 = @max(0, @as(i32, @intFromFloat(@floor(r.y))));
+        const x1: i32 = @min(@as(i32, @intCast(self.width)), @as(i32, @intFromFloat(@ceil(r.x + r.w))));
+        const y1: i32 = @min(@as(i32, @intCast(self.height)), @as(i32, @intFromFloat(@ceil(r.y + r.h))));
+        if (x1 <= x0 or y1 <= y0) return;
+        const c0 = if (self.is_bgra) col.b else col.r;
+        const c2 = if (self.is_bgra) col.r else col.b;
+        var py: i32 = y0;
+        while (py < y1) : (py += 1) {
+            const row_base = @as(usize, @intCast(py)) * @as(usize, self.width);
+            var px: i32 = x0;
+            while (px < x1) : (px += 1) {
+                const idx = (row_base + @as(usize, @intCast(px))) * 4;
+                self.rgba[idx + 0] = c0;
+                self.rgba[idx + 1] = col.g;
+                self.rgba[idx + 2] = c2;
+                self.rgba[idx + 3] = col.a;
+            }
         }
     }
 

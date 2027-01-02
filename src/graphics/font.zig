@@ -39,6 +39,7 @@ const CachedGlyph = struct {
     xoff: i32 = 0,
     yoff: i32 = 0,
     advance: f32 = 0,
+    last_used: u64 = 0,
     bitmap: []u8 = &.{},
 };
 
@@ -56,6 +57,9 @@ pub const FontEngine = struct {
     faces: std.ArrayListUnmanaged(FontFace) = .empty,
     fallbacks: std.ArrayListUnmanaged(u16) = .empty,
     cache: std.AutoHashMapUnmanaged(GlyphKey, CachedGlyph) = .empty,
+    cache_bytes: usize = 0,
+    max_cache_bytes: usize = 8 * 1024 * 1024, // 8 MB bounded glyph LRU cache
+    cache_tick: u64 = 0,
     default_regular: u16 = 0,
     default_bold: u16 = 0,
 
@@ -171,21 +175,44 @@ pub const FontEngine = struct {
         return primary;
     }
 
-    fn clearGlyphCache(self: *FontEngine) void {
-        var it = self.cache.valueIterator();
-        while (it.next()) |g| {
-            if (g.bitmap.len > 0) self.allocator.free(g.bitmap);
+    fn evictOldestGlyphs(self: *FontEngine) void {
+        const count = self.cache.count();
+        if (count == 0) return;
+        const target_remove = @max(@as(usize, 1), count / 4);
+        var removed: usize = 0;
+        while (removed < target_remove) : (removed += 1) {
+            var oldest_key: ?GlyphKey = null;
+            var oldest_tick: u64 = std.math.maxInt(u64);
+            var it = self.cache.iterator();
+            while (it.next()) |e| {
+                if (e.value_ptr.last_used < oldest_tick) {
+                    oldest_tick = e.value_ptr.last_used;
+                    oldest_key = e.key_ptr.*;
+                }
+            }
+            const k = oldest_key orelse break;
+            if (self.cache.fetchRemove(k)) |kv| {
+                if (kv.value.bitmap.len > 0) {
+                    self.cache_bytes -|= kv.value.bitmap.len;
+                    self.allocator.free(kv.value.bitmap);
+                }
+            }
         }
-        self.cache.clearRetainingCapacity();
     }
 
     pub fn getGlyphInternal(self: *FontEngine, font_idx: u16, cp: u21, px_size: u16, is_gid: bool) CachedGlyph {
         if (!use_ttf or font_idx >= self.faces.items.len) {
             return .{ .advance = @as(f32, @floatFromInt(px_size)) * 0.55 };
         }
+        self.cache_tick +|= 1;
         const key = GlyphKey{ .font_idx = font_idx, .codepoint = cp, .px_size = px_size, .is_gid = is_gid };
-        if (self.cache.get(key)) |hit| return hit;
-        if (self.cache.count() >= 1024) self.clearGlyphCache();
+        if (self.cache.getPtr(key)) |hit| {
+            hit.last_used = self.cache_tick;
+            return hit.*;
+        }
+        if (self.cache_bytes >= self.max_cache_bytes or self.cache.count() >= 4096) {
+            self.evictOldestGlyphs();
+        }
 
         const face = &self.faces.items[font_idx];
         var w: c_int = 0;
@@ -197,7 +224,7 @@ pub const FontEngine = struct {
             kui_tt_rasterize_glyph(face.handle, @intCast(cp), @floatFromInt(px_size), &w, &h, &xoff, &yoff, &adv)
         else
             kui_tt_rasterize(face.handle, @intCast(cp), @floatFromInt(px_size), &w, &h, &xoff, &yoff, &adv);
-        var entry = CachedGlyph{ .w = w, .h = h, .xoff = xoff, .yoff = yoff, .advance = adv };
+        var entry = CachedGlyph{ .w = w, .h = h, .xoff = xoff, .yoff = yoff, .advance = adv, .last_used = self.cache_tick };
         if (raw_bmp) |bmp| {
             defer kui_tt_free_bitmap(bmp);
             if (w > 0 and h > 0) {
@@ -205,6 +232,7 @@ pub const FontEngine = struct {
                 if (self.allocator.alloc(u8, len)) |copy| {
                     @memcpy(copy, bmp[0..len]);
                     entry.bitmap = copy;
+                    self.cache_bytes += len;
                 } else |_| {}
             }
         }

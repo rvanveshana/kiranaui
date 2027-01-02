@@ -1,0 +1,134 @@
+# kirana: language=en
+## Regression tests for KiranaUI binding ergonomics, keyed For() reconciliation,
+## callback leak prevention, idempotent App.destroy(), stop_propagation(), and
+## ShortcutManager modifiers + function keys.
+
+from kiranaui import App, MOD_CTRL, MOD_SHIFT, MOD_ALT, KEY_F1, KEY_F12
+from kiranaui.control_flow import For
+from kiranaui.studio_widgets import ShortcutManager
+
+def assert_eq(actual, expected, label: str):
+    if actual != expected:
+        raise f"FAIL [{label}]: expected {expected}, got {actual}"
+
+def test_node_remove_and_callback_replacement():
+    with App("Bindings", 400, 260) as app:
+        host = app.box("display: flex; flex-direction: column;")
+        hits = [0]
+        child = app.button("Go", "width: 100px; height: 36px;")
+        child.on_click(lambda ev, nid: hits.append(1))
+        host.add(child)
+
+        # Detach child from host, then destroy host's remaining children:
+        # child's click callback MUST remain intact because remove() untracked it.
+        host.remove(child)
+        host.clear_destroy()
+        app.mount(child).layout()
+        app.click_node(child)
+        assert_eq(hits.length(), 2, "detached child kept its callback after parent clear_destroy")
+
+        # Re-registering on_click 20 times must keep only 1 callback in registry
+        base_handlers = app.registry.handlers.length()
+        i = 0
+        while i < 20:
+            child.on_click(lambda ev, nid: none)
+            i = i + 1
+        assert_eq(app.registry.handlers.length(), base_handlers, "on_click replaces prior handler without growth")
+
+        # Re-registering on_global_key and on_close_request also leaks zero handlers
+        k_base = app.registry.handlers.length()
+        app.on_global_key(lambda c: none)
+        app.on_global_key(lambda c: none)
+        app.on_close_request(lambda: none)
+        app.on_close_request(lambda: none)
+        assert_eq(app.registry.handlers.length(), k_base + 2, "global_key & close_request replace prior handlers")
+
+        child.destroy()
+
+def test_keyed_for_preserves_node_identity_and_reclaims_removed():
+    with App("KeyedFor", 420, 300) as app:
+        rows = app.signal([
+            {"id": "a", "label": "Alpha"},
+            {"id": "b", "label": "Beta"},
+            {"id": "c", "label": "Gamma"}
+        ])
+        created = {}
+        def make_row(item, idx):
+            inp = app.input("width: 200px; height: 28px;").text(item["label"])
+            created[item["id"]] = inp
+            return inp
+
+        host = For(app, rows, make_row, key_fn = lambda item, i: item["id"])
+        app.mount(host).layout()
+
+        id_a = created["a"].id
+        id_b = created["b"].id
+        id_c = created["c"].id
+        live_initial = app.live_node_count()
+
+        # Mutate input 'b' text and reorder list while removing 'a' and adding 'd'
+        created["b"].text("Beta Edited")
+        rows.set([
+            {"id": "c", "label": "Gamma"},
+            {"id": "b", "label": "Beta"},
+            {"id": "d", "label": "Delta"}
+        ])
+        app.layout()
+
+        # Reused keys MUST keep the exact same native NodeId and user-edited text!
+        assert_eq(created["b"].id, id_b, "key 'b' preserved NodeId")
+        assert_eq(created["c"].id, id_c, "key 'c' preserved NodeId")
+        assert_eq(created["b"].get_text(), "Beta Edited", "key 'b' preserved user text")
+        assert_eq(created.contains("d"), true, "new key 'd' created")
+        assert_eq(created["d"].id != id_a, true, "generational id for recycled slot differs from removed 'a'")
+        assert_eq(app.live_node_count(), live_initial, "live node count unchanged after 1 remove + 1 add")
+
+def bump_count(counts, key: str):
+    counts[key] = counts[key] + 1
+
+def test_stop_propagation_and_shortcuts():
+    counts = {"parent": 0, "child": 0, "redo": 0, "help": 0, "alt_left": 0, "f12": 0}
+    with App("EventsAndKeys", 400, 260) as app:
+        parent = app.box("width: 240px; height: 120px; padding: 12px;")
+        parent.on_click(lambda ev, nid: bump_count(counts, "parent"))
+        child = app.button("Inner", "width: 120px; height: 44px;")
+        def on_child(ev, nid):
+            bump_count(counts, "child")
+            app.stop_propagation()
+        child.on_click(on_child)
+        parent.add(child)
+        app.mount(parent).layout()
+
+        app.click_node(child)
+        assert_eq(counts["child"], 1, "child click fired")
+        assert_eq(counts["parent"], 0, "stop_propagation blocked parent click")
+
+        keys = ShortcutManager(app)
+        keys.bind("ctrl+shift+z", lambda: bump_count(counts, "redo"))
+        keys.bind("f1", lambda: bump_count(counts, "help"))
+        keys.bind("alt+left", lambda: bump_count(counts, "alt_left"))
+        keys.bind("f12", lambda: bump_count(counts, "f12"))
+
+        keys.handle_key(26, MOD_CTRL | MOD_SHIFT)
+        keys.handle_key(-23, 0)
+        keys.handle_key(-1, MOD_ALT)
+        keys.handle_key(-34, 0)
+
+        assert_eq(counts["redo"], 1, "ctrl+shift+z triggered")
+        assert_eq(counts["help"], 1, "f1 triggered")
+        assert_eq(counts["alt_left"], 1, "alt+left triggered")
+        assert_eq(counts["f12"], 1, "f12 triggered")
+        assert_eq(KEY_F1, 23, "KEY_F1 constant")
+        assert_eq(KEY_F12, 34, "KEY_F12 constant")
+
+def test_app_destroy_is_idempotent():
+    app = App("DoubleDestroy", 320, 200)
+    app.mount(app.text("Hi")).layout()
+    app.destroy()
+    app.destroy()  # Must be a safe no-op
+
+test_node_remove_and_callback_replacement()
+test_keyed_for_preserves_node_identity_and_reclaims_removed()
+test_stop_propagation_and_shortcuts()
+test_app_destroy_is_idempotent()
+print("PASS: scalability and bindings tests")

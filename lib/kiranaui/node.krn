@@ -48,6 +48,7 @@ class Node:
         self.app = app_ctx
         self.id = node_id
         self._cb_ids = []
+        self._event_cbs = {}
         self._children = []
         self._cleanups = []
 
@@ -103,6 +104,11 @@ class Node:
             if self.app.registry.handlers.contains(cid):
                 self.app.registry.handlers.remove(cid)
         self._cb_ids.clear()
+        for ev_k in self._event_cbs.keys():
+            cid = self._event_cbs[ev_k]
+            if self.app.registry.handlers.contains(cid):
+                self.app.registry.handlers.remove(cid)
+        self._event_cbs = {}
 
     ## Sets the UTF-8 text label or input value of this node.
     ##
@@ -219,12 +225,13 @@ class Node:
 
     ## Sets native viewport zoom percentage and pan offsets on a media node.
     ##
-    ## Packs `pan_x` and `pan_y` with a `+10000` bias into `(pan_x + 10000) * 65536 + (pan_y + 10000)`,
-    ## supporting pan offsets within `[-10000, 55535]` pixels.
+    ## Pan offsets are expressed as signed percentages (`[-100, +100]`) of the available
+    ## zoomed pan range and are packed with a `+10000` bias into
+    ## `(pan_x + 10000) * 65536 + (pan_y + 10000)`.
     ##
     ## @param zoom_pct: Zoom percentage integer (e.g. `100` for 1.0x, `250` for 2.5x).
-    ## @param pan_x: Horizontal pan offset in pixels (default `0`).
-    ## @param pan_y: Vertical pan offset in pixels (default `0`).
+    ## @param pan_x: Horizontal pan offset in percent (`-100..+100`, default `0`).
+    ## @param pan_y: Vertical pan offset in percent (`-100..+100`, default `0`).
     ## @returns This `Node` instance for method chaining.
     ## @see get_media_zoom, get_media_pan_x, get_media_pan_y
     ## @example Zooming to 200% and panning negatively on an image viewport
@@ -256,9 +263,9 @@ class Node:
     def get_media_zoom() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 0)
 
-    ## Reads the current horizontal pan offset of a media node in pixels.
+    ## Reads the current horizontal pan offset of a media node in percent (`-100..+100`).
     ##
-    ## @returns Signed horizontal pan offset in pixels.
+    ## @returns Signed horizontal pan offset in percent.
     ## @see set_media_transform, get_media_pan_y
     ## @example Reading a negative horizontal pan offset
     ## ```kirana
@@ -272,9 +279,9 @@ class Node:
     def get_media_pan_x() -> int:
         return call_ptr_i64_i64(self.app.lib, "kui_media_get_transform", self.app.handle, self.id, 1)
 
-    ## Reads the current vertical pan offset of a media node in pixels.
+    ## Reads the current vertical pan offset of a media node in percent (`-100..+100`).
     ##
-    ## @returns Signed vertical pan offset in pixels.
+    ## @returns Signed vertical pan offset in percent.
     ## @see set_media_transform, get_media_pan_x
     ## @example Reading a positive vertical pan offset
     ## ```kirana
@@ -495,6 +502,11 @@ class Node:
     ## ```
     def remove(child):
         target = child.node() if type(child) != "Node" else child
+        kept = []
+        for ch in self._children:
+            if ch.id != target.id:
+                kept.append(ch)
+        self._children = kept
         call_ptr_i64_i64(self.app.lib, "kui_node_remove", self.app.handle, self.id, target.id)
         return self
 
@@ -568,9 +580,19 @@ class Node:
         self.release_handles()
         call_ptr_i64_i64(self.app.lib, "kui_node_destroy", self.app.handle, self.id, 0)
 
+    def _bind_event(ev_kind: int, handler):
+        if self._event_cbs.contains(ev_kind):
+            old_cid = self._event_cbs[ev_kind]
+            if self.app.registry.handlers.contains(old_cid):
+                self.app.registry.handlers.remove(old_cid)
+        cid = self.app.registry.register(handler)
+        self._event_cbs[ev_kind] = cid
+        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, ev_kind, cid)
+        return self
+
     ## Registers a click (`EVENT_CLICK`, code `1`) handler on this node.
     ##
-    ## Callback ID is tracked in `self._cb_ids` and removed automatically on disposal.
+    ## Replacing an existing click handler automatically unregisters the prior callback ID.
     ##
     ## @param handler: Callback invoked as `handler(ev_kind, node_id)`.
     ## @returns This `Node` instance for method chaining.
@@ -585,10 +607,7 @@ class Node:
     ## btn = app.button("Log").on_click(lambda ev, nid: print(ev, nid))
     ## ```
     def on_click(handler):
-        cid = self.app.registry.register(handler)
-        self._cb_ids.append(cid)
-        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 1, cid)
-        return self
+        return self._bind_event(1, handler)
 
     ## Registers a hover (`EVENT_HOVER`, code `2`) handler on this node.
     ##
@@ -605,10 +624,7 @@ class Node:
     ## row = app.box().hover_style("background: var(--surface-hover);").on_hover(lambda ev, nid: pass)
     ## ```
     def on_hover(handler):
-        cid = self.app.registry.register(handler)
-        self._cb_ids.append(cid)
-        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 2, cid)
-        return self
+        return self._bind_event(2, handler)
 
     ## Registers a value/text change (`EVENT_CHANGE`, code `3`) handler on this node.
     ##
@@ -628,10 +644,7 @@ class Node:
     ## sl = app.slider(0, 100).on_change(lambda ev, nid: level.set(sl.get_value()))
     ## ```
     def on_change(handler):
-        cid = self.app.registry.register(handler)
-        self._cb_ids.append(cid)
-        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 3, cid)
-        return self
+        return self._bind_event(3, handler)
 
     ## Marks or unmarks this node as a native frameless window drag region.
     ##
@@ -666,10 +679,7 @@ class Node:
     ## row = app.text("README.md").on_context_menu(lambda ev, nid: target_id.set(nid))
     ## ```
     def on_context_menu(handler):
-        cid = self.app.registry.register(handler)
-        self._cb_ids.append(cid)
-        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 8, cid)
-        return self
+        return self._bind_event(8, handler)
 
     ## Cuts selected text from an input/textarea to the clipboard and drains callbacks.
     ##
@@ -781,10 +791,31 @@ class Node:
     ## inp = app.input().on_change(lambda e, i: val.set(inp.get_text())).on_submit(lambda e, i: print(val.peek()))
     ## ```
     def on_submit(handler):
-        cid = self.app.registry.register(handler)
-        self._cb_ids.append(cid)
-        call_ptr_i64_i64_i64(self.app.lib, "kui_node_on_event", self.app.handle, self.id, 4, cid)
-        return self
+        return self._bind_event(4, handler)
+
+    ## Registers a focus (`EVENT_FOCUS`, code `5`) handler on this node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` when focused.
+    ## @returns This `Node` instance for method chaining.
+    ## @see on_blur, focus_style
+    ## @example Highlighting a help hint when an input receives focus
+    ## ```kirana
+    ## inp = app.input().on_focus(lambda ev, nid: hint.set("Enter email"))
+    ## ```
+    def on_focus(handler):
+        return self._bind_event(5, handler)
+
+    ## Registers a blur (`EVENT_BLUR`, code `6`) handler on this node.
+    ##
+    ## @param handler: Callback invoked as `handler(ev_kind, node_id)` when focus leaves.
+    ## @returns This `Node` instance for method chaining.
+    ## @see on_focus
+    ## @example Validating an input field when the user leaves it
+    ## ```kirana
+    ## inp = app.input().on_blur(lambda ev, nid: validate(inp.get_text()))
+    ## ```
+    def on_blur(handler):
+        return self._bind_event(6, handler)
 
     ## Returns this node's computed left-edge X coordinate in logical pixels.
     ##

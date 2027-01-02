@@ -248,6 +248,7 @@ pub fn tryScrollbarDown(app: anytype, raw_hit: tree_mod.NodeId, x: i32, y: i32) 
     node.scrolling_thumb = true;
     node.drag_start_y = y;
     node.drag_pan_y = node.scroll_y;
+    app.tree.markNodeVisualDirty(scroller_id);
     app.tree.dirty = true;
     app.needs_present = true;
     return true;
@@ -264,6 +265,7 @@ pub fn handleScrollbarDrag(app: anytype, node: *Node, scroller_id: tree_mod.Node
     const next_s = std.math.clamp(node.drag_pan_y + (dy / travel) * max_scroll, 0.0, max_scroll);
     if (next_s != node.scroll_y) {
         node.scroll_y = next_s;
+        app.tree.markNodeVisualDirty(scroller_id);
         app.tree.dirty = true;
         app.needs_present = true;
         app.fireEvent(node.on_change_cb, .change, scroller_id);

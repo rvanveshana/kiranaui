@@ -39,6 +39,13 @@ extern "C" {
 #define KUI_POINTER_DOWN 1
 #define KUI_POINTER_UP   2
 
+/* Key modifier bitmask returned by kui_app_key_modifiers */
+#define KUI_MOD_NONE  0
+#define KUI_MOD_CTRL  1
+#define KUI_MOD_SHIFT 2
+#define KUI_MOD_ALT   4
+#define KUI_MOD_SUPER 8
+
 /* Special keys */
 #define KUI_KEY_LEFT      1
 #define KUI_KEY_RIGHT     2
@@ -55,6 +62,18 @@ extern "C" {
 #define KUI_KEY_CTRL_C    13
 #define KUI_KEY_CTRL_V    14
 #define KUI_KEY_CTRL_X    15
+#define KUI_KEY_F1        23
+#define KUI_KEY_F2        24
+#define KUI_KEY_F3        25
+#define KUI_KEY_F4        26
+#define KUI_KEY_F5        27
+#define KUI_KEY_F6        28
+#define KUI_KEY_F7        29
+#define KUI_KEY_F8        30
+#define KUI_KEY_F9        31
+#define KUI_KEY_F10       32
+#define KUI_KEY_F11       33
+#define KUI_KEY_F12       34
 
 typedef void (*kui_callback_fn)(int64_t cb_id, int64_t event_kind, int64_t node_id);
 
@@ -72,10 +91,14 @@ int64_t kui_app_set_frameless(void* app, int64_t enabled);
 int64_t kui_window_action(void* app, int64_t action); /* 1=min 2=max_toggle 3=close 4=is_max */
 int64_t kui_app_pointer_x(void* app);
 int64_t kui_app_pointer_y(void* app);
+int64_t kui_app_key_modifiers(void* app);
+int64_t kui_app_stop_propagation(void* app);
 int64_t kui_node_set_drag_region(void* app, int64_t node, int64_t enabled);
 int64_t kui_node_load_image(void* app, int64_t node, const char* path);
+int64_t kui_media_upload_frame(void* app, int64_t node, int64_t width, int64_t height, const uint8_t* rgba, size_t byte_len);
 int64_t kui_media_prepare(void* app, int64_t node, int64_t width, int64_t height);
 int64_t kui_media_upload_rgba(void* app, const uint8_t* rgba, size_t byte_len);
+int64_t kui_media_set_view(void* app, int64_t node, double zoom, double pan_x_pct, double pan_y_pct);
 int64_t kui_media_set_transform(void* app, int64_t node, int64_t zoom_pct, int64_t packed_pan);
 int64_t kui_media_get_transform(void* app, int64_t node, int64_t which);
 int64_t kui_app_live_node_count(void* app);
@@ -131,13 +154,17 @@ int64_t kui_app_open_window(void* app);
 int64_t kui_app_step(void* app);
 int64_t kui_app_run(void* app);
 
-/* v0.5 Studio primitives: global hotkeys, close interception, idle wait, wakeup & native OS dialogs */
+/* Studio primitives: global hotkeys, close interception, idle wait, wakeup & native OS dialogs */
+int64_t     kui_app_set_key_handler(void* app, int64_t cb_id);
 int64_t     kui_app_on_key(void* app, int64_t cb_id, int64_t unused);
+int64_t     kui_app_set_close_handler(void* app, int64_t cb_id);
 int64_t     kui_app_on_close_request(void* app, int64_t cb_id, int64_t unused);
+int64_t     kui_app_set_idle_ms(void* app, int64_t timeout_ms);
 int64_t     kui_app_set_idle_timeout(void* app, int64_t timeout_ms, int64_t unused);
 int64_t     kui_app_wakeup(void* app);
 int64_t     kui_app_pick_folder(void* app, const char* title);
 int64_t     kui_app_pick_file(void* app, const char* title);
+const char* kui_app_get_dialog_result(void* app);
 const char* kui_app_dialog_result(void* app, int64_t unused);
 
 #ifdef __cplusplus

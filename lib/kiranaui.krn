@@ -52,6 +52,26 @@ KEY_TAB = 6
 KEY_ENTER = 7
 KEY_ESCAPE = 8
 KEY_BACKSPACE = 9
+KEY_UP = 10
+KEY_DOWN = 11
+KEY_F1 = 23
+KEY_F2 = 24
+KEY_F3 = 25
+KEY_F4 = 26
+KEY_F5 = 27
+KEY_F6 = 28
+KEY_F7 = 29
+KEY_F8 = 30
+KEY_F9 = 31
+KEY_F10 = 32
+KEY_F11 = 33
+KEY_F12 = 34
+
+MOD_NONE = 0
+MOD_CTRL = 1
+MOD_SHIFT = 2
+MOD_ALT = 4
+MOD_SUPER = 8
 
 ## Root desktop application controller managing the native window, reactive graph, themes, and fonts.
 ##
@@ -138,6 +158,9 @@ class App(AppBase):
         self._tick_handlers = []
         self._error_handler = none
         self._close_handler = none
+        self._close_cb_id = 0
+        self._global_key_cb_id = 0
+        self._destroyed = false
         call_ptr_cb(self.lib, "kui_app_set_callback", self.handle, self.trampoline, 0)
         apply_theme(self, theme)
 
@@ -567,7 +590,10 @@ class App(AppBase):
     ## ```
     def on_close_request(handler):
         self._close_handler = handler
+        if self._close_cb_id != 0 and self.registry.handlers.contains(self._close_cb_id):
+            self.registry.handlers.remove(self._close_cb_id)
         cid = self.registry.register(lambda ev_kind, arg: handler())
+        self._close_cb_id = cid
         call_ptr_i64_i64(self.lib, "kui_app_on_close_request", self.handle, cid, 0)
         return self
 
@@ -723,8 +749,41 @@ class App(AppBase):
     ## app.on_global_key(lambda code: print("Key:", code))
     ## ```
     def on_global_key(handler):
+        if self._global_key_cb_id != 0 and self.registry.handlers.contains(self._global_key_cb_id):
+            self.registry.handlers.remove(self._global_key_cb_id)
         cid = self.registry.register(lambda ev_kind, key_code: handler(key_code))
+        self._global_key_cb_id = cid
         call_ptr_i64_i64(self.lib, "kui_app_on_key", self.handle, cid, 0)
+        return self
+
+    ## Returns the active keyboard modifier bitmask (`MOD_CTRL | MOD_SHIFT | MOD_ALT | MOD_SUPER`).
+    ##
+    ## Query inside `on_global_key` or click handlers to distinguish `Ctrl+Shift+Z` from `Ctrl+Z`
+    ## or detect `Alt`-modified clicks.
+    ##
+    ## @returns Bitmask integer combining `MOD_CTRL` (1), `MOD_SHIFT` (2), `MOD_ALT` (4), `MOD_SUPER` (8).
+    ## @see on_global_key, stop_propagation
+    ## @example Checking whether Ctrl and Shift are both held
+    ## ```kirana
+    ## mods = app.key_modifiers()
+    ## is_ctrl_shift = (mods & 3) == 3
+    ## ```
+    def key_modifiers() -> int:
+        return call_ptr_i64(self.lib, "kui_app_key_modifiers", self.handle)
+
+    ## Stops the current click event from bubbling up to ancestor nodes.
+    ##
+    ## Call inside a child node's `on_click` handler when a parent container also listens
+    ## to `on_click` (for example, a delete button inside a selectable list card).
+    ##
+    ## @returns This `App` instance for method chaining.
+    ## @see kiranaui.node.Node.on_click
+    ## @example Preventing a card-delete button from also selecting the parent card
+    ## ```kirana
+    ## del_btn.on_click(lambda ev, nid: (app.stop_propagation(), remove_item()))
+    ## ```
+    def stop_propagation():
+        call_ptr_i64(self.lib, "kui_app_stop_propagation", self.handle)
         return self
 
     ## Opens a native OS folder picker dialog synchronously and returns the selected path.
@@ -904,6 +963,9 @@ class App(AppBase):
     ##     app.mount(app.text("Managed"))
     ## ```
     def destroy():
+        if self._destroyed:
+            return
+        self._destroyed = true
         self.reactive.dispose()
         call_void_ptr(self.lib, "kui_app_destroy", self.handle)
         ptr_release(self.handle)

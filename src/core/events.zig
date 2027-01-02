@@ -36,16 +36,20 @@ pub fn setFocus(app: anytype, target: tree_mod.NodeId) void {
     const prev_id = app.tree.focused_node;
     if (app.tree.get(prev_id)) |prev| {
         prev.focused = false;
+        prev.style_dirty = true;
         prev.sel_anchor = prev.cursor_pos;
+        app.tree.markNodeVisualDirty(prev_id);
         app.fireEvent(prev.on_blur_cb, .blur, prev_id);
     }
     app.tree.focused_node = target;
     if (app.tree.get(target)) |curr| {
         curr.focused = true;
+        curr.style_dirty = true;
         if (curr.kind == .input or curr.kind == .textarea) {
             curr.cursor_pos = curr.text.items.len;
             curr.sel_anchor = curr.cursor_pos;
         }
+        app.tree.markNodeVisualDirty(target);
         app.fireEvent(curr.on_focus_cb, .focus, target);
     }
     app.tree.dirty = true;
@@ -135,6 +139,7 @@ fn updateSliderFromX(app: anytype, slider_id: tree_mod.NodeId, px: i32) void {
     const new_val: i64 = node.min_value + @as(i64, @intFromFloat(@round(ratio * span)));
     if (new_val != node.value) {
         node.value = new_val;
+        app.tree.markNodeVisualDirty(slider_id);
         app.tree.dirty = true;
         app.needs_present = true;
         app.fireEvent(node.on_change_cb, .change, slider_id);
@@ -196,6 +201,7 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
                     const next_pos = hitTestTextIndex(app, act, x, y);
                     if (next_pos != act.cursor_pos) {
                         act.cursor_pos = next_pos;
+                        app.tree.markNodeVisualDirty(app.tree.active_node);
                         app.needs_present = true;
                     }
                     return hit;
@@ -228,11 +234,18 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
         }
     } else if (action == 1) {
         if (widgets.tryScrollbarDown(app, raw_hit, x, y)) return app.tree.active_node;
-        if (app.tree.get(app.tree.active_node)) |prev| prev.active = false;
+        const old_act = app.tree.active_node;
+        if (app.tree.get(old_act)) |prev| {
+            prev.active = false;
+            if (prev.active_css.items.len > 0) prev.style_dirty = true;
+            app.tree.markNodeVisualDirty(old_act);
+        }
         app.tree.active_node = hit;
         if (app.tree.get(hit)) |curr| {
             if (!curr.disabled) {
                 curr.active = true;
+                if (curr.active_css.items.len > 0) curr.style_dirty = true;
+                app.tree.markNodeVisualDirty(hit);
                 if (curr.kind.isFocusable()) setFocus(app, hit) else setFocus(app, tree_mod.invalid_node);
                 if (curr.kind == .slider) {
                     updateSliderFromX(app, hit, x);
@@ -254,6 +267,8 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
         if (app.tree.get(pressed)) |prev| {
             prev.active = false;
             prev.scrolling_thumb = false;
+            if (prev.active_css.items.len > 0) prev.style_dirty = true;
+            app.tree.markNodeVisualDirty(pressed);
         }
         app.tree.active_node = tree_mod.invalid_node;
         if (pressed != tree_mod.invalid_node and pressed == hit) {
@@ -261,12 +276,26 @@ pub fn dispatchPointer(app: anytype, x: i32, y: i32, action: i64) tree_mod.NodeI
                 if (!curr.disabled) {
                     if (curr.kind == .checkbox or curr.kind == .toggle) {
                         curr.value = if (curr.value == 0) 1 else 0;
+                        app.tree.markNodeVisualDirty(hit);
                         app.fireEvent(curr.on_change_cb, .change, hit);
                     } else if (curr.kind == .radio) {
                         curr.value = 1;
+                        app.tree.markNodeVisualDirty(hit);
                         app.fireEvent(curr.on_change_cb, .change, hit);
                     }
-                    app.fireEvent(curr.on_click_cb, .click, hit);
+                    // Dispatch click with ancestor bubbling (honoring stop_propagation)
+                    app.stop_propagation = false;
+                    var cur_id = hit;
+                    var depth: usize = 0;
+                    while (cur_id != tree_mod.invalid_node and depth < 32 and !app.stop_propagation) : (depth += 1) {
+                        const n = app.tree.getConst(cur_id) orelse break;
+                        const next_parent = n.parent;
+                        if (!n.disabled and n.on_click_cb != 0) {
+                            app.fireEvent(n.on_click_cb, .click, cur_id);
+                            break; // default stop at first handled clickable unless caller re-dispatches
+                        }
+                        cur_id = next_parent;
+                    }
                 }
             }
         }
@@ -331,12 +360,14 @@ pub fn performTextAction(app: anytype, node_id: tree_mod.NodeId, action: i64) bo
         4 => { // select_all
             node.sel_anchor = 0;
             node.cursor_pos = node.text.items.len;
+            app.tree.markNodeVisualDirty(node_id);
             app.needs_present = true;
         },
         5 => { // clear
             node.text.clearRetainingCapacity();
             node.cursor_pos = 0;
             node.sel_anchor = 0;
+            app.tree.markNodeVisualDirty(node_id);
             app.tree.dirty = true;
             app.needs_present = true;
             app.fireEvent(node.on_change_cb, .change, node_id);
@@ -379,6 +410,7 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
                     node.cursor_pos = prevUtf8Boundary(node.text.items, node.cursor_pos);
                 }
                 node.sel_anchor = node.cursor_pos;
+                app.tree.markNodeVisualDirty(fid);
                 app.needs_present = true;
             },
             .right => {
@@ -388,32 +420,39 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
                     node.cursor_pos = nextUtf8Boundary(node.text.items, node.cursor_pos);
                 }
                 node.sel_anchor = node.cursor_pos;
+                app.tree.markNodeVisualDirty(fid);
                 app.needs_present = true;
             },
             .shift_left => {
                 if (node.cursor_pos > 0) node.cursor_pos = prevUtf8Boundary(node.text.items, node.cursor_pos);
+                app.tree.markNodeVisualDirty(fid);
                 app.needs_present = true;
             },
             .shift_right => {
                 if (node.cursor_pos < node.text.items.len) node.cursor_pos = nextUtf8Boundary(node.text.items, node.cursor_pos);
+                app.tree.markNodeVisualDirty(fid);
                 app.needs_present = true;
             },
             .home => {
                 node.cursor_pos = 0;
                 node.sel_anchor = 0;
+                app.tree.markNodeVisualDirty(fid);
                 app.needs_present = true;
             },
             .end => {
                 node.cursor_pos = node.text.items.len;
                 node.sel_anchor = node.cursor_pos;
+                app.tree.markNodeVisualDirty(fid);
                 app.needs_present = true;
             },
             .shift_home => {
                 node.cursor_pos = 0;
+                app.tree.markNodeVisualDirty(fid);
                 app.needs_present = true;
             },
             .shift_end => {
                 node.cursor_pos = node.text.items.len;
+                app.tree.markNodeVisualDirty(fid);
                 app.needs_present = true;
             },
             .delete => {
@@ -460,6 +499,7 @@ pub fn dispatchSpecialKey(app: anytype, key: platform.SpecialKey) void {
 }
 
 fn markChanged(app: anytype, node: *const tree_mod.Node, id: tree_mod.NodeId) void {
+    app.tree.markNodeVisualDirty(id);
     app.tree.dirty = true;
     app.needs_present = true;
     app.fireEvent(node.on_change_cb, .change, id);

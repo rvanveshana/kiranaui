@@ -140,20 +140,53 @@ def StatusLabel(app, sig):
     return lbl
 ```
 
-## Render Conditional Branches and Lists with `Show` and `For`
+## Render Conditional Branches and Keyed Lists with `Show` and `For`
 
-Use `Show` and `For` (`kiranaui.control_flow` / `kiranaui.components`) instead of manually clearing containers inside effects. Both automatically destroy old subtrees and dispose their own effect when unmounted:
+![Keyed List and Form State](../assets/ui_keyed_list_form.png)
+
+Use `Show` and `For` (`kiranaui.control_flow` / `kiranaui.components`) instead of manually clearing containers inside effects. Both automatically destroy old subtrees and dispose their own effect when unmounted.
+
+When rendering editable or reorderable items, pass `key_fn = lambda item, idx: item["id"]` to `For()` so existing native nodes, input focus, and callbacks stay alive across reorders while removed keys are destroyed immediately:
 
 ```kirana
-from kiranaui.components import Show, For, Alert, Row, Badge
+from kiranaui.components import Show, For, Alert, Row, Badge, Input
 
 status_panel = Show(
     app,
     lambda: items.get().length() > 0,
-    lambda: For(app, items, lambda item, idx: Row(app, [Badge(app, f"#{idx + 1}", "muted"), Badge(app, item, "accent")], "gap: 8px;")),
+    lambda: For(
+        app,
+        items,
+        lambda item, idx: Row(app, [
+            Badge(app, f"#{idx + 1}", "muted"),
+            Input(app, item["label_sig"], "Item title...")
+        ], "gap: 8px;"),
+        "gap: 8px;",
+        key_fn = lambda item, idx: item["id"]
+    ),
     lambda: Alert(app, "Empty", "Add an item to begin.", "info")
 )
 ```
+
+## Control Event Bubbling and Modifier Shortcuts
+
+- **Stop parent click bubbling:** Click events bubble from the clicked node up through ancestor `on_click` handlers. Call `app.stop_propagation()` inside a child button's handler (such as a delete button inside a selectable row) to keep the parent click from firing:
+  ```kirana
+  def on_remove(ev, nid):
+      app.stop_propagation()
+      delete_row(row_id)
+  ```
+- **Modifier & function-key shortcuts:** Read `app.key_modifiers()` (`MOD_CTRL | MOD_SHIFT | MOD_ALT | MOD_SUPER`) directly or let `ShortcutManager` dispatch combos like `"ctrl+shift+z"`, `"alt+left"`, and `"f1"`..`"f12"`:
+  ```kirana
+  from kiranaui.studio_widgets import ShortcutManager
+
+  keys = ShortcutManager(app)
+  keys.bind("ctrl+shift+z", lambda: redo())
+      .bind("alt+left", lambda: go_back())
+      .bind("f1", lambda: toggle_help())
+  ```
+
+![Studio Viewport and Keyboard Shortcuts](../assets/ui_studio_shortcuts_hud.png)
 
 ## Handle Reactive Errors and Prevent Cycles
 
@@ -162,5 +195,7 @@ status_panel = Show(
 
 ## Related Documentation
 
+- Start from scratch with visual examples: [Tutorial 0: Start From Zero](../tutorials/00-start-from-zero.md).
+- Dirty-rect repainting, generational IDs, and scaling: [Performance and Scaling Architecture](../topics/performance-and-scaling.md).
 - Internals of observer tracking, disposal, and batching: [Reactivity Internals](../topics/reactivity-internals.md).
 - Headless verification of reactive updates and leak budgets: [Test UI Headlessly](test-ui-headlessly.md).

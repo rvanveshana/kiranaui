@@ -74,6 +74,7 @@ pub fn handleMediaDrag(app: anytype, act: *Node, x: i32, y: i32, node_id: tree_m
     const next_y = act.drag_pan_y + (dy / scale_h) * 100.0;
     act.media_pan_x = if (std.math.isFinite(next_x)) std.math.clamp(next_x, -lim, lim) else 0.0;
     act.media_pan_y = if (std.math.isFinite(next_y)) std.math.clamp(next_y, -lim, lim) else 0.0;
+    app.tree.markNodeVisualDirty(node_id);
     app.needs_present = true;
     app.fireEvent(act.on_change_cb, .change, node_id);
 }
@@ -93,6 +94,7 @@ pub fn tryMediaWheel(app: anytype, hit: tree_mod.NodeId, delta: i32) bool {
         img_node.media_pan_x = std.math.clamp(img_node.media_pan_x, -lim, lim);
         img_node.media_pan_y = std.math.clamp(img_node.media_pan_y, -lim, lim);
     }
+    app.tree.markNodeVisualDirty(hit);
     app.needs_present = true;
     app.fireEvent(img_node.on_change_cb, .change, hit);
     return true;

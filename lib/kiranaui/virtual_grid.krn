@@ -44,6 +44,7 @@ class VirtualGrid(Element):
     ## @param render_item_fn: Builder callback `(index)` returning an `Element` or raw `Node`.
     ## @param overscan: Extra rows rendered above and below the viewport (default `1`).
     ## @param on_visible_range: Optional `(first_index, last_index)` callback with half-open bounds.
+    ## @param initial_scroll_y: Optional starting vertical scroll offset in pixels (default `0`).
     ## @returns New `VirtualGrid` instance.
     ## @example Four-column asset grid returning raw Nodes
     ## ```kirana
@@ -62,7 +63,8 @@ class VirtualGrid(Element):
     ## )
     ## ```
     def __init__(app, total_sig, columns: int, row_height: int, viewport_height: int,
-                 gap: int, render_item_fn, overscan: int = 1, on_visible_range = none):
+                 gap: int, render_item_fn, overscan: int = 1, on_visible_range = none,
+                 initial_scroll_y: int = 0):
         self.app = app
         self.total_sig = total_sig
         self.columns = columns if columns > 0 else 4
@@ -72,11 +74,14 @@ class VirtualGrid(Element):
         self.render_item_fn = render_item_fn
         self.overscan = overscan
         self.on_visible_range = on_visible_range
-        self.scroll_y = app.signal(0)
+        init_sy = initial_scroll_y if initial_scroll_y > 0 else 0
+        self.scroll_y = app.signal(init_sy)
         self.mounted_nodes = []
         self.last_range_key = ""
 
         root = app.scroll("flex: 1; flex-direction: column; gap: 0; background: var(--bg);")
+        if init_sy > 0:
+            root.set_scroll(init_sy)
         self.top_spacer = app.box("width: 100%; height: 0;")
         self.window_box = app.box("width: 100%; flex-direction: column; gap: " + str(gap) + ";")
         self.bot_spacer = app.box("width: 100%; height: 0;")

@@ -323,3 +323,60 @@ test "UTF-8 Kannada editing, CSS rgba shadows/gradients/repeat, z-index hitTest,
     app.tree.destroySubtree(img);
     try std.testing.expectEqual(@as(usize, 0), app.tree.nodes.items[img - 1].media_rgba.capacity);
 }
+
+test "media zoom panning boundary clamping, drag recovery, and wakeup drain do not panic" {
+    const a = std.testing.allocator;
+    const app = try ui.app.App.create(a, "Pan Stress", 320, 240);
+    defer app.destroy();
+
+    const root = try app.tree.createNode(.box);
+    _ = try app.tree.setStyleCss(root, "width: 320px; height: 240px; background: #000000;", .base);
+    const img = try app.tree.createNode(.image);
+    _ = try app.tree.setStyleCss(img, "width: 320px; height: 240px;", .base);
+    _ = try app.tree.appendChild(root, img);
+    app.tree.root = root;
+
+    // Pure white 255 pixels stress bilinear rounding near 255.0 + sub-pixel pan offsets
+    const w: usize = 64;
+    const h: usize = 48;
+    const px = try a.alloc(u8, w * h * 4);
+    defer a.free(px);
+    @memset(px, 255);
+    _ = try ui.media.uploadFrame(a, app.tree.get(img).?, px.ptr, @intCast(w), @intCast(h));
+
+    // Extreme zoom + pan across every quadrant and edge
+    const transforms = [_][3]f32{
+        .{ 6.0, -5000.0, -5000.0 },
+        .{ 6.0, 5000.0, 5000.0 },
+        .{ 4.25, 13.7, -29.3 },
+        .{ 8.0, 0.0, 0.0 },
+        .{ 1.0, 0.0, 0.0 },
+    };
+    for (transforms) |t| {
+        const n = app.tree.get(img).?;
+        n.media_zoom = t[0];
+        n.media_pan_x = t[1];
+        n.media_pan_y = t[2];
+        app.tree.dirty = true;
+        const rgba = try app.renderFrame();
+        try std.testing.expectEqual(@as(usize, 320 * 240 * 4), rgba.len);
+    }
+
+    // Interactive drag + synthetic capture-loss pointer_up(-1, -1)
+    {
+        const n = app.tree.get(img).?;
+        n.media_zoom = 3.0;
+        n.media_pan_x = 0.0;
+        n.media_pan_y = 0.0;
+    }
+    _ = app.dispatchPointer(160, 120, 1);
+    _ = app.dispatchPointer(220, 160, 0);
+    _ = app.dispatchPointer(90, 40, 0);
+    _ = app.dispatchPointer(-1, -1, 2);
+    try std.testing.expect(!app.tree.getConst(img).?.active);
+
+    // Atomic background wakeup flag drains cleanly
+    app.wakeup_pending.store(true, .release);
+    try std.testing.expect(app.wakeup_pending.swap(false, .acq_rel));
+    try std.testing.expect(!app.wakeup_pending.load(.acquire));
+}

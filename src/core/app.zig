@@ -43,6 +43,7 @@ pub const App = struct {
     callback: ?CallbackFn = null,
     window: ?platform.Window = null,
     needs_present: bool = true,
+    wakeup_pending: std.atomic.Value(bool) = .init(false),
 
     pub fn create(allocator: std.mem.Allocator, title: []const u8, width: u32, height: u32) !*App {
         const self = try allocator.create(App);
@@ -299,6 +300,9 @@ pub const App = struct {
     pub fn step(self: *App) bool {
         if (self.window == null) return false;
         const win = &self.window.?;
+        if (self.wakeup_pending.swap(false, .acq_rel)) {
+            self.needs_present = true;
+        }
         var had_event = false;
         while (win.pollEvent()) |ev| {
             had_event = true;

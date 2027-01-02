@@ -49,8 +49,7 @@ export fn kui_app_set_idle_timeout(raw: ?*anyopaque, timeout_ms: i64, unused: i6
 
 export fn kui_app_wakeup(raw: ?*anyopaque) callconv(.c) i64 {
     const a = toApp(raw) orelse return 0;
-    a.tree.dirty = true;
-    a.needs_present = true;
+    a.wakeup_pending.store(true, .release);
     dialogs.wakeupWindow(appHwnd(a));
     return 1;
 }

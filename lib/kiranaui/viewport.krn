@@ -220,6 +220,10 @@ class ImageViewport(Element):
         self.faces = app.signal([])       # list of {"x":0..100,"y":0..100,"w":0..100,"h":0..100,"sharp":float,"eyes_open":bool}
         self.show_faces = app.signal(true)
         self.has_image = false
+        self._syncing_native = false
+        self._last_badge = ""
+        self._last_svg_key = ""
+        self._faces_rev = 0
 
         root = app.box("flex-direction: column; flex: 1; background: #08090c; border: 1px solid var(--border); border-radius: 10; padding: 6; gap: 6;")
         super.__init__(app, root)
@@ -259,12 +263,16 @@ class ImageViewport(Element):
         nz = self.img_node.get_media_zoom()
         npx = self.img_node.get_media_pan_x()
         npy = self.img_node.get_media_pan_y()
-        if nz != self.group.zoom.peek():
-            self.group.zoom.set(nz)
-        if npx != self.group.pan_x.peek():
-            self.group.pan_x.set(npx)
-        if npy != self.group.pan_y.peek():
-            self.group.pan_y.set(npy)
+        self._syncing_native = true
+        try:
+            if nz != self.group.zoom.peek():
+                self.group.zoom.set(nz)
+            if npx != self.group.pan_x.peek():
+                self.group.pan_x.set(npx)
+            if npy != self.group.pan_y.peek():
+                self.group.pan_y.set(npy)
+        finally:
+            self._syncing_native = false
         return none
 
     ## Updates the viewport HUD title label.
@@ -346,6 +354,7 @@ class ImageViewport(Element):
     ## vp.set_faces([])
     ## ```
     def set_faces(face_list: list):
+        self._faces_rev = self._faces_rev + 1
         self.faces.set(face_list)
         return self
 
@@ -391,7 +400,8 @@ class ImageViewport(Element):
         z = self.group.zoom.get()
         px = self.group.pan_x.get()
         py = self.group.pan_y.get()
-        self.img_node.set_media_transform(z, px, py)
+        if not self._syncing_native:
+            self.img_node.set_media_transform(z, px, py)
         sp_on = self.group.split_on.get()
         sp = self.group.split_pct.get()
         faces = self.faces.get()
@@ -402,7 +412,14 @@ class ImageViewport(Element):
             badge = badge + "  |  Split " + str(sp) + "%"
         if faces.length() > 0:
             badge = badge + "  |  Faces: " + str(faces.length())
-        self.meta_lbl.text(badge)
+        if badge != self._last_badge:
+            self._last_badge = badge
+            self.meta_lbl.text(badge)
+
+        svg_key = ("1" if sp_on else "0") + ":" + str(sp) + ":" + ("1" if show_f else "0") + ":" + str(self._faces_rev)
+        if svg_key == self._last_svg_key:
+            return none
+        self._last_svg_key = svg_key
 
         cmds = ["rect 0 0 1000 1000 6 #0c0d10 1.0"]
         if sp_on:

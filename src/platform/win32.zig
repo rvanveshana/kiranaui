@@ -231,6 +231,10 @@ pub const Win32Window = struct {
                 pushEv(.{ .pointer_up = .{ .x = lowI16(lp), .y = highI16(lp) } });
                 return 0;
             },
+            0x0215, 0x001F => { // WM_CAPTURECHANGED / WM_CANCELMODE: release any active drag cleanly
+                pushEv(.{ .pointer_up = .{ .x = -1, .y = -1 } });
+                return DefWindowProcW(hwnd, msg, wp, lp);
+            },
             0x0205 => { // WM_RBUTTONUP -> context menu
                 pushEv(.{ .pointer_right_up = .{ .x = lowI16(lp), .y = highI16(lp) } });
                 return 0;
